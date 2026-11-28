@@ -23,6 +23,8 @@ UPLOAD_STEP = """\
       - name: Upload redacted release evidence
         if: always() && steps.check-evidence.outcome == 'success'
         uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+        with:
+          path: ${{ runner.temp }}/snap-release-logs/*.log
 """
 
 VALID = """\
@@ -81,6 +83,24 @@ class WorkflowGuardTests(unittest.TestCase):
     def test_rejects_scan_without_published_evidence_flag(self):
         errors = self.validate(VALID.replace(" --published-evidence", ""))
         self.assertIn(f"{RELEASE}: scan step must run release-support.py scan --published-evidence", errors)
+
+    def test_rejects_second_evidence_upload_before_scan(self):
+        early_upload = """\
+      - name: Upload diagnostic logs
+        uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+        with:
+          path: ${{ runner.temp }}/snap-release-logs
+"""
+        errors = self.validate(VALID.replace(SCAN_STEP, early_upload + SCAN_STEP))
+        self.assertIn(f"{RELEASE}: sign job must have a single artifact upload for redacted release evidence", errors)
+
+    def test_rejects_evidence_written_between_scan_and_upload(self):
+        evidence_writer = """\
+      - name: Write diagnostic log
+        run: printf 'fixture\\n' > "$RUNNER_TEMP/snap-release-logs/diagnostic.log"
+"""
+        errors = self.validate(VALID.replace(UPLOAD_STEP, evidence_writer + UPLOAD_STEP))
+        self.assertIn(f"{RELEASE}: evidence upload must immediately follow the published-evidence scan", errors)
 
     def test_rejects_signing_names_in_other_workflows(self):
         for text in ("# ios-release", "# APP_STORE_CONNECT_PRIVATE_KEY"):
