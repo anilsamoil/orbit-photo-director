@@ -1,4 +1,5 @@
 name: iOS release
+run-name: SNAP HostProof · ${{ inputs.testing_audience }} TestFlight
 
 on:
   workflow_dispatch:
@@ -7,6 +8,14 @@ on:
         description: Apple Developer Team ID (10 uppercase letters or digits)
         required: true
         type: string
+      testing_audience:
+        description: TestFlight audience (external requires Apple Beta App Review)
+        required: true
+        default: internal
+        type: choice
+        options:
+          - internal
+          - external
 
 permissions:
   contents: read
@@ -20,6 +29,7 @@ jobs:
       - name: Require main and a valid team ID
         env:
           TEAM_ID: ${{ inputs.team_id }}
+          TESTING_AUDIENCE: ${{ inputs.testing_audience }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
@@ -31,6 +41,10 @@ jobs:
             printf '%s\n' 'Enter a 10-character Apple Developer Team ID.' >&2
             exit 1
           fi
+          case "$TESTING_AUDIENCE" in
+            internal|external) ;;
+            *) printf '%s\n' 'Choose internal or external TestFlight testing.' >&2; exit 1 ;;
+          esac
 
   prepare:
     name: Prepare unsigned proof assets
@@ -93,6 +107,7 @@ jobs:
       - name: Verify proof resources, Xcode and export options
         env:
           TEAM_ID: ${{ inputs.team_id }}
+          TESTING_AUDIENCE: ${{ inputs.testing_audience }}
         run: |
           set -euo pipefail
           python3 app/scripts/release-support.py restore-assets app/ios/App/App "$RUNNER_TEMP/snap-proof-web"
@@ -101,7 +116,7 @@ jobs:
             printf '%s\n' 'The selected Xcode version does not match the release pin.' >&2
             exit 1
           fi
-          python3 app/scripts/release-support.py prepare-export "$RUNNER_TEMP/snap-release-options"
+          python3 app/scripts/release-support.py prepare-export "$RUNNER_TEMP/snap-release-options" --audience "$TESTING_AUDIENCE"
       - name: Archive, verify, export and upload signed proof
         id: release
         env:
@@ -125,6 +140,7 @@ jobs:
           support=app/scripts/release-support.py
           build=$(<"$options/build-number")
           mkdir "$logs" "$files" "$raw_logs" "$auth"
+          cp "$options/distribution.json" "$logs/distribution.json"
           trap 'rm -rf -- "$auth"' EXIT
           if [[ -z "$APP_STORE_CONNECT_KEY_ID" || -z "$APP_STORE_CONNECT_ISSUER_ID" || -z "$APP_STORE_CONNECT_PRIVATE_KEY" ]]; then
             printf '%s\n' 'A protected signing credential is missing.' >&2

@@ -39,6 +39,7 @@ Each row records the date, decision and reason. The D-series decisions are in [t
 | 2026-11-27 | Retain the unsigned `snap-proof-web` artifact for one day. | It transfers the verified public build output from the prepare job so frontend package installs stay outside the signed job. |
 | 2026-11-27 | Keep the Xcode marketing version (1.0). Set the build number to `(1 + run number // 100).(run number % 100).(run attempt)`. | Run attempts 1 through 99 fit Apple's third version component. Use a new dispatch if a newer run has already uploaded. W-03 exports are for internal TestFlight only. |
 | 2026-11-27 | Use pinned PyYAML 6.0.3 in the unprivileged workflow-policy check. | Parse workflow triggers, job environments and step actions as YAML. The app and signed job have no dependency on PyYAML. |
+| 2026-11-28 | Keep W-03 internal-only TestFlight as the default and add an explicit `testing_audience=external` export. | Owner-authorized ground testers can test without App Store Connect team access. External distribution requires a new eligible upload and Apple Beta App Review; protected signing approval and G1 remain unchanged. Owner request. |
 
 ## G1 on-device gate
 
