@@ -64,6 +64,12 @@ A clear-point tap or click on a published hazard polygon is recorded and is not 
 
 Recorded after #370 (`d9516ca`).
 
+## Open: the signed release run is waiting on approval
+
+`iOS release` run `46178178669` is the `workflow_dispatch` of `e079a2629eeb21bbb9918e7de8abc24c1ffa249e`. `Validate release dispatch` and `Prepare unsigned proof assets` succeeded. `Sign and upload SNAP HostProof` is waiting on a pending `ios-release` deployment. This skill does not dispatch that workflow and does not approve the deployment.
+
+Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
+
 ## Open: iOS 27.2 simulator results are not G1 sign-off
 
 The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. `ios-release` dispatch still waits on the owner's G0 device registration and team ID. This skill does not dispatch that workflow.
