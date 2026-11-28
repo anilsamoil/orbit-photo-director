@@ -17,6 +17,7 @@ SPEC = importlib.util.spec_from_file_location(
 )
 support = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(support)
+TEAM_ID_FIXTURE = "TEAMID0000"
 
 
 class ReleaseSupportTests(unittest.TestCase):
@@ -199,8 +200,40 @@ class ReleaseSupportTests(unittest.TestCase):
         with self.assertRaisesRegex(support.ReleaseError, "marker found"):
             support.scan_artifacts([ipa])
 
+    def test_published_evidence_scan_rejects_raw_team_id(self):
+        evidence = self.root / "snap-release-logs"
+        evidence.mkdir()
+        command = [sys.executable, SPEC.origin, "scan", "--published-evidence", evidence]
+        for name, redacted in (
+            ("signing.log", "Team ID: matches dispatch input\n"),
+            ("signing.json", '{"team": "matches dispatch input"}\n'),
+            ("signing.md", "**Team ID:** matches dispatch input\n"),
+        ):
+            with self.subTest(name=name):
+                log = evidence / name
+                log.write_text(redacted.replace("matches dispatch input", TEAM_ID_FIXTURE))
+                leaked = run(command, env={"TEAM_ID": TEAM_ID_FIXTURE}, capture_output=True, text=True)
+                log.write_text(redacted)
+                clean = run(command, env={"TEAM_ID": TEAM_ID_FIXTURE}, capture_output=True, text=True)
+                self.assertEqual(leaked.returncode, 1, leaked.stderr)
+                self.assertIn("Team ID found", leaked.stderr)
+                self.assertNotIn(TEAM_ID_FIXTURE, leaked.stdout + leaked.stderr)
+                self.assertEqual(clean.returncode, 0, clean.stderr)
+
+    def test_general_scan_allows_team_id_in_signed_products(self):
+        plist = plistlib.dumps({"TeamIdentifier": [TEAM_ID_FIXTURE]})
+        archive = self.root / "fixture.xcarchive"
+        archive.mkdir()
+        (archive / "signing.json").write_text(json.dumps({"TeamIdentifier": [TEAM_ID_FIXTURE]}))
+        ipa = self.root / "fixture.ipa"
+        with ZipFile(ipa, "w", compression=ZIP_DEFLATED) as package:
+            package.writestr("Payload/App.app/Info.plist", plist)
+        result = run([sys.executable, SPEC.origin, "scan", archive, ipa],
+                     env={"TEAM_ID": TEAM_ID_FIXTURE}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_signing_verification_reports_only_public_fields(self):
-        team = "TEAMID0000"
+        team = TEAM_ID_FIXTURE
         bundle = support.BUNDLE_ID
         app = self.root / "App.app"
         markers = app / "public" / "__g1"
@@ -237,10 +270,12 @@ class ReleaseSupportTests(unittest.TestCase):
                 redirect_stdout(io.StringIO()) as log,
             ):
                 support.verify_signing(app, "1.2.4", phase)
-                self.assertEqual(log.getvalue().splitlines(), [
+                output = log.getvalue()
+                self.assertNotIn(team, output)
+                self.assertEqual(output.splitlines(), [
                     f"Build 1.2.4 · {bundle}",
                     f"Verified {phase} signature · {identity}, {profile_type} profile",
-                    f"Team ID: {team}",
+                    "Team ID: matches dispatch input",
                     f"Entitlement keys: {', '.join(sorted(entitlements))}",
                 ])
 
