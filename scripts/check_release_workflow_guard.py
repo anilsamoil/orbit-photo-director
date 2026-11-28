@@ -129,6 +129,26 @@ def check(directory):
     ):
         errors.append(f"{RELEASE}: signing credential cleanup must run with if: always()")
 
+    release_index = next((i for i, step in enumerate(signed_steps) if step.get("id") == "release"), -1)
+    scan_index = next((i for i, step in enumerate(signed_steps) if step.get("id") == "check-evidence"), -1)
+    upload_index = next((
+        i for i, step in enumerate(signed_steps)
+        if step.get("name") == "Upload redacted release evidence"
+        and str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ), -1)
+    if 0 <= release_index < scan_index < upload_index:
+        scan = signed_steps[scan_index]
+        command = 'python3 app/scripts/release-support.py scan --published-evidence "$RUNNER_TEMP/snap-release-logs"'
+        if str(scan.get("run", "")).strip() != command:
+            errors.append(f"{RELEASE}: scan step must run release-support.py scan --published-evidence")
+        env = scan.get("env")
+        if not isinstance(env, dict) or env.get("TEAM_ID") != "${{ inputs.team_id }}":
+            errors.append(f"{RELEASE}: published-evidence scan must use inputs.team_id for TEAM_ID")
+        if signed_steps[upload_index].get("if") != "always() && steps.check-evidence.outcome == 'success'":
+            errors.append(f"{RELEASE}: evidence upload must require a successful published-evidence scan")
+    else:
+        errors.append(f"{RELEASE}: published-evidence scan must run between release and evidence upload")
+
     permitted_envs = {id(step.get("env")) for step in signed_steps if isinstance(step.get("env"), dict)}
     for mapping in nodes(workflow):
         if id(mapping) not in permitted_envs and any(
