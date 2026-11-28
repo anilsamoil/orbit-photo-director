@@ -110,6 +110,8 @@ def check(directory):
         errors.append(f"{RELEASE}: dispatch job must reject refs other than refs/heads/main")
 
     signed = jobs.get("sign", {})
+    if any("parallel" in mapping or "background" in mapping for mapping in nodes(signed)):
+        errors.append(f"{RELEASE}: sign job must not use parallel or background keys")
     if signed.get("if") != "github.ref == 'refs/heads/main'":
         errors.append(f"{RELEASE}: sign job must run only on refs/heads/main")
     if environment_name(signed) != ENVIRONMENT:

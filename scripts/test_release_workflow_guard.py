@@ -102,6 +102,20 @@ class WorkflowGuardTests(unittest.TestCase):
         errors = self.validate(VALID.replace(UPLOAD_STEP, evidence_writer + UPLOAD_STEP))
         self.assertIn(f"{RELEASE}: evidence upload must immediately follow the published-evidence scan", errors)
 
+    def test_rejects_parallel_upload_before_scan(self):
+        parallel_upload = """\
+      - parallel:
+          - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+            with:
+              path: ${{ runner.temp }}/snap-release-logs
+"""
+        errors = self.validate(VALID.replace(SCAN_STEP, parallel_upload + SCAN_STEP))
+        self.assertIn(f"{RELEASE}: sign job must not use parallel or background keys", errors)
+
+    def test_rejects_background_step(self):
+        errors = self.validate(VALID.replace("        id: release\n", "        id: release\n        background: true\n"))
+        self.assertIn(f"{RELEASE}: sign job must not use parallel or background keys", errors)
+
     def test_rejects_signing_names_in_other_workflows(self):
         for text in ("# ios-release", "# APP_STORE_CONNECT_PRIVATE_KEY"):
             with self.subTest(text=text):
