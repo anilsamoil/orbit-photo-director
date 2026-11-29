@@ -76,12 +76,6 @@ A `GET /manifest.json` 503 after the snapshot is on screen throws in `fetchManif
 
 Recorded after #386 (`c65abb2b431f7d042f226bdd0a5ee3b4a7623caf`).
 
-## Product gap: ISS inset labels from the 2026-11-27 spot check
-
-A read-only look at the ISS plan inset on 2026-11-27, not reproduced in this skill. Brazil's country label is missing while Argentina's renders. Country labels sit on continent labels: Canada over NORTH AMERICA, Nigeria over AFRICA, France over EUROPE, and SOUTH AMERICA is garbled. Pacific and Atlantic are doubled, probably from wrapped world copies. That doubling is low priority. The likely cause is that #264's dedupe compares country with country only. A root-cause repro is queued after W-03. This skill does not edit `track-inset.ts` and does not fetch the public hosts.
-
-Recorded after the 2026-11-27 spot check.
-
 ## P3: a zero-width-only target name is accepted
 
 `validateTarget` uses `name.trim()`. U+200B is not whitespace, so a name that is only U+200B has length 1 after trim and POST and PUT accept it. The client trim does the same. A product test should reject that name. This skill does not edit `worker/src/profiles.ts`.
@@ -95,6 +89,13 @@ The 400 `name_empty` cases run against the in-memory worker in `worker/test/prof
 Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ## Resolved
+
+### ISS inset labels from the 2026-11-27 spot check
+
+The ISS plan inset now places countries, continents, and oceans in one collision pass below view zoom 1.5, in that priority order. At the wide orbit fit, the reference raster had painted continent and ocean names outside MapLibre's symbol collision pass. Brazil was placed, but the raster's SOUTH AMERICA lettering made it unreadable. The reference raster and the #264 Canada dedupe still apply from zoom 1.5. The regression test uses a reconstructed camera and offline tiles. The live verifier still expects reference tiles at the wide orbit fit.
+
+Recorded after the 2026-11-27 spot check.
+
 
 ### The first signed build reached TestFlight (W-03)
 

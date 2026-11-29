@@ -1,6 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import { chromium } from 'playwright';
+import { chromiumExecutablePath } from './chromium-executable';
+import { build } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
+import { boxesIntersect } from '../src/insets/collide';
+
+declare global {
+  interface Window {
+    __planMap?: MapLibreMap;
+  }
+}
 
 const created = vi.hoisted(() => ({
   options: null as null | {
@@ -195,7 +206,7 @@ describe('plan inset labels', () => {
     expect(style?.sources['inset-labels']?.tiles?.[0]).toContain('World_Boundaries_and_Places');
     expect(style?.sources['inset-labels']?.maxzoom).toBe(19);
     const ids = style?.layers.map((layer) => layer.id);
-    expect(ids).toEqual(['inset-basemap', 'inset-night', 'inset-labels', 'inset-track', 'inset-countries']);
+    expect(ids).toEqual(['inset-basemap', 'inset-night', 'inset-labels', 'inset-track', 'inset-world-names', 'inset-countries']);
     expect(style?.sources['inset-label-mask']).toBeUndefined();
     expect(style?.sources['inset-country-fallbacks']).toBeUndefined();
     expect(style?.layers.find((layer) => layer.id === 'inset-labels')?.paint?.['raster-opacity']).toBe(0.85);
@@ -740,3 +751,68 @@ describe('plan inset labels', () => {
     vi.unstubAllGlobals();
   });
 });
+
+const ORIGIN = 'http://plan-inset.test';
+const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=', 'base64');
+
+it('places Brazil and the surrounding geography without overlapping labels in the wide ISS inset', async () => {
+  const entry = 'test/plan-label-live.html';
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    build: { write: false, rollupOptions: { input: resolve(entry) } },
+  });
+  const bundle = Array.isArray(result) ? result[0] : result;
+  if (!bundle || !('output' in bundle)) throw new Error('Missing plan inset bundle');
+  const assets = new Map(bundle.output.map((asset) => [asset.fileName, asset.type === 'chunk' ? asset.code : asset.source]));
+  const glyphs = readFileSync('public/glyphs/Open Sans Regular/0-255.pbf');
+  const browser = await chromium.launch({ executablePath: chromiumExecutablePath(), args: ['--enable-unsafe-swiftshader'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 800 } });
+    let referenceTiles = 0;
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.includes('/World_Boundaries_and_Places/')) referenceTiles += 1;
+      if (url.pathname.includes('/MapServer/tile/')) return route.fulfill({ contentType: 'image/png', body: TILE });
+      if (url.origin !== ORIGIN) return route.abort();
+      if (decodeURIComponent(url.pathname) === '/glyphs/Open Sans Regular/0-255.pbf') return route.fulfill({ body: glyphs });
+      const asset = assets.get(url.pathname.slice(1));
+      if (asset === undefined) {
+        const file = url.pathname.split('/').pop();
+        if (file === 'maplibre-gl-worker.mjs' || file === 'maplibre-gl-shared.mjs') {
+          return route.fulfill({ contentType: 'text/javascript', path: resolve('node_modules/maplibre-gl/dist', file) });
+        }
+        return route.abort();
+      }
+      const contentType = url.pathname.endsWith('.html') ? 'text/html' : url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript';
+      return route.fulfill({ contentType, body: typeof asset === 'string' ? asset : Buffer.from(asset) });
+    });
+    await page.goto(`${ORIGIN}/${entry}`);
+    await page.waitForFunction(() => window.__planMap?.loaded(), undefined, { timeout: 10_000 });
+    const { names, boxes } = await page.evaluate(async () => {
+      const map = window.__planMap;
+      if (!map) throw new Error('Missing plan inset');
+      const settled = map.once('idle');
+      map.jumpTo({ center: [0, 0], zoom: -0.23 });
+      await settled;
+      const layers = map.getStyle().layers.filter((layer) => layer.type === 'symbol').map((layer) => layer.id);
+      const names = map.queryRenderedFeatures({ layers }).map((feature) => feature.properties.name);
+      const collision = map.style.placement.collisionIndex;
+      const { clientWidth, clientHeight } = map.getCanvas();
+      const padding = collision.screenRightBoundary - clientWidth;
+      const boxes = [collision.grid, collision.ignoredGrid].flatMap((grid) =>
+        grid.query(padding, padding, padding + clientWidth, padding + clientHeight)
+          .map(({ x1, y1, x2, y2 }) => ({ left: x1, top: y1, right: x2, bottom: y2 })),
+      );
+      return { names, boxes };
+    });
+    expect(names).toEqual(expect.arrayContaining([
+      'Brazil', 'Argentina', 'NORTH AMERICA', 'SOUTH AMERICA', 'AFRICA', 'EUROPE', 'PACIFIC OCEAN',
+    ]));
+    expect(referenceTiles).toBe(0);
+    const overlaps = boxes.flatMap((box, index) => boxes.slice(index + 1).filter((other) => boxesIntersect(box, other)));
+    expect(overlaps).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 45_000);
