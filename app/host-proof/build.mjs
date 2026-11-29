@@ -101,7 +101,11 @@ export const issCameraHold = {
   transform(source, id) {
     if (!id.endsWith('/src/iss-view/index.ts')) return;
     const entry = "async function paint(source: 'timer' | 'resize' = 'resize'): Promise<void> {";
-    return replaceRequired(source, entry, `${entry}\n    if (Reflect.get(window, '__opdG1')?.heldCamera === 'iss') return;`);
+    return replaceRequired(source, entry, `${entry}
+    if (Reflect.get(window, '__opdG1')?.heldCamera === 'iss') {
+      if (source !== 'timer') layout();
+      return;
+    }`);
   },
 };
 

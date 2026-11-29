@@ -184,7 +184,12 @@ final class HostProofGround {
             guard navigation.finishes > finishes else {
                 return host.failure(9, "WebContent terminated but Capacitor did not reload the WebView", evidence: witness)
             }
-            return await host.recoveryResult(before: before, witness: witness)
+            let result = await host.recoveryResult(before: before, witness: witness)
+            guard result["status"] as? String == "pass" else { return result }
+            var evidence = result["evidence"] as? ProofJSON ?? [:]
+            evidence["recoveryStatus"] = "pass"
+            evidence["process"] = ["status": "external evidence required", "source": "tethered Mac"]
+            return blocked(9, "Attach the WebContent process observation to complete check 9.", evidence: evidence)
         }
         finishRecovery(result)
     }
