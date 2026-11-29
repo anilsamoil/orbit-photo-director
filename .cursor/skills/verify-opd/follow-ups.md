@@ -64,21 +64,15 @@ A clear-point tap or click on a published hazard polygon is recorded and is not 
 
 Recorded after #370 (`d9516ca`).
 
-## Open: the signed release run is waiting on approval
-
-`iOS release` run `46178178669` is the `workflow_dispatch` of `e079a2629eeb21bbb9918e7de8abc24c1ffa249e`. `Validate release dispatch` and `Prepare unsigned proof assets` succeeded. `Sign and upload SNAP HostProof` is waiting on a pending `ios-release` deployment. This skill does not dispatch that workflow and does not approve the deployment.
-
-Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
-
 ## Open: iOS 27.2 simulator results are not G1 sign-off
 
-The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. `ios-release` dispatch still waits on the owner's G0 device registration and team ID. This skill does not dispatch that workflow.
+The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. This skill does not dispatch `iOS release` and does not approve it.
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
-## P3: the release decision says the proof artifact is kept one day
+## P3: DECISIONS.md still says the proof artifact is kept one day
 
-`docs/ios/DECISIONS.md` says the unsigned `snap-proof-web` artifact is kept for one day. `.github/workflows/ios-release.yml` sets `retention-days: 3` on that artifact. The owner-approval window in `docs/ios/OWNER_STEPS.md` is three days. This skill follows the workflow. It does not edit the decision.
+`.github/workflows/ios-release.yml` keeps `snap-proof-web` for 3 days (`retention-days: 3`). The evidence artifact is kept 14 days. `docs/ios/DECISIONS.md` still says the unsigned artifact is kept for one day. This skill uses 3 days and 14 days. It does not edit the decision. The owner-approval window in `docs/ios/OWNER_STEPS.md` is three days.
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
@@ -107,6 +101,14 @@ The 400 `name_empty` cases run against the in-memory worker in `worker/test/prof
 Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ## Resolved
+
+### Open: the signed release run is waiting on approval
+
+`iOS release` run `46178178669` on `e079a2629eeb21bbb9918e7de8abc24c1ffa249e` completed successfully. This skill does not read its logs, does not dispatch that workflow, and does not approve a deployment.
+
+Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
+
+Closed after the run completed. #395 (`2c58cbe32a5136f63203e3c7982805376a3602ac`) is the later evidence rule.
 
 ### P2: passing checks 6 and 8 skip evidence content (W-03)
 
