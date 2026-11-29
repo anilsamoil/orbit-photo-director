@@ -6665,25 +6665,45 @@ function planVisibleTiles(map, sourceId) {
   }
   return { z, tiles, center };
 }
+const PLAN_WORLD_LABEL_ZOOM = 1.5;
+function planReferenceLabels(map) {
+  return Number(map.getZoom()) >= PLAN_WORLD_LABEL_ZOOM;
+}
+function planLabelRequests() {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return null;
+  let count = 0;
+  for (const entry of performance.getEntriesByType('resource') || []) {
+    if (entry && String(entry.name).indexOf('World_Boundaries_and_Places') >= 0) count += 1;
+  }
+  return count;
+}
 function planFadeDone(map) {
   const managers = map.style && map.style.tileManagers;
   if (!managers) return false;
-  for (const id of ['inset-labels', 'inset-basemap']) {
+  const ids = planReferenceLabels(map) ? ['inset-labels', 'inset-basemap'] : ['inset-basemap'];
+  for (const id of ids) {
     const manager = managers[id];
     if (!manager || typeof manager.hasTransition !== 'function' || manager.hasTransition()) return false;
   }
   return true;
 }
+function planRasterPackReady(pack) {
+  if (!pack || pack.state === 'manager' || pack.tiles.length === 0) return false;
+  const drawn = pack.tiles.filter((tile) => tile.z === pack.z);
+  if (drawn.length === 0) return false;
+  if (!drawn.every((tile) => tile.state === 'loaded')) return false;
+  if (!drawn.some((tile) => tile.x === pack.center.x && tile.y === pack.center.y)) return false;
+  return pack.tiles.every((tile) => tile.state === 'loaded' || tile.state === 'errored');
+}
+function planLabelsQuiet(map) {
+  const pack = planVisibleTiles(map, 'inset-labels');
+  return !!pack && pack.state !== 'manager' && pack.tiles.length === 0;
+}
 function planRasterReady(map) {
-  const ready = (pack) => {
-    if (!pack || pack.state === 'manager' || pack.tiles.length === 0) return false;
-    const drawn = pack.tiles.filter((tile) => tile.z === pack.z);
-    if (drawn.length === 0) return false;
-    if (!drawn.every((tile) => tile.state === 'loaded')) return false;
-    if (!drawn.some((tile) => tile.x === pack.center.x && tile.y === pack.center.y)) return false;
-    return pack.tiles.every((tile) => tile.state === 'loaded' || tile.state === 'errored');
-  };
-  return ready(planVisibleTiles(map, 'inset-labels')) && ready(planVisibleTiles(map, 'inset-basemap')) && planFadeDone(map);
+  const labels = planReferenceLabels(map)
+    ? planRasterPackReady(planVisibleTiles(map, 'inset-labels'))
+    : planLabelsQuiet(map);
+  return labels && planRasterPackReady(planVisibleTiles(map, 'inset-basemap')) && planFadeDone(map);
 }
 function planTileUrls(map, sourceId, tiles) {
   const spec = map.getStyle() && map.getStyle().sources && map.getStyle().sources[sourceId];
@@ -7109,11 +7129,13 @@ async function planWaitTiles(map, full) {
     tilesOk = painted === true && (full ? planFullReady(map) : planRasterReady(map));
   }
   const drawn = (pack) => (pack && pack.tiles ? pack.tiles.filter((tile) => tile.z === pack.z) : []);
+  const labelDrawn = planReferenceLabels(map) ? drawn(labels) : [];
   const urls = tilesOk
-    ? planTileUrls(map, 'inset-labels', drawn(labels)).concat(planTileUrls(map, 'inset-basemap', drawn(base)))
+    ? planTileUrls(map, 'inset-labels', labelDrawn).concat(planTileUrls(map, 'inset-basemap', drawn(base)))
     : [];
   const blocking = [];
-  for (const pack of [labels, base]) {
+  const watched = planReferenceLabels(map) ? [labels, base] : [base];
+  for (const pack of watched) {
     for (const tile of (pack && pack.tiles) || []) {
       if (tile.state !== 'loaded' && tile.state !== 'errored') blocking.push(tile);
     }
@@ -7131,6 +7153,7 @@ async function planWaitTiles(map, full) {
       are: map.areTilesLoaded(),
       loaded: typeof map.loaded === 'function' ? map.loaded() : null,
       fading: !planFadeDone(map),
+      labelTiles: labels && labels.tiles ? labels.tiles.length : 0,
     },
   };
 }
@@ -7144,15 +7167,20 @@ const PLAN_LABEL_READ = `(async (zoom, lng, lat) => {
     return { ok: false, reason: 'map' };
   }
   planHold(map);
+  const requestsBefore = planLabelRequests();
   map.jumpTo({ center: [lng, lat], zoom });
   const waited = await planWaitTiles(map);
+  const requestsAfter = planLabelRequests();
   const canvas = map.getCanvas();
   const box = canvas.getBoundingClientRect();
+  const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
   return {
     ok: true,
     tilesOk: waited.tilesOk,
     detail: waited.detail,
     urls: waited.urls,
+    labelTiles,
+    labelRequestDelta: requestsBefore == null || requestsAfter == null ? null : requestsAfter - requestsBefore,
     viewport: planViewport(map),
     zoom: map.getZoom(),
     tileZ: waited.tileZ,
@@ -7195,8 +7223,10 @@ export async function coldPlanTileCaches(send) {
       if (manager && typeof manager.clearTiles === 'function') manager.clearTiles();
     }
     const center = map.getCenter();
+    const requestsBefore = planLabelRequests();
     map.jumpTo({ center, zoom: map.getZoom() });
     const waited = await planWaitTiles(map);
+    const requestsAfter = planLabelRequests();
     const canvas = map.getCanvas();
     const box = canvas.getBoundingClientRect();
     const inside = [];
@@ -7216,10 +7246,16 @@ export async function coldPlanTileCaches(send) {
       tileZ: waited.tileZ,
       names: planSymbolNames(map),
       inside,
+      labelTiles: (planVisibleTiles(map, 'inset-labels').tiles || []).length,
+      labelRequests: requestsAfter,
+      labelRequestDelta: requestsBefore == null || requestsAfter == null ? null : requestsAfter - requestsBefore,
     };
   })()`);
   if (!cleared || cleared.cold !== true || cleared.tilesOk !== true) {
     throw new Error(`plan label caches ${JSON.stringify(cleared)}`);
+  }
+  if (Number(cleared.zoom) < 1.5 && (cleared.labelTiles !== 0 || cleared.labelRequests !== 0 || cleared.labelRequestDelta !== 0)) {
+    throw new Error(`plan label caches ${JSON.stringify({ zoom: cleared.zoom, labelTiles: cleared.labelTiles, labelRequests: cleared.labelRequests, labelRequestDelta: cleared.labelRequestDelta })}`);
   }
   return cleared;
 }
@@ -7285,6 +7321,7 @@ async function withLockedPlan(send, lng, lat, zoom, country, body, canadaWait) {
         center: after.center,
         tilesOk: waited.tilesOk,
         detail: waited.detail,
+        urls: waited.urls,
         repaintMs: waited.repaintMs,
         viewport: planViewport(map),
         zoom: after.zoom,
@@ -7496,13 +7533,24 @@ async function capturePlanCanvas(send) {
   }
   await new Promise((resolve) => setTimeout(resolve, 200));
   if (!box || !(box.width > 2) || !(box.height > 2)) return null;
-  const again = await evaluate(send, `(async () => {
+  const readSettled = `(async () => {
     ${PLAN_TILE_HELPERS}
     const frame = document.querySelector('[data-pip="plan"] [data-pip-frame]');
     const map = frame && frame.__opdTrackInset;
     if (!map) return null;
     return planReadEvidence(map);
-  })()`);
+  })()`;
+  let again = await evaluate(send, readSettled);
+  if (!again || !again.settled) {
+    await evaluate(send, `(async () => {
+      ${PLAN_TILE_HELPERS}
+      const frame = document.querySelector('[data-pip="plan"] [data-pip-frame]');
+      const map = frame && frame.__opdTrackInset;
+      if (!map) return null;
+      return planWaitTiles(map, true);
+    })()`);
+    again = await evaluate(send, readSettled);
+  }
   if (!again || !again.settled) {
     throw new Error(`plan label tiles ${JSON.stringify({ ok: false, check: 'tiles', reason: 'revalidate', detail: again })}`);
   }
@@ -7781,6 +7829,10 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
       const paired = await compareLockedPair(send, mainSend, -100, 50, zoom, 'Canada');
       rows.push(paired.row);
     }
+    const atRaster = rows.find((row) => Number(row.requestedZoom) === 1.5);
+    if (!atRaster || atRaster.tilesOk !== true || !(atRaster.urls || []).some((url) => String(url).includes('World_Boundaries_and_Places'))) {
+      throw new Error(`plan label raster ${JSON.stringify({ zoom: atRaster && atRaster.zoom, tilesOk: atRaster && atRaster.tilesOk, urls: atRaster && atRaster.urls })}`);
+    }
     const fractional = { counts: rows.map(row => ({ zoom: row.zoom, count: row.names.length })) };
     const sweepNotes = [];
     for (const country of PLAN_COUNTRIES) {
@@ -7796,8 +7848,17 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
         const rows = [];
         for (const zoom of ${JSON.stringify(zooms)}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
+          const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
           const waited = await planWaitTiles(map);
+          const requestsAfter = planLabelRequests();
+          const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
+          if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
+            return { ok: false, reason: 'below-raster', zoom, labelTiles, requestsBefore, requestsAfter, tilesOk: waited.tilesOk };
+          }
+          if (zoom >= 1.5 && (!waited.tilesOk || !(waited.urls || []).some((url) => String(url).indexOf('World_Boundaries_and_Places') >= 0))) {
+            return { ok: false, reason: 'raster', zoom, tilesOk: waited.tilesOk, urls: waited.urls };
+          }
           const seen = planCameraMatches(map, camera);
           const settled = await planCanadaSettled(map);
           if (settled.changed) await planWaitTiles(map);
@@ -7824,7 +7885,7 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
         return { ok: true, rows };
       })()`);
       if (!swept || swept.ok !== true || !swept.rows || swept.rows.length !== zooms.length) {
-        throw new Error(`plan label skipped ${country.name} ${swept && swept.rows ? swept.rows.length : 0}/${zooms.length}`);
+        throw new Error(`plan label skipped ${country.name} ${swept && swept.rows ? swept.rows.length : 0}/${zooms.length} ${JSON.stringify(swept && swept.reason ? { reason: swept.reason, zoom: swept.zoom, labelTiles: swept.labelTiles, tilesOk: swept.tilesOk } : swept)}`);
       }
       const mainSwept = await evaluate(mainSend, `(async () => {
         ${PLAN_TILE_HELPERS}
@@ -7835,15 +7896,24 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
         const rows = [];
         for (const zoom of ${JSON.stringify(zooms)}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
+          const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
           const waited = await planWaitTiles(map);
+          const requestsAfter = planLabelRequests();
+          const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
+          if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
+            return { ok: false, reason: 'below-raster', zoom, labelTiles, requestsBefore, requestsAfter, tilesOk: waited.tilesOk };
+          }
+          if (zoom >= 1.5 && (!waited.tilesOk || !(waited.urls || []).some((url) => String(url).indexOf('World_Boundaries_and_Places') >= 0))) {
+            return { ok: false, reason: 'raster', zoom, tilesOk: waited.tilesOk, urls: waited.urls };
+          }
           const seen = planCameraMatches(map, camera);
           rows.push({ names: planSymbolNames(map), tilesOk: waited.tilesOk, cameraOk: seen.ok, center: seen.center, zoom: seen.zoom });
         }
         return { ok: true, rows };
       })()`);
       if (!mainSwept || mainSwept.ok !== true || !mainSwept.rows || mainSwept.rows.length !== zooms.length) {
-        throw new Error(`plan label main names ${country.name}`);
+        throw new Error(`plan label main names ${country.name} ${JSON.stringify(mainSwept && mainSwept.reason ? { reason: mainSwept.reason, zoom: mainSwept.zoom, labelTiles: mainSwept.labelTiles, tilesOk: mainSwept.tilesOk } : null)}`);
       }
       for (let index = 0; index < swept.rows.length; index += 1) {
         swept.rows[index].mainNames = mainSwept.rows[index].names;
@@ -7912,11 +7982,15 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
     await releasePlanCamera(send);
     if (belowZ3 !== expectedBelow) throw new Error(`plan label skipped below z3 ${belowZ3}/${expectedBelow}`);
     const france = await readPlanLabelZoom(send, 1.2, 2, 46);
-    if (!france.tilesOk || Math.abs(france.zoom - 1.2) > 0.02) throw new Error(`plan label camera ${JSON.stringify({ zoom: france.zoom, detail: france.detail })}`);
+    if (!france.tilesOk || Math.abs(france.zoom - 1.2) > 0.02 || france.labelTiles !== 0 || france.labelRequestDelta !== 0) {
+      throw new Error(`plan label camera ${JSON.stringify({ zoom: france.zoom, labelTiles: france.labelTiles, labelRequestDelta: france.labelRequestDelta, detail: france.detail })}`);
+    }
     const franceKept = keptCountrySymbol(france.names, 'France');
     if (!franceKept.ok) throw new Error(`plan label France ${JSON.stringify(franceKept)}`);
     const japan = await readPlanLabelZoom(send, 1.2, 138, 36);
-    if (!japan.tilesOk || Math.abs(japan.zoom - 1.2) > 0.02) throw new Error(`plan label camera ${JSON.stringify({ zoom: japan.zoom, detail: japan.detail })}`);
+    if (!japan.tilesOk || Math.abs(japan.zoom - 1.2) > 0.02 || japan.labelTiles !== 0 || japan.labelRequestDelta !== 0) {
+      throw new Error(`plan label camera ${JSON.stringify({ zoom: japan.zoom, labelTiles: japan.labelTiles, labelRequestDelta: japan.labelRequestDelta, detail: japan.detail })}`);
+    }
     const japanKept = keptCountrySymbol(japan.names, 'Japan');
     if (!japanKept.ok) throw new Error(`plan label Japan ${JSON.stringify(japanKept)}`);
     console.log(`plan labels belowZ3:${belowZ3}`);

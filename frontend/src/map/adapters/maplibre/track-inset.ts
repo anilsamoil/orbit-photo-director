@@ -1,8 +1,8 @@
-import { Map, Marker, type LngLat, type Map as MapLibreMap } from 'maplibre-gl';
+import { Map, Marker, type LngLat, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { insetTrackBounds, type LonLat } from '../../../insets/bounds';
-import { PLAN_RASTER_NAME_ZOOM, planTier, type PlanPlace } from '../../../insets/plan-labels';
+import { PLAN_RASTER_NAME_ZOOM, PLAN_WORLD_LABEL_ZOOM, PLAN_WORLD_PLACES, planTier, type PlanPlace } from '../../../insets/plan-labels';
 import { terminatorNightPolygonFeatures } from '../../../terminator';
 import { countryLabelCounts, letteringOccluded } from './country-label-size';
 import countryRasterLevels from './country-raster-levels.json' with { type: 'json' };
@@ -65,31 +65,29 @@ const DEMONSTRATED_DUPLICATE_RASTER: readonly { name: string; tile: number; serv
   { name: 'Canada', tile: 3, service: 'reference' },
 ];
 
-function collection(places: readonly PlanPlace[]): GeoJSON.FeatureCollection {
+function collection(places: readonly (Omit<PlanPlace, 'minZoom'> & { priority?: number })[]): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: places.map((place) => ({
       type: 'Feature' as const,
-      properties: { name: place.name },
+      properties: { name: place.name, priority: place.priority },
       geometry: { type: 'Point' as const, coordinates: [place.lon, place.lat] },
     })),
   };
 }
 
-/** Main's country symbol layer: centered placement, collision on, and a hard stop at zoom 3. */
 export function countryLabelLayer() {
-  return nameLayer('inset-countries', 'inset-countries', undefined, PLAN_RASTER_NAME_ZOOM);
+  return nameLayer('inset-countries', PLAN_RASTER_NAME_ZOOM);
 }
 
-function nameLayer(id: string, source: string, minzoom?: number, maxzoom?: number) {
+function nameLayer(id: string, maxzoom: number): SymbolLayerSpecification {
   return {
     id,
-    type: 'symbol' as const,
-    source,
-    ...(minzoom === undefined ? {} : { minzoom }),
-    ...(maxzoom === undefined ? {} : { maxzoom }),
+    type: 'symbol',
+    source: id,
+    maxzoom,
     layout: {
-      'text-field': ['get', 'name'] as ['get', 'name'],
+      'text-field': ['get', 'name'],
       'text-font': ['Open Sans Regular'],
       'text-size': 12,
     },
@@ -97,6 +95,20 @@ function nameLayer(id: string, source: string, minzoom?: number, maxzoom?: numbe
       'text-color': '#f7f4ea',
       'text-halo-color': '#02040c',
       'text-halo-width': 1.4,
+    },
+  };
+}
+
+/** MapLibre places the higher country layer first. Continents then take precedence over oceans. */
+function worldLabelLayer(): SymbolLayerSpecification {
+  const layer = nameLayer('inset-world-names', PLAN_WORLD_LABEL_ZOOM);
+  return {
+    ...layer,
+    layout: {
+      ...layer.layout,
+      'symbol-sort-key': ['get', 'priority'],
+      'text-variable-anchor': ['center', 'top', 'bottom', 'left', 'right'],
+      'text-radial-offset': 1.5,
     },
   };
 }
@@ -221,6 +233,7 @@ export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement)
         'inset-basemap': { type: 'raster', tiles: ESRI_DARK_TILES, tileSize: 256, maxzoom: INSET_BASEMAP_MAX_ZOOM },
         'inset-night': { type: 'geojson', data: EMPTY },
         'inset-labels': { type: 'raster', tiles: ESRI_LABEL_TILES, tileSize: 256, maxzoom: INSET_LABEL_MAX_ZOOM },
+        'inset-world-names': { type: 'geojson', data: collection(PLAN_WORLD_PLACES) },
         'inset-countries': { type: 'geojson', data: collection(planTier(0)) },
         'inset-track': { type: 'geojson', data: EMPTY },
       },
@@ -232,13 +245,14 @@ export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement)
           source: 'inset-night',
           paint: { 'fill-color': '#000000', 'fill-opacity': 0.28 },
         },
-        { id: 'inset-labels', type: 'raster', source: 'inset-labels', paint: { 'raster-opacity': 0.85 } },
+        { id: 'inset-labels', type: 'raster', source: 'inset-labels', minzoom: PLAN_WORLD_LABEL_ZOOM, paint: { 'raster-opacity': 0.85 } },
         {
           id: 'inset-track',
           type: 'line',
           source: 'inset-track',
           paint: { 'line-color': '#5cd0ff', 'line-width': 2 },
         },
+        worldLabelLayer(),
         countryLabelLayer(),
       ],
     },
