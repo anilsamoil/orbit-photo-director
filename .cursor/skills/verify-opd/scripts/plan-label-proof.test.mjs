@@ -14,7 +14,7 @@ function loadHelpers() {
     getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
   };
   vm.createContext(context);
-  vm.runInContext(`${PLAN_TILE_HELPERS}\nthis.planWaitTiles = planWaitTiles;\nthis.planSymbolNames = planSymbolNames;\nthis.planViewport = planViewport;\nthis.planLockRasterCamera = planLockRasterCamera;\nthis.planReleaseRasterCamera = planReleaseRasterCamera;\nthis.planCameraMatches = planCameraMatches;\nthis.planCanadaReady = planCanadaReady;\nthis.planWaitCanada = planWaitCanada;\nthis.planPaintOpacity = planPaintOpacity;\nthis.planWaitTiles = planWaitTiles;`, context);
+  vm.runInContext(`${PLAN_TILE_HELPERS}\nthis.planWaitTiles = planWaitTiles;\nthis.planRasterReady = planRasterReady;\nthis.planSymbolNames = planSymbolNames;\nthis.planViewport = planViewport;\nthis.planLockRasterCamera = planLockRasterCamera;\nthis.planReleaseRasterCamera = planReleaseRasterCamera;\nthis.planCameraMatches = planCameraMatches;\nthis.planCanadaReady = planCanadaReady;\nthis.planWaitCanada = planWaitCanada;\nthis.planPaintOpacity = planPaintOpacity;\nthis.planWaitTiles = planWaitTiles;`, context);
   return context;
 }
 
@@ -133,6 +133,23 @@ function cappedFranceMap(zoom) {
     triggerRepaint() {},
   };
 }
+
+test('below zoom 1.5 a quiet reference source is ready and a visible reference tile is not', async () => {
+  const { planWaitTiles, planRasterReady } = loadHelpers();
+  const quiet = cappedFranceMap(1.2);
+  quiet.style.tileManagers['inset-labels'] = {
+    getVisibleCoordinates: () => [],
+    getTile: () => null,
+    hasTransition: () => false,
+  };
+  const waited = await planWaitTiles(quiet);
+  assert.equal(waited.tilesOk, true, JSON.stringify(waited.detail));
+  assert.equal(waited.urls.some((url) => url.includes('/labels/')), false);
+  const shown = cappedFranceMap(1.2);
+  assert.equal(planRasterReady(shown), false);
+  const loaded = cappedFranceMap(1.5);
+  assert.equal(planRasterReady(loaded), true);
+});
 
 test('France at 5.49, 5.5, 6.5, and 8 counts each source at the tile it draws', async () => {
   const { planWaitTiles, planViewport } = loadHelpers();
