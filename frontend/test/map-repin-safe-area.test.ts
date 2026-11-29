@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { chromium, webkit, type Browser, type Page } from 'playwright';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closeBrowser, launchTracked, type TrackedBrowser } from './close-browser.mjs';
 import { freezeDate } from './freeze-date';
 import fixture from './fixtures/iss-sgp4-fixture.json';
 
@@ -21,12 +22,13 @@ const manifest = {
 const raster = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg5+L9DwABWAEegV7pegAAAABJRU5ErkJggg==', 'base64');
 const origin = 'http://repin.test';
 type Insets = { top: number; right: number; bottom: number; left: number };
-const samples = [
+const samples: { name: string; insets: Insets; offset: number; width: number; height: number; pendingImagery?: boolean }[] = [
   { name: 'iPhone portrait center', insets: { top: 62, right: 0, bottom: 34, left: 0 }, offset: 0, width: 402, height: 874 },
   { name: 'iPhone landscape center', insets: { top: 0, right: 62, bottom: 21, left: 62 }, offset: 0, width: 874, height: 402 },
   { name: 'iPhone landscape center+91', insets: { top: 0, right: 62, bottom: 21, left: 62 }, offset: 91, width: 874, height: 402 },
   { name: 'iPhone landscape center-91', insets: { top: 0, right: 62, bottom: 21, left: 62 }, offset: -91, width: 874, height: 402 },
   { name: 'iPad landscape center+5', insets: { top: 24, right: 0, bottom: 20, left: 0 }, offset: 5, width: 1210, height: 834 },
+  { name: 'iPhone portrait center with pending imagery', insets: { top: 62, right: 0, bottom: 34, left: 0 }, offset: 0, width: 402, height: 874, pendingImagery: true },
 ];
 
 async function emulateInsets(page: Page, insets: Insets): Promise<void> {
@@ -52,6 +54,7 @@ for (const engine of [
   { name: 'WebKit', type: webkit, executablePath: webkit.executablePath() },
 ]) describe.skipIf(!existsSync(engine.executablePath))(`trusted centered re-pin ${engine.name}`, () => {
   let browser: Browser;
+  let session: TrackedBrowser | undefined;
   let assets: Map<string, string | Uint8Array>;
   let script: string;
   beforeAll(async () => {
@@ -63,12 +66,15 @@ for (const engine of [
     if (!('output' in bundle)) throw new Error('Expected one in-memory browser bundle');
     assets = new Map(bundle.output.map((item) => [`/${item.fileName}`, item.type === 'chunk' ? item.code : item.source]));
     script = bundle.output.find((item) => item.type === 'chunk' && item.isEntry)!.fileName;
-    browser = await engine.type.launch({ headless: true, executablePath: engine.executablePath });
+    session = await launchTracked(engine.type, { headless: true, executablePath: engine.executablePath });
+    browser = session.browser;
   }, 60_000);
-  afterAll(async () => { await browser?.close(); }, 30_000);
+  afterAll(async () => { await closeBrowser(session, `repin-${engine.name}`); }, 30_000);
 
-  it.each(samples)('keeps $name on the canvas with an open inspector and unchanged time', async ({ name, insets, offset, width, height }) => {
+  it.each(samples)('keeps $name on the canvas with an open inspector and unchanged time', async ({ name, insets, offset, width, height, pendingImagery }) => {
     const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    let releaseImagery!: () => void;
+    const imageryGate = new Promise<void>((resolve) => { releaseImagery = resolve; });
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(12_000);
@@ -89,6 +95,7 @@ for (const engine of [
         if (url.pathname.startsWith('/api/browser/profiles/')) return route.fulfill({ json: { ok: true, count: 0, targets: [] } });
         if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 401, json: { error: 'not_authenticated' } });
         if (url.pathname === '/track.json') return route.fulfill({ json: { ...fixture, tle_epoch: fixture.start, tle_age_hours: 0, tle_freshness_factor: 1 } });
+        if (url.pathname === '/pending-repin-tile.png') await imageryGate;
         if (/\.(png|jpe?g)$/.test(url.pathname) || url.pathname.includes('/MapServer/tile/')) return route.fulfill({ contentType: 'image/png', body: raster });
         return route.abort();
       });
@@ -96,10 +103,35 @@ for (const engine of [
       // Observe the initial Map load without starting a second concurrent render.
       await page.waitForFunction(() => document.querySelector('#view')?.className === 'view-map'
         && document.querySelector('#tab-map')?.classList.contains('active'));
+      if (pendingImagery) {
+        await page.waitForFunction(() => !!(window as unknown as { __opdMap?: import('maplibre-gl').Map }).__opdMap?.getSource('iss-track'));
+        const request = page.waitForRequest(`${origin}/pending-repin-tile.png`);
+        await page.evaluate((tile) => {
+          const map = (window as unknown as { __opdMap: import('maplibre-gl').Map }).__opdMap;
+          map.addSource('repin-pending-imagery', { type: 'raster', tiles: [tile], tileSize: 256, maxzoom: 0 });
+          map.addLayer({ id: 'repin-pending-imagery', type: 'raster', source: 'repin-pending-imagery' }, 'iss-track-layer');
+        }, `${origin}/pending-repin-tile.png`);
+        await request;
+      }
+      // Unrelated imagery can stay busy after the track is ready for interaction.
+      // Require the rendered fixture, not global source quiescence.
       await page.waitForFunction(() => {
         const map = (window as unknown as { __opdMap?: import('maplibre-gl').Map }).__opdMap;
-        return map?.isStyleLoaded() && !!map.getSource('iss-track');
+        const canvas = map?.getCanvas();
+        return !!map?.getSource('iss-track') && !!map.getLayer('iss-track-layer')
+          && map.isSourceLoaded('iss-track')
+          && map.queryRenderedFeatures({ layers: ['iss-track-layer'] }).length > 0
+          && !!document.querySelector('.iss-marker') && !!canvas?.width && !!canvas.height;
       });
+      if (pendingImagery) {
+        expect(await page.evaluate(() => (window as unknown as { __opdMap: import('maplibre-gl').Map }).__opdMap.isStyleLoaded())).toBe(false);
+        releaseImagery();
+        await page.evaluate(() => {
+          const map = (window as unknown as { __opdMap: import('maplibre-gl').Map }).__opdMap;
+          map.removeLayer('repin-pending-imagery');
+          map.removeSource('repin-pending-imagery');
+        });
+      }
       await Promise.race([
         page.evaluate(() => document.fonts.ready),
         page.waitForTimeout(2_000),
@@ -198,6 +230,6 @@ for (const engine of [
       expect.soft(after.time).toBe(before.time);
       expect(after.events.some((event) => event.trusted && event.target.includes('maplibregl-canvas'))).toBe(true);
       expect(await page.locator('.dropped-pin-popup').count()).toBe(1);
-    } finally { await context.close(); }
+    } finally { releaseImagery(); await context.close(); }
   }, 30_000);
 });
