@@ -92,9 +92,17 @@ Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ### ISS inset labels from the 2026-11-27 spot check
 
-The ISS plan inset now places countries, continents, and oceans in one collision pass below view zoom 1.5, in that priority order. At the wide orbit fit, the reference raster had painted continent and ocean names outside MapLibre's symbol collision pass. Brazil was placed, but the raster's SOUTH AMERICA lettering made it unreadable. The reference raster and the #264 Canada dedupe still apply from zoom 1.5. The regression test uses a reconstructed camera and offline tiles. The live verifier still expects reference tiles at the wide orbit fit.
+#399 (`bbd286c45e749aeb378b7b40ddf6e3d564fbacbd`, prove `2b42cea7ec239a34e4efd1b86f071d9a5d084264`) places countries, continents, and oceans in one collision pass below view zoom 1.5. Continents are priority 0 and oceans are priority 1. The diagnosis camera is the 478 by 690 frame in `frontend/test/plan-label-live.html` at zoom −0.23. That test sees Brazil, Argentina, the continent names, and PACIFIC OCEAN, with 0 `World_Boundaries_and_Places` requests and no overlapping collision boxes. The reference raster and the #264 Canada dedupe still apply from zoom 1.5. `drive iss` no longer waits for reference tiles below 1.5.
 
 Recorded after the 2026-11-27 spot check.
+
+Closed for the verifier by this skill update. The product test gaps below stay open.
+
+## Product gap: inset label tests do not pin the #399 rules
+
+`frontend/test/track-inset-labels.test.ts` does not read the `inset-labels` layer `minzoom`. A raise of that minzoom to 3 stayed green. It does not assert `inset-world-names` `symbol-sort-key` or that continent priority 0 places before ocean priority 1. A reversal of that order stayed green. `places Brazil and the surrounding geography without overlapping labels in the wide ISS inset` requires Brazil, Argentina, NORTH AMERICA, SOUTH AMERICA, AFRICA, EUROPE, and PACIFIC OCEAN. It does not require Canada, Nigeria, or France. These are product tests. This skill does not edit them.
+
+Recorded after #399 (`bbd286c45e749aeb378b7b40ddf6e3d564fbacbd`).
 
 
 ### The first signed build reached TestFlight (W-03)

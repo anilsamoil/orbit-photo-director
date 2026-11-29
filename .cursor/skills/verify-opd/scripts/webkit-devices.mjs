@@ -261,6 +261,14 @@ export async function openDeviceContext(browser, spec, hooks = {}) {
     serviceWorkers: 'block',
     ...(hooks.storageState ? { storageState: hooks.storageState } : {}),
   });
+  const nasaTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQzlv1HwAELgI7OfS9ngAAAABJRU5ErkJggg==', 'base64');
+  await context.route(/https?:\/\/[^/]*nasa\.gov(?::\d+)?\//i, async (route) => {
+    const url = route.request().url();
+    if (route.request().resourceType() === 'image' || /\/tile\/|\/wmts\//.test(url)) {
+      return route.fulfill({ contentType: 'image/png', body: nasaTile });
+    }
+    return route.abort();
+  });
   try {
     if (hooks.fixtureToken) await context.addCookies([fixtureCookie(hooks.baseUrl, hooks.fixtureToken)]);
     const initScripts = (hooks.initScripts || []).filter((source) => source !== STANDALONE_INIT);
