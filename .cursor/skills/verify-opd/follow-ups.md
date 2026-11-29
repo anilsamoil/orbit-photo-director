@@ -64,15 +64,9 @@ A clear-point tap or click on a published hazard polygon is recorded and is not 
 
 Recorded after #370 (`d9516ca`).
 
-## Open: the signed release run is waiting on approval
-
-`iOS release` run `46178178669` is the `workflow_dispatch` of `e079a2629eeb21bbb9918e7de8abc24c1ffa249e`. `Validate release dispatch` and `Prepare unsigned proof assets` succeeded. `Sign and upload SNAP HostProof` is waiting on a pending `ios-release` deployment. This skill does not dispatch that workflow and does not approve the deployment.
-
-Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
-
 ## Open: iOS 27.2 simulator results are not G1 sign-off
 
-The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. `ios-release` dispatch still waits on the owner's G0 device registration and team ID. This skill does not dispatch that workflow.
+The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7.
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
@@ -101,6 +95,10 @@ The 400 `name_empty` cases run against the in-memory worker in `worker/test/prof
 Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ## Resolved
+
+### The first signed build reached TestFlight (W-03)
+
+Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. G1 remains open. This skill does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
 
 ### P3: unsigned proof artifact retention (W-03)
 

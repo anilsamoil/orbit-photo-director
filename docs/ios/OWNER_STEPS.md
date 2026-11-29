@@ -18,7 +18,7 @@ Confirm to the organizer that the membership is active and the required agreemen
 
 Register the app identifier in Apple Developer and enable Sign in with Apple. In App Store Connect:
 
-1. Create the app record with that identifier. The App Store name is `SNAP Not an Astro Photographer`.
+1. If the app record already exists, follow the [pre-submission rename step in section 8](#first-listing). If the record is missing, create it with the registered app identifier and the name `SNAP Not an Astro Photographer`.
 2. Under **Users and Access → Integrations → App Store Connect API**, check whether API access is approved. If access has never been requested, the Account Holder selects **Request Access**, agrees to the terms and submits the request. If approval is pending, wait for Apple’s approval before creating a key. [App Store Connect API setup](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api)
 3. Once access is approved, create a team key under **Team Keys** with the permissions needed for automatic provisioning, cloud-managed Apple Distribution signing and upload. Download the key file. Apple shows it once. [Cloud-managed signing permissions](https://developer.apple.com/help/account/certificates/cloud-managed-certificates)
 
@@ -90,15 +90,17 @@ Device access lets the app sync without the website session cookie. The W-20 sec
 - If offline Esri layers are needed, confirm permission for the exact sources, prefetch method, and retention. Use the licensed baseline until permission is recorded. See [D-7 and the Esri rights question](../designs/ios-app.md#esri-rights).
 - When to start the crew rollout. G5 requires fourteen days of orbit use with no lockout or lost log.
 
-## 7a. Log retention policy
+<a id="7a-log-retention-policy"></a>
+
+## 7a. Log retention policy proposal
 
 The retention and deletion proposal awaits the owner's decision.
 
-Before W-20 finalizes deletion cleanup and before W-71 publishes the privacy policy, record the deletion scope. Include the deleted profile and the account’s contributions on other profiles. Include both target objects, monthly shot logs, dedupe reservations, their indexes, and recoverable details in upload parts and write records. Use historical provenance where verified. Disclose the treatment of ambiguous legacy records on profiles the account could write to.
+Before W-20 finalizes deletion cleanup and before W-71 publishes the privacy policy, record the deletion scope. Include the deleted profile and the account's contributions on other profiles. Cover both target objects, monthly shot logs, dedupe reservations, their indexes, and recoverable details in upload parts and write records. Include legacy monthly records and encoded logical destinations. The proposal would use verified historical provenance. The decision must state how to treat ambiguous legacy records on profiles the account could write to.
 
-Erase associated records by default. For any legally required retention, record the basis, affected records, start event, and exact deadline. Keep retained data outside product reads and erase its keys and values at expiry. Include legacy monthly records and encoded logical destinations.
+The proposed default is to erase associated records. For any legally required retention, the decision must record the basis, affected records, start event, and exact deadline. Under the proposal, retained data would stay outside product reads, and SNAP would erase its keys and values at expiry.
 
-Before enabling deletion, confirm the inventory of original personal-target imports and derivatives, including bootstrap JSON, spreadsheets, repo copies and operator backups. Record attribution, which copies SNAP controls, and the verified disposition of each. Use only controlled inputs for continued imports. For identifiable roster data, confirm the private inventory records direct collection or explicit consent, permission for the proposed use and a verified contact for withdrawal. Exclude unverified rows and derivatives from imports. Verify the public privacy policy offers a withdrawal contact that people can reach without a SNAP account before admitting identifiable rows. Disclose any historical public copies outside SNAP's erasure control and block them as import or recovery sources. See the [source-copy inventory](ARCHITECTURE.md#personal-target-import-sources).
+The existing source-copy requirements also apply. Before enabling deletion, confirm the inventory of original personal-target imports and derivatives, including bootstrap JSON, spreadsheets, repo copies and operator backups. Record attribution, which copies SNAP controls, and the verified disposition of each. Use only controlled inputs for continued imports. For identifiable roster data, confirm the private inventory records direct collection or explicit consent, permission for the proposed use and a verified contact for withdrawal. Exclude unverified rows and derivatives from imports. Verify the public privacy policy offers a withdrawal contact that people can reach without a SNAP account before admitting identifiable rows. Disclose any historical public copies outside SNAP's erasure control and block them as import or recovery sources. See the [source-copy inventory](ARCHITECTURE.md#personal-target-import-sources).
 
 Send the decision to the organizer to record in `DECISIONS.md`. W-20 implements and verifies the rule. W-71 publishes it.
 
@@ -111,7 +113,7 @@ Send the decision to the organizer to record in `DECISIONS.md`. W-20 implements 
 
 ### First listing
 
-1. Before submission, rename the App Store Connect record from `SNAP Orbit Photo Director` to `SNAP Not an Astro Photographer`.
+1. If the App Store Connect record still shows `SNAP Orbit Photo Director`, rename it to `SNAP Not an Astro Photographer` before submission.
 2. Choose public distribution. In Review Notes, state that the app is intended for unlisted distribution, then submit to App Review. See Apple's [distribution methods](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/set-distribution-methods/).
 3. Send Apple's unlisted distribution request after submission. After App Review approval and the unlisted decision, release the version. Use the unlisted link if approved or the public listing if declined. [Apple's unlisted distribution instructions](https://developer.apple.com/support/unlisted-app-distribution/) · [Manual release](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option)
 
