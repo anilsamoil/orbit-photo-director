@@ -119,13 +119,19 @@ def build_number(run, attempt):
     return f"{1 + run // 100}.{run % 100}.{attempt}"
 
 
-def prepare_export(directory):
+def prepare_export(directory, audience="internal"):
+    if audience not in ("internal", "external"):
+        raise ReleaseError("Invalid TestFlight audience")
     team = os.environ.get("TEAM_ID", "")
     if not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise ReleaseError("Invalid Apple developer team ID")
     build = build_number(int(os.environ["GITHUB_RUN_NUMBER"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
     directory.mkdir()
     (directory / "build-number").write_text(build + "\n", encoding="ascii")
+    (directory / "distribution.json").write_text(
+        json.dumps({"testflight_audience": audience, "internal_testing_only": audience == "internal"}) + "\n",
+        encoding="utf-8",
+    )
     for destination in ("export", "upload"):
         options = {
             "method": "app-store-connect",
@@ -134,7 +140,7 @@ def prepare_export(directory):
             "destination": destination,
             "uploadSymbols": True,
             "manageAppVersionAndBuildNumber": False,
-            "testFlightInternalTestingOnly": True,
+            "testFlightInternalTestingOnly": audience == "internal",
         }
         (directory / f"{destination}.plist").write_bytes(plistlib.dumps(options))
 
@@ -279,7 +285,9 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("project", type=Path)
         command.add_argument("artifact", type=Path)
-    commands.add_parser("prepare-export").add_argument("directory", type=Path)
+    export = commands.add_parser("prepare-export")
+    export.add_argument("directory", type=Path)
+    export.add_argument("--audience", choices=("internal", "external"), default="internal")
     signing = commands.add_parser("verify-signing")
     signing.add_argument("app", type=Path)
     signing.add_argument("build")
@@ -300,7 +308,7 @@ def main():
         elif args.command == "restore-assets":
             restore_assets(args.project, args.artifact)
         elif args.command == "prepare-export":
-            prepare_export(args.directory)
+            prepare_export(args.directory, args.audience)
         elif args.command == "verify-signing":
             verify_signing(args.app, args.build, args.phase)
         elif args.command == "summarize-xcode":

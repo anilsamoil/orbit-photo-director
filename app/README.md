@@ -62,7 +62,9 @@ The unsigned workflow builds `HostProof` with `CODE_SIGNING_ALLOWED=NO`. Hosted 
 
 ### W-03 signed proof archive
 
-After confirming the ground device is registered for G0, open **Actions → iOS release → Run workflow** on `main`, enter the Apple Developer Team ID as `team_id`, and approve the `ios-release` deployment. The workflow builds and tests the proof assets in an unprivileged job. The signing job verifies the asset manifest, archive signing and SDK privacy before TestFlight upload. Its Actions artifact contains redacted release evidence. The archive and IPA stay on the runner. The owner assigns the processed build to the internal TestFlight group. [Release workflow](../.github/workflows/ios-release.yml) · [Ground checklist](../docs/ios/W-03-GROUND-CHECKLIST.md)
+After confirming the ground device is registered for G0, open **Actions → iOS release → Run workflow** on `main`, enter the Apple Developer Team ID as `team_id`, choose `testing_audience`, and approve the `ios-release` deployment. The default `internal` export is limited to internal TestFlight. Choose `external` only for an owner-authorized external test; Apple Beta App Review must approve that build before external testers can install it. An already uploaded internal-only build cannot be converted. Neither option publishes an App Store release.
+
+The workflow builds and tests the proof assets in an unprivileged job. The signing job verifies the asset manifest, archive signing and SDK privacy before TestFlight upload. Its Actions artifact contains redacted release evidence, including `distribution.json` with the requested audience. The archive and IPA stay on the runner. The owner assigns the processed build to the intended TestFlight group. [Release workflow](../.github/workflows/ios-release.yml) · [Ground checklist](../docs/ios/W-03-GROUND-CHECKLIST.md)
 
 ## SDK inventory
 

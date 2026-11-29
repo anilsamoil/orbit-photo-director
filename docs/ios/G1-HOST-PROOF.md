@@ -86,7 +86,7 @@ All three signed app runs include the CryptoKit digest comparison (1), Capacitor
 
 Before dispatch, verify that the ground device is registered in the Apple Developer account for G0. Automatic archive signing can create a development provisioning profile before the Apple Distribution export. [Owner steps](OWNER_STEPS.md#4-a-ground-tester)
 
-In GitHub Actions, open **iOS release → Run workflow** on `main` and enter the Apple Developer Team ID as `team_id`. Approve the `ios-release` deployment. When Apple finishes processing, assign the build to the internal TestFlight group in App Store Connect. [Release workflow](../../.github/workflows/ios-release.yml)
+In GitHub Actions, open **iOS release → Run workflow** on `main` and enter the Apple Developer Team ID as `team_id`. Leave `testing_audience=internal` for internal testing, or explicitly select `external` for an owner-authorized external test. Approve the `ios-release` deployment. When Apple finishes processing, assign the build to the intended TestFlight group in App Store Connect. External builds also require Beta App Review approval before distribution. An internal-only upload cannot be converted to external testing. [Release workflow](../../.github/workflows/ios-release.yml)
 
 Get the signed build from TestFlight. The signed job publishes a `snap-release-evidence` artifact with redacted phase summaries, signing facts and the SDK privacy check result. The archive and IPA stay on the runner.
 

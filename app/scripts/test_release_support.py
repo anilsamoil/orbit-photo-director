@@ -75,6 +75,35 @@ class ReleaseSupportTests(unittest.TestCase):
                 "testFlightInternalTestingOnly": True,
             })
 
+    def test_cli_audience_controls_both_exports_and_the_redacted_receipt(self):
+        for audience, internal_only in (("internal", True), ("external", False)):
+            with self.subTest(audience=audience):
+                options = self.root / audience
+                with patch.dict("os.environ", TEAM_ID="TEAMID0000", GITHUB_RUN_NUMBER="3", GITHUB_RUN_ATTEMPT="1"):
+                    run([sys.executable, SPEC.origin, "prepare-export", options, "--audience", audience],
+                        capture_output=True, check=True, text=True)
+                self.assertEqual((options / "build-number").read_text(), "1.3.1\n")
+                self.assertEqual(json.loads((options / "distribution.json").read_text()), {
+                    "testflight_audience": audience,
+                    "internal_testing_only": internal_only,
+                })
+                for destination in ("export", "upload"):
+                    value = plistlib.loads((options / f"{destination}.plist").read_bytes())
+                    self.assertIs(value["testFlightInternalTestingOnly"], internal_only)
+                    self.assertIs(value["manageAppVersionAndBuildNumber"], False)
+                    self.assertEqual(value["method"], "app-store-connect")
+                    self.assertEqual(value["destination"], destination)
+                    self.assertEqual(value["signingStyle"], "automatic")
+
+    def test_invalid_audience_fails_before_creating_export_options(self):
+        options = self.root / "invalid"
+        with self.assertRaisesRegex(support.ReleaseError, "Invalid TestFlight audience"):
+            support.prepare_export(options, "externl")
+        result = run([sys.executable, SPEC.origin, "prepare-export", options, "--audience", "externl"],
+                     capture_output=True, check=False, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(options.exists())
+
     def test_published_summary_contains_only_fixed_codes_and_counts(self):
         source = self.root / "raw.log"
         output = self.root / "archive.json"

@@ -42,6 +42,7 @@ Each row records the date, decision and reason. The D-series decisions are in [t
 | 2026-11-27 | NASA needs about one month to approve and install an app on the managed orbit devices. The owner submits the request when asked. | The owner reported the typical approval and installation time. |
 | 2026-11-27 | Google Earth already works on the orbit devices. That is a precedent, not an approval. | The owner has not confirmed managed-device policy for SNAP. |
 | 2026-11-27 | The App Store name is `SNAP Not an Astro Photographer`. | The owner's chosen name fits Apple's 30-character limit. |
+| 2026-11-28 | Keep W-03 internal-only TestFlight as the default and add an explicit `testing_audience=external` export. | Owner-authorized ground testers can test without App Store Connect team access. External distribution requires a new eligible upload and Apple Beta App Review; protected signing approval and G1 remain unchanged. Owner request. |
 
 ## G1 on-device gate
 
