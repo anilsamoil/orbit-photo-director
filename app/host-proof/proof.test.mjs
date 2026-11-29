@@ -512,7 +512,7 @@ test('Map stress keeps its requested camera while a zoom-out waits for tiles', a
   assert.deepEqual(map.getCenter(), { lng: -97, lat: 28 });
 });
 
-test('ISS stress keeps its requested camera if the window resizes while a zoom-out waits for tiles', async (t) => {
+test('ISS stress keeps its camera during resize and restores nadir with the side dock on the next tick', async (t) => {
   const [bundle] = await build({
     configFile: false,
     root: fileURLToPath(new URL('../../frontend/', import.meta.url)),
@@ -533,14 +533,18 @@ test('ISS stress keeps its requested camera if the window resizes while a zoom-o
   const jumpTo = map.jumpTo;
   const repaint = map.triggerRepaint;
   const browser = new Window({ url: 'https://g1-fixture.invalid/' });
+  browser.innerWidth = 760;
+  browser.innerHeight = 580;
   const host = browser.document.createElement('div');
+  Object.defineProperty(host, 'clientWidth', { value: 760 });
   browser.document.body.append(host);
   browser.__opdG1 = proof;
+  const timer = t.mock.method(browser, 'setInterval', () => 1);
   const load = compileFunction(bundle.output[0].code + '\nreturn IssView;',
     ['window', 'document', 'HTMLElement', 'getComputedStyle', 'ResizeObserver'], { filename: 'iss-view-proof.js' });
   const { mountIssScene } = load(browser, browser.document, browser.HTMLElement, browser.getComputedStyle.bind(browser), browser.ResizeObserver);
   const scene = mountIssScene(host, {
-    nowMs: () => fixture.now, drive: 'manual', launches: () => [], session: { mode: 'horizon' },
+    nowMs: () => fixture.now, launches: () => [], session: { mode: 'horizon' },
     createRenderer: () => ({
       ready: async () => {}, resize() {}, destroy() {},
       aim({ pose }) {
@@ -563,7 +567,10 @@ test('ISS stress keeps its requested camera if the window resizes while a zoom-o
   const readCamera = () => ({ center: map.getCenter(), zoom: map.getZoom() });
   nadir.click();
   const nadirCamera = readCamera();
-  const resize = () => browser.dispatchEvent(new browser.Event('resize'));
+  const sceneRoot = scene.element();
+  assert.equal(sceneRoot.dataset.issSideDock, undefined);
+  assert.equal(timer.mock.calls.length, 1);
+  const [tick] = timer.mock.calls[0].arguments;
   let zoomOutFrames = null;
   t.mock.method(map, 'jumpTo', (next) => {
     if (zoomOutFrames === null && map.getZoom() === 4.9 && next.zoom === 3) {
@@ -573,7 +580,11 @@ test('ISS stress keeps its requested camera if the window resizes while a zoom-o
     jumpTo(next);
   });
   t.mock.method(map, 'triggerRepaint', () => {
-    if (zoomOutFrames !== null && zoomOutFrames++ === 1) resize();
+    if (zoomOutFrames !== null && zoomOutFrames++ === 1) {
+      assert.equal(proof.heldCamera, 'iss');
+      browser.innerHeight = 550;
+      browser.dispatchEvent(new browser.Event('resize'));
+    }
     repaint();
   });
 
@@ -581,8 +592,9 @@ test('ISS stress keeps its requested camera if the window resizes while a zoom-o
   assert.equal(result.status, 'pass', JSON.stringify(result.evidence));
   assert.ok(zoomOutFrames >= 2);
   assert.notDeepEqual(readCamera(), nadirCamera);
-  resize();
+  tick();
   assert.deepEqual(readCamera(), nadirCamera);
+  assert.equal(sceneRoot.dataset.issSideDock, 'on');
 });
 
 test('failed stress retains the rendered and requested camera evidence', async (t) => {
