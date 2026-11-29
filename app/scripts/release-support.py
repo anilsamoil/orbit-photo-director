@@ -214,7 +214,7 @@ def verify_signing(app, build, phase):
         raise ReleaseError("Invalid signed product marketing version")
     print(f"Build {build} · {BUNDLE_ID}")
     print(f"Verified {phase} signature · {identity}, {profile_type} profile")
-    print(f"Team ID: {team}")
+    print("Team ID: matches dispatch input")
     print(f"Entitlement keys: {', '.join(sorted(entitlements))}")
 
 
@@ -245,21 +245,24 @@ def summarize_xcode(source, output, phase, status):
     output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
 
 
-def scan_stream(file):
+def scan_stream(file, team_id=b""):
     tail = b""
+    overlap = max(len(PRIVATE_MARKER), len(team_id)) - 1
     while chunk := file.read(1024 * 1024):
         combined = tail + chunk
         if PRIVATE_MARKER in combined:
             raise ReleaseError("Private-key marker found in release output")
-        tail = combined[-(len(PRIVATE_MARKER) - 1):]
+        if team_id and team_id in combined:
+            raise ReleaseError("Team ID found in published release evidence")
+        tail = combined[-overlap:]
 
 
-def scan_artifacts(paths):
+def scan_artifacts(paths, *, team_id=b""):
     for path in paths:
         files = (file for file in path.rglob("*") if file.is_file()) if path.is_dir() else (path,)
         for file in files:
             with file.open("rb") as contents:
-                scan_stream(contents)
+                scan_stream(contents, team_id if file.suffix in {".log", ".json", ".md"} else b"")
             if file.suffix in {".ipa", ".zip"}:
                 with ZipFile(file) as archive:
                     for member in archive.infolist():
@@ -286,7 +289,9 @@ def main():
     summary.add_argument("output", type=Path)
     summary.add_argument("phase", choices=XCODE_SUCCESS)
     summary.add_argument("status", type=int)
-    commands.add_parser("scan").add_argument("paths", type=Path, nargs="+")
+    scan = commands.add_parser("scan")
+    scan.add_argument("--published-evidence", action="store_true")
+    scan.add_argument("paths", type=Path, nargs="+")
     args = parser.parse_args()
 
     try:
@@ -301,7 +306,10 @@ def main():
         elif args.command == "summarize-xcode":
             summarize_xcode(args.source, args.output, args.phase, args.status)
         elif args.command == "scan":
-            scan_artifacts(args.paths)
+            team = os.environ.get("TEAM_ID", "") if args.published_evidence else ""
+            if args.published_evidence and not re.fullmatch(r"[A-Z0-9]{10}", team):
+                raise ReleaseError("Published evidence scan requires a valid Team ID")
+            scan_artifacts(args.paths, team_id=team.encode("ascii"))
     except ReleaseError as error:
         sys.exit(str(error))
     except (KeyError, OSError, ValueError, BadZipFile, ExpatError, plistlib.InvalidFileException):
