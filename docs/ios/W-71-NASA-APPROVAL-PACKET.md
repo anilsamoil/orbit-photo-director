@@ -1,12 +1,12 @@
 # W-71 NASA approval packet (DRAFT)
 
-**DRAFT for owner review. This packet has not been sent.** The owner requests installation at G7 after the ground-device and App Store upgrade checks at G3 and G6 pass.
+**DRAFT for owner review. This packet has not been sent.** Under the current plan, the owner requests installation at G7 after the ground-device and App Store upgrade checks at G3 and G6 pass. NASA needs about one month to approve and install an app on the managed orbit devices.
 
 ## What SNAP does
 
 SNAP is an offline-first Earth viewer for photography from the ISS on the NASA-managed iPad and iPhone in orbit. Release 1 puts the existing SNAP screens in a native shell. Installed imagery and orbit data keep the flat map, ISS track, targets, and passes usable for hours to days without the station's Ku-band link. SNAP starts with public data before sign-in and computes passes on the device. Signed-in users can log shots offline for upload on reconnect. [Release design](../designs/ios-app.md#product-goal)
 
-The bundle identifier is `dev.astroanil.snap`. **TODO** Confirm the App Store name. "SNAP Orbit Photo Director" is a candidate.
+The bundle identifier is `dev.astroanil.snap`. The App Store name is `SNAP Not an Astro Photographer`.
 
 ## On-device storage
 
@@ -65,9 +65,12 @@ When Apple sign-in is unavailable, SNAP offers **Delete from this device** only 
 
 **TODO** Record W-60's signed-device restore and shared-iPad evidence for both WebAuthn options and both sign-in providers. Verify the saved primary deletion key on a clean install. Verify **Delete from this device** after consent withdrawal on the retained installation and its absence after reinstall or backup restore. Confirm that NASA's managed-device policy permits the option and transport planned for orbit before requesting installation. [Recovery design](ARCHITECTURE.md#signed-out-apple-deletion-recovery)
 
+The owner can ask NASA for a written policy answer if needed.
+
 ## Open items before requesting installation
 
-- **TODO** Ask NASA early. Who receives the request? What is the intake process, is there a required form or template, and how long should approval take?
+- **TODO** Confirm what NASA requires in the packet. Confirm the contact, intake process, and any required form or template.
+- **TODO** Decide whether to send NASA the packet for an early pre-read during App Review or keep the current plan and send only the formal install request after G3 and G6 pass.
 - **TODO** Add the live App Store listing URL and the approved distribution method, unlisted or public.
 - **TODO** Add the recorded step 7a retention and deletion scope. Include shared-profile contributions, ambiguous legacy records, and controlled copies. Record the basis, start event, and deadline for any legally required retention. [Owner step 7a](OWNER_STEPS.md#7a-log-retention-policy)
 - **TODO W-21** Attach service-side target privacy and cleanup evidence for both website hosts, including legacy search, weather, and tile copies. Verify no private inputs reach Open-Meteo for cloud or CAPE in scheduled or manual generator runs.

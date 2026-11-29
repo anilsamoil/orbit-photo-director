@@ -18,7 +18,7 @@ Confirm to the organizer that the membership is active and the required agreemen
 
 Register the app identifier in Apple Developer and enable Sign in with Apple. In App Store Connect:
 
-1. Create the app record with that identifier. "SNAP Orbit Photo Director" is a candidate name.
+1. Create the app record with that identifier. The App Store name is `SNAP Not an Astro Photographer`.
 2. Under **Users and Access → Integrations → App Store Connect API**, check whether API access is approved. If access has never been requested, the Account Holder selects **Request Access**, agrees to the terms and submits the request. If approval is pending, wait for Apple’s approval before creating a key. [App Store Connect API setup](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api)
 3. Once access is approved, create a team key under **Team Keys** with the permissions needed for automatic provisioning, cloud-managed Apple Distribution signing and upload. Download the key file. Apple shows it once. [Cloud-managed signing permissions](https://developer.apple.com/help/account/certificates/cloud-managed-certificates)
 
@@ -55,14 +55,13 @@ Reserve two compatible physical ground devices that can be erased for the W-33 e
 
 ## 4a. Approval for the managed devices
 
-Ask NASA early about packet requirements and timing. After G3 and G6 pass, send W-71's approval packet and the live App Store listing to NASA. Ask NASA to approve and install SNAP on the iPad and iPhone in orbit (G7). The packet covers app behavior, every outbound origin, on-device storage, notification permission and the absence of tracking or third-party analytics.
+NASA needs about one month to approve and install an app on the managed orbit devices. Under the current plan, the owner sends W-71's approval packet and the live App Store listing to NASA when asked, after G3 and G6 pass. The owner requests approval and installation on both orbit devices (G7).
 
 Review the [draft NASA approval packet](W-71-NASA-APPROVAL-PACKET.md).
 
 Step 8 explains how to publish the App Store listing used for G7.
 
-**Why:** no build reaches orbit without this approval. It may take longer than any code.
-**Send back:** anything NASA needs in the packet, and their expected approval time.
+Confirm what NASA requires in the packet. Send the packet requirements, NASA contact, intake process, and any required form to the organizer.
 
 ## 5. Xcode on the main Mac (optional)
 
@@ -93,6 +92,8 @@ Device access lets the app sync without the website session cookie. The W-20 sec
 
 ## 7a. Log retention policy
 
+The retention and deletion proposal awaits the owner's decision.
+
 Before W-20 finalizes deletion cleanup and before W-71 publishes the privacy policy, record the deletion scope. Include the deleted profile and the account’s contributions on other profiles. Include both target objects, monthly shot logs, dedupe reservations, their indexes, and recoverable details in upload parts and write records. Use historical provenance where verified. Disclose the treatment of ambiguous legacy records on profiles the account could write to.
 
 Erase associated records by default. For any legally required retention, record the basis, affected records, start event, and exact deadline. Keep retained data outside product reads and erase its keys and values at expiry. Include legacy monthly records and encoded logical destinations.
@@ -110,8 +111,9 @@ Send the decision to the organizer to record in `DECISIONS.md`. W-20 implements 
 
 ### First listing
 
-1. Choose public distribution. In Review Notes, state that the app is intended for unlisted distribution, then submit to App Review. See Apple's [distribution methods](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/set-distribution-methods/).
-2. Send Apple's unlisted distribution request after submission. After App Review approval and the unlisted decision, release the version. Use the unlisted link if approved or the public listing if declined. [Apple's unlisted distribution instructions](https://developer.apple.com/support/unlisted-app-distribution/) · [Manual release](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option)
+1. Before submission, rename the App Store Connect record from `SNAP Orbit Photo Director` to `SNAP Not an Astro Photographer`.
+2. Choose public distribution. In Review Notes, state that the app is intended for unlisted distribution, then submit to App Review. See Apple's [distribution methods](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/set-distribution-methods/).
+3. Send Apple's unlisted distribution request after submission. After App Review approval and the unlisted decision, release the version. Use the unlisted link if approved or the public listing if declined. [Apple's unlisted distribution instructions](https://developer.apple.com/support/unlisted-app-distribution/) · [Manual release](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option)
 
 ### Later versions
 

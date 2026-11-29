@@ -76,12 +76,6 @@ The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can ru
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
-## P3: the release decision says the proof artifact is kept one day
-
-`docs/ios/DECISIONS.md` says the unsigned `snap-proof-web` artifact is kept for one day. `.github/workflows/ios-release.yml` sets `retention-days: 3` on that artifact. The owner-approval window in `docs/ios/OWNER_STEPS.md` is three days. This skill follows the workflow. It does not edit the decision.
-
-Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
-
 ## P3: grant polling stops after a public 503 (Astra r4)
 
 A `GET /manifest.json` 503 after the snapshot is on screen throws in `fetchManifest`. `renderOfflineBanner` calls `setLinkedRosterTargetsOffline(true)`, which clears the linked Kutryk row and ring and paints the LOS banner. `pollLinkedRosterTargets` then returns before the session read, because `reverifyLinkedRosterTargets` returns while that latch is set. A grant that is still valid stays hidden until a later successful refresh calls `setLinkedRosterTargetsOffline(false)`. The 503 case in `frontend/test/main-integration.test.ts` proves the clear. It does not prove that the 60s poll restores the row by itself. This skill does not edit `frontend/src/main.ts`.
@@ -107,6 +101,12 @@ The 400 `name_empty` cases run against the in-memory worker in `worker/test/prof
 Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ## Resolved
+
+### P3: unsigned proof artifact retention (W-03)
+
+`docs/ios/DECISIONS.md` records three days for the unsigned `snap-proof-web` artifact. The decision matches `retention-days: 3` in `.github/workflows/ios-release.yml` and the owner approval window in the ground checklist.
+
+Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
 ### P2: passing checks 6 and 8 skip evidence content (W-03)
 
