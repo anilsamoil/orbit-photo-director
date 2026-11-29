@@ -115,12 +115,11 @@ Visual design was skipped on purpose. Release 1's new interface is small and reu
 
 ## Open Questions
 
-1. App Store name. "SNAP Orbit Photo Director" is a candidate. The bundle identifier is `dev.astroanil.snap`. [Decision record](../ios/DECISIONS.md)
-2. Install Xcode on the main generator Mac for faster simulator work, or keep simulator runs on hosted runners? W-33 uses the designated ground Mac for the debugger run.
-3. <a id="esri-rights"></a>If offline Esri layers are needed, confirm permission for the exact imagery, dark grey, and label sources and for the proposed prefetch, retention, and access method. Record the permission and its limits in `DECISIONS.md` before enabling native offline Esri use. [Esri offline use rules](https://doc.esri.com/en/arcgis-online/latest/manage-data/take-maps-offline.html).
-4. Alert defaults: lead time, which targets, and a sleep window with no alerts.
-5. Open enrollment is settled in D-6, including the Apple deletion fence.
-6. What NASA's approval packet must contain, and how long their approval takes. The operator asks early.
+1. Install Xcode on the main generator Mac for faster simulator work, or keep simulator runs on hosted runners? W-33 uses the designated ground Mac for the debugger run.
+2. <a id="esri-rights"></a>If offline Esri layers are needed, confirm permission for the exact imagery, dark grey, and label sources and for the proposed prefetch, retention, and access method. Record the permission and its limits in `DECISIONS.md` before enabling native offline Esri use. [Esri offline use rules](https://doc.esri.com/en/arcgis-online/latest/manage-data/take-maps-offline.html).
+3. Alert defaults: lead time, which targets, and a sleep window with no alerts.
+4. Open enrollment is settled in D-6, including the Apple deletion fence.
+5. What must NASA's packet contain? Who receives the request, what is the intake process, and does NASA require a form? Should the owner send NASA the packet for an early pre-read during App Review or keep the current plan and send only the formal install request after G3 and G6 pass?
 
 G0 requires active developer membership, the app record and signing access. Set up a ground tester for TestFlight or W-74 before W-03. The minimum OS is iOS and iPadOS 26.0. G1 and G2 use the iPad and iPhone destinations on the closest available iOS 26 Simulator runtimes, plus the newest supported runtime when different. G3 prioritizes an iPad on iPadOS 26. If one is unavailable, use the closest eligible ground device and the same iPad simulator selection. Record the actual versions and gaps in `STATUS.md`. See the [simulator matrix](../ios/WORK_PLAN.md#testing-without-the-ipad-in-orbit).
 
@@ -137,6 +136,7 @@ G0 requires active developer membership, the app record and signing access. Set 
 
 ## Distribution Plan
 
+- The App Store name is `SNAP Not an Astro Photographer`. The bundle identifier is `dev.astroanil.snap`. [Decision record](../ios/DECISIONS.md)
 - **Channel:** the App Store, preferably unlisted, with a public listing if Apple declines the unlisted request. NASA installs the approved build on the orbit devices (G7); crewmates later use the same listing and approval (W-73). Ground testing uses TestFlight, with W-74 ad hoc delivery as the fallback.
 - **Pipeline:** GitHub Actions on a hosted macOS runner. Pull requests build and test on a simulator with no secrets. On a clean hosted runner, Xcode uses automatic provisioning and Apple Distribution signing. The App Store Connect API key authenticates Xcode. Release candidates run from `main` in the protected release environment and upload to App Store Connect.
 - **Cadence:** a new build whenever app code changes. TestFlight refresh builds for the ground tester at least every 45 days while ground testing continues.

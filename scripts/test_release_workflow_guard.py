@@ -11,11 +11,29 @@ DISPATCH_MAIN_CHECK = """\
 """
 SIGN_MAIN_CHECK = "    if: github.ref == 'refs/heads/main'\n"
 CLEANUP_CONDITION = "        if: always()\n"
+SCAN_STEP = """\
+      - name: Check redacted release evidence
+        id: check-evidence
+        if: always() && steps.release.outcome != 'skipped'
+        env:
+          TEAM_ID: ${{ inputs.team_id }}
+        run: python3 app/scripts/release-support.py scan --published-evidence "$RUNNER_TEMP/snap-release-logs"
+"""
+UPLOAD_STEP = """\
+      - name: Upload redacted release evidence
+        if: always() && steps.check-evidence.outcome == 'success'
+        uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+        with:
+          path: ${{ runner.temp }}/snap-release-logs/*.log
+"""
 
 VALID = """\
 name: signing fixture
 on:
   workflow_dispatch:
+    inputs:
+      team_id:
+        type: string
 jobs:
   dispatch:
     steps:
@@ -29,11 +47,13 @@ jobs:
     steps:
       - uses: example/action@0123456789abcdef0123456789abcdef01234567 # v1
       - name: Sign
+        id: release
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
         run: |
           set -euo pipefail
           release
+""" + SCAN_STEP + UPLOAD_STEP + """\
       - name: Remove temporary signing credentials, raw logs and signed products
 """ + CLEANUP_CONDITION + """\
         run: |
@@ -51,6 +71,50 @@ class WorkflowGuardTests(unittest.TestCase):
 
     def test_accepts_dispatch_with_step_credentials(self):
         self.assertEqual(self.validate(), [])
+
+    def test_rejects_removed_published_evidence_scan(self):
+        errors = self.validate(VALID.replace(SCAN_STEP, ""))
+        self.assertIn(f"{RELEASE}: published-evidence scan must run between release and evidence upload", errors)
+
+    def test_rejects_published_evidence_scan_after_upload(self):
+        errors = self.validate(VALID.replace(SCAN_STEP + UPLOAD_STEP, UPLOAD_STEP + SCAN_STEP))
+        self.assertIn(f"{RELEASE}: published-evidence scan must run between release and evidence upload", errors)
+
+    def test_rejects_scan_without_published_evidence_flag(self):
+        errors = self.validate(VALID.replace(" --published-evidence", ""))
+        self.assertIn(f"{RELEASE}: scan step must run release-support.py scan --published-evidence", errors)
+
+    def test_rejects_second_evidence_upload_before_scan(self):
+        early_upload = """\
+      - name: Upload diagnostic logs
+        uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+        with:
+          path: ${{ runner.temp }}/snap-release-logs
+"""
+        errors = self.validate(VALID.replace(SCAN_STEP, early_upload + SCAN_STEP))
+        self.assertIn(f"{RELEASE}: sign job must have a single artifact upload for redacted release evidence", errors)
+
+    def test_rejects_evidence_written_between_scan_and_upload(self):
+        evidence_writer = """\
+      - name: Write diagnostic log
+        run: printf 'fixture\\n' > "$RUNNER_TEMP/snap-release-logs/diagnostic.log"
+"""
+        errors = self.validate(VALID.replace(UPLOAD_STEP, evidence_writer + UPLOAD_STEP))
+        self.assertIn(f"{RELEASE}: evidence upload must immediately follow the published-evidence scan", errors)
+
+    def test_rejects_parallel_upload_before_scan(self):
+        parallel_upload = """\
+      - parallel:
+          - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567
+            with:
+              path: ${{ runner.temp }}/snap-release-logs
+"""
+        errors = self.validate(VALID.replace(SCAN_STEP, parallel_upload + SCAN_STEP))
+        self.assertIn(f"{RELEASE}: sign job must not use parallel or background keys", errors)
+
+    def test_rejects_background_step(self):
+        errors = self.validate(VALID.replace("        id: release\n", "        id: release\n        background: true\n"))
+        self.assertIn(f"{RELEASE}: sign job must not use parallel or background keys", errors)
 
     def test_rejects_signing_names_in_other_workflows(self):
         for text in ("# ios-release", "# APP_STORE_CONNECT_PRIVATE_KEY"):

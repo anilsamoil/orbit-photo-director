@@ -110,6 +110,8 @@ def check(directory):
         errors.append(f"{RELEASE}: dispatch job must reject refs other than refs/heads/main")
 
     signed = jobs.get("sign", {})
+    if any("parallel" in mapping or "background" in mapping for mapping in nodes(signed)):
+        errors.append(f"{RELEASE}: sign job must not use parallel or background keys")
     if signed.get("if") != "github.ref == 'refs/heads/main'":
         errors.append(f"{RELEASE}: sign job must run only on refs/heads/main")
     if environment_name(signed) != ENVIRONMENT:
@@ -128,6 +130,33 @@ def check(directory):
         for step in signed_steps
     ):
         errors.append(f"{RELEASE}: signing credential cleanup must run with if: always()")
+
+    release_index = next((i for i, step in enumerate(signed_steps) if step.get("id") == "release"), -1)
+    scan_index = next((i for i, step in enumerate(signed_steps) if step.get("id") == "check-evidence"), -1)
+    upload_indices = [
+        i for i, step in enumerate(signed_steps)
+        if str(step.get("uses", "")).lower().startswith("actions/upload-artifact@")
+    ]
+    upload_index = upload_indices[0] if upload_indices else -1
+    if len(upload_indices) > 1:
+        errors.append(f"{RELEASE}: sign job must have a single artifact upload for redacted release evidence")
+    elif (
+        0 <= release_index < scan_index < upload_index
+        and signed_steps[upload_index].get("name") == "Upload redacted release evidence"
+    ):
+        scan = signed_steps[scan_index]
+        command = 'python3 app/scripts/release-support.py scan --published-evidence "$RUNNER_TEMP/snap-release-logs"'
+        if str(scan.get("run", "")).strip() != command:
+            errors.append(f"{RELEASE}: scan step must run release-support.py scan --published-evidence")
+        env = scan.get("env")
+        if not isinstance(env, dict) or env.get("TEAM_ID") != "${{ inputs.team_id }}":
+            errors.append(f"{RELEASE}: published-evidence scan must use inputs.team_id for TEAM_ID")
+        if upload_index != scan_index + 1:
+            errors.append(f"{RELEASE}: evidence upload must immediately follow the published-evidence scan")
+        if signed_steps[upload_index].get("if") != "always() && steps.check-evidence.outcome == 'success'":
+            errors.append(f"{RELEASE}: evidence upload must require a successful published-evidence scan")
+    else:
+        errors.append(f"{RELEASE}: published-evidence scan must run between release and evidence upload")
 
     permitted_envs = {id(step.get("env")) for step in signed_steps if isinstance(step.get("env"), dict)}
     for mapping in nodes(workflow):
