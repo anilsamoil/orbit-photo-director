@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { chromium, webkit, type Browser, type Page } from 'playwright';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closeBrowser, launchTracked, type TrackedBrowser } from './close-browser.mjs';
 import { freezeDate } from './freeze-date';
 import fixture from './fixtures/iss-sgp4-fixture.json';
 
@@ -53,6 +54,7 @@ for (const engine of [
   { name: 'WebKit', type: webkit, executablePath: webkit.executablePath() },
 ]) describe.skipIf(!existsSync(engine.executablePath))(`trusted centered re-pin ${engine.name}`, () => {
   let browser: Browser;
+  let session: TrackedBrowser | undefined;
   let assets: Map<string, string | Uint8Array>;
   let script: string;
   beforeAll(async () => {
@@ -64,9 +66,10 @@ for (const engine of [
     if (!('output' in bundle)) throw new Error('Expected one in-memory browser bundle');
     assets = new Map(bundle.output.map((item) => [`/${item.fileName}`, item.type === 'chunk' ? item.code : item.source]));
     script = bundle.output.find((item) => item.type === 'chunk' && item.isEntry)!.fileName;
-    browser = await engine.type.launch({ headless: true, executablePath: engine.executablePath });
+    session = await launchTracked(engine.type, { headless: true, executablePath: engine.executablePath });
+    browser = session.browser;
   }, 60_000);
-  afterAll(async () => { await browser?.close(); }, 30_000);
+  afterAll(async () => { await closeBrowser(session, `repin-${engine.name}`); }, 30_000);
 
   it.each(samples)('keeps $name on the canvas with an open inspector and unchanged time', async ({ name, insets, offset, width, height, pendingImagery }) => {
     const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
