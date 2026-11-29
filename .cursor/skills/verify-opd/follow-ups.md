@@ -70,12 +70,6 @@ The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can ru
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
-## P3: DECISIONS.md still says the proof artifact is kept one day
-
-`.github/workflows/ios-release.yml` keeps `snap-proof-web` for 3 days (`retention-days: 3`). The evidence artifact is kept 14 days. `docs/ios/DECISIONS.md` still says the unsigned artifact is kept for one day. This skill uses 3 days and 14 days. It does not edit the decision. The owner-approval window in `docs/ios/OWNER_STEPS.md` is three days.
-
-Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
-
 ## P3: grant polling stops after a public 503 (Astra r4)
 
 A `GET /manifest.json` 503 after the snapshot is on screen throws in `fetchManifest`. `renderOfflineBanner` calls `setLinkedRosterTargetsOffline(true)`, which clears the linked Kutryk row and ring and paints the LOS banner. `pollLinkedRosterTargets` then returns before the session read, because `reverifyLinkedRosterTargets` returns while that latch is set. A grant that is still valid stays hidden until a later successful refresh calls `setLinkedRosterTargetsOffline(false)`. The 503 case in `frontend/test/main-integration.test.ts` proves the clear. It does not prove that the 60s poll restores the row by itself. This skill does not edit `frontend/src/main.ts`.
@@ -102,13 +96,20 @@ Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ## Resolved
 
-### Open: the signed release run is waiting on approval
+### The first signed build reached TestFlight (W-03)
 
-`iOS release` run `46178178669` on `e079a2629eeb21bbb9918e7de8abc24c1ffa249e` completed successfully. This skill does not read its logs, does not dispatch that workflow, and does not approve a deployment.
+Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. G1 remains open. This skill does not read the run's logs, does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
 
 Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
 
 Closed after the run completed. #395 (`2c58cbe32a5136f63203e3c7982805376a3602ac`) is the later evidence rule.
+
+### P3: unsigned proof artifact retention (W-03)
+
+`docs/ios/DECISIONS.md` records three days for the unsigned `snap-proof-web` artifact. The decision matches `retention-days: 3` in `.github/workflows/ios-release.yml` and the owner approval window in the ground checklist. The evidence artifact is kept 14 days.
+
+Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
+
 
 ### P2: passing checks 6 and 8 skip evidence content (W-03)
 
