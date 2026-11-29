@@ -66,7 +66,7 @@ Recorded after #370 (`d9516ca`).
 
 ## Open: iOS 27.2 simulator results are not G1 sign-off
 
-The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7.
+The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. This skill does not dispatch `iOS release` and does not approve it.
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
@@ -98,13 +98,18 @@ Recorded after #388 (`15573790a0f73c83d414b4e4064211fa76d7438d`).
 
 ### The first signed build reached TestFlight (W-03)
 
-Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. G1 remains open. This skill does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
+Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. G1 remains open. This skill does not read the run's logs, does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
+
+Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
+
+Closed after the run completed. #395 (`2c58cbe32a5136f63203e3c7982805376a3602ac`) is the later evidence rule.
 
 ### P3: unsigned proof artifact retention (W-03)
 
-`docs/ios/DECISIONS.md` records three days for the unsigned `snap-proof-web` artifact. The decision matches `retention-days: 3` in `.github/workflows/ios-release.yml` and the owner approval window in the ground checklist.
+`docs/ios/DECISIONS.md` records three days for the unsigned `snap-proof-web` artifact. The decision matches `retention-days: 3` in `.github/workflows/ios-release.yml` and the owner approval window in the ground checklist. The evidence artifact is kept 14 days.
 
 Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
+
 
 ### P2: passing checks 6 and 8 skip evidence content (W-03)
 
