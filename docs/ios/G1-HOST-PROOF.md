@@ -17,7 +17,7 @@ Hosted simulators cannot sustain WebGL/Metal for G1. On both devices in both run
 
 In run 45890306629, checks 1, 6 and 8 passed on both devices. Check 7 passed on iPhone 17 Pro and failed on iPad with “Proof operation timed out”. Checks 2, 3, 4, 5, 9 and 10 failed on both. [Run 45890306629](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45890306629)
 
-Scoped hosted run 45896800677 passed both host-proof legs for revision `b3a4adb` (pull request merge SHA `40aaf58`). Run 45894450939 (`ccdb20b`) also passed both host-proof legs. The exact-HEAD result of the final commit is recorded in the PR checks. The remaining checks are not waived and require on-device evidence. G1 remains OPEN. [Run 45896800677](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45896800677) · [Run 45894450939](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45894450939)
+Scoped hosted run 45896800677 passed both host-proof legs for revision `b3a4adb` (pull request merge SHA `40aaf58`). Run 45894450939 (`ccdb20b`) also passed both host-proof legs. The exact-HEAD result of the final commit is recorded in the PR checks. Those hosted runs did not waive the remaining checks. G1 (W-03 Ground) later closed on 2026-11-30 on a reduced matrix. [Closed Ground matrix](#closed-ground-matrix-2026-11-30) · [Run 45896800677](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45896800677) · [Run 45894450939](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45894450939)
 
 Offline evidence requires an egress precondition in check 1 and again in the recovered document when check 9 runs. The original WebKit fetch, XMLHttpRequest and WebSocket must each fail with an enforced `connect-src` violation. Calls through the CapacitorHttp alias and native plugin class must both return `G1_BRIDGE_DENIED`.
 
@@ -58,7 +58,7 @@ Each `ios-host-proof-<device>-<run>-<attempt>` artifact retains `proof-results.j
 
 ## On-device proof (required)
 
-This proposed matrix defines the evidence for each target. The [OPEN G1 gate](DECISIONS.md#g1-on-device-gate) still requires on-device proof, including Safari on iPad, before W-03 can be called done or ship anything.
+The table below is the original proposed matrix. On 2026-11-30 the owner closed G1 (W-03 Ground) on a reduced matrix instead of all ten checks on every target. Owner, 2026-11-30: "Yes, call Ground done with what we have". The closed matrix, per-target results, and check 9 and 10 status are under [Closed Ground matrix (2026-11-30)](#closed-ground-matrix-2026-11-30). Apart from the iPhone Air, that evidence is from simulators, not physical devices.
 
 | Target | Required proof | Device note |
 | --- | --- | --- |
@@ -90,4 +90,66 @@ In GitHub Actions, open **iOS release → Run workflow** on `main` and enter the
 
 Get the signed build from TestFlight. The signed job publishes a `snap-release-evidence` artifact with redacted phase summaries, signing facts and the SDK privacy check result. The archive and IPA stay on the runner.
 
-Use the in-app controls to run and export the proof on each signed app target. Follow the ground checklist for exit and relaunch, WebContent recovery, the ten-minute memory trace and Safari on iPad. Record the build, delivery channel or browser version, device model, OS version and check results here. [Ground checklist](W-03-GROUND-CHECKLIST.md) · [W-03 work package](WORK_PLAN.md#w-03-signed-host-proof-on-a-ground-device-s)
+Use the in-app controls to run and export the proof on each signed app target. Follow the ground checklist for exit and relaunch, WebContent recovery, the ten-minute memory trace and Safari on iPad. The recorded close-out is below. [Ground checklist](W-03-GROUND-CHECKLIST.md) · [W-03 work package](WORK_PLAN.md#w-03-signed-host-proof-on-a-ground-device-s)
+
+### Closed Ground matrix (2026-11-30)
+
+The owner closed G1 (W-03 Ground) on 2026-11-30 on a reduced matrix instead of all ten checks on every target. Owner, 2026-11-30: "Yes, call Ground done with what we have". This is an owner-accepted reduced close, not a full-matrix pass.
+
+| Target | Evidence in the closed matrix | Folder |
+| --- | --- | --- |
+| iPhone Air (physical) | Signed TestFlight 1.0 (1.1.1), iOS 27.0.1, source `e079a26` | `Y3wfzi` |
+| iPhone 17 Pro simulator | Unsigned build. Differences between signed and unsigned builds are untested. | `WYpWaQ` |
+| iPad Pro 11-inch (M4) simulator | Check 7 only | `w03-ipad-m4-sim-e079a262.A0XQCA` |
+| Safari 27.2 on the M4 simulator, iOS 27.2, source `e079a26` | Web checks 1, 2, 3, 4, 5 and 8, and check 10 rendering, 22 files verified | `w03-ipad-m4-sim-safari-e079a262.55ZURR` |
+| Safari check 10 memory | Tethered Instruments trace of the simulator, 9 files verified | `w03-ipad-m4-sim-safari-check10-mem-e079a262.eYKNuo` |
+
+The owner dropped the 3rd-gen iPad on 2026-11-29.
+
+Apart from the iPhone Air, this is simulator evidence, not physical-device proof. The evidence folders were not rewritten.
+
+#### Per-target check results
+
+Each cell comes from the folder's `proof-results.json`, `checks.md` or README. "Not run" means the check was not selected for that target. "N/a" means the check is native-only and does not apply in Safari.
+
+| Check | iPhone Air (physical, `Y3wfzi`) | iPhone 17 Pro simulator, unsigned (`WYpWaQ`) | iPad M4 simulator app (`A0XQCA`) | Safari on the M4 simulator (`55ZURR`, `eYKNuo`) |
+| --- | --- | --- | --- | --- |
+| 1 | Pass | Pass | Not run | Pass |
+| 2 | Pass | Pass | Not run | Pass |
+| 3 | Pass | Pass | Not run | Pass |
+| 4 | Pass | Pass | Not run | Pass |
+| 5 | Pass | Pass | Not run | Pass |
+| 6 | Pass | Pass | Not run | N/a (native-only) |
+| 7 | Pass | Pass | Pass | N/a (native-only) |
+| 8 | Pass | Pass | Not run | Pass |
+| 9 | Pass (tethered WebContent SIGTERM, one termination callback, one reload) | Pass (exporter, WebContent SIGTERM) | Not run | N/a (native-only) |
+| 10 | App JSON `blocked`. Owner accepted the tethered Instruments memory evidence. Not an exporter pass. | Pass (exporter, `ps` RSS at 250 ms, 0 missing samples) | Not run | `55ZURR` keeps check 10 `open` (JavaScript stress passed). Owner accepted the `eYKNuo` tethered Instruments trace. Not an exporter pass. |
+
+The Safari web checks are 1, 2, 3, 4, 5, 8 and 10. Checks 6, 7 and 9 are native-only.
+
+#### Check 9 on iPad
+
+Check 9 was not proven on any iPad target. The M4 simulator app did not run it, and it is native-only in Safari. There is no tethered iPad WebContent SIGTERM receipt, so it stays blocked for iPad. The owner's reduced close waives it.
+
+#### Check 10 in Safari on the M4 simulator
+
+The owner accepted check 10 on a tethered Instruments trace of the iPad M4 simulator in Safari. It is NOT an exporter or `validate_stress` pass. HostProofGround still leaves check 10 `blocked`, and `55ZURR`'s `proof-results.json` keeps check 10 `open`.
+
+- The JavaScript stress run rendered for 600.212 s with 0 visibility losses and 0 page hides or exits.
+- Instruments Activity Monitor recorded a peak WebContent resident size of 541,704,192 bytes (516.609 MiB) at 399.16 s into the trace.
+- The trace has 576 Instruments samples during stress, a longest gap of 1.205 s, 0 WebContent exits, and a duration of 635.710 s.
+- The host `ps` RSS cross-check peaked at 541,720,576 bytes across 2292 samples.
+
+These Instruments samples are not the observe exporter's 250 ms samples. The exporter's `missingSamples`, maximum-gap and renderer-session criteria were not evaluated.
+
+On the iPhone Air, the owner also accepted tethered Instruments evidence for check 10: 700 samples over 720.382 s, a longest gap of 1.097 s, 0 WebContent exits, and a peak resident size of 280,199,168 bytes. That is also not an exporter pass.
+
+The following remain waiting on the owner and are not started:
+
+- App Store Connect
+- Beta App Review
+- testers
+- App Store submission
+- another `ios-release` run or upload
+- the Ground checks 9 and 10 export regression test PR
+- the #399 follow-up plan-label test gaps (minzoom pin, priority order, Canada/Nigeria/France)
