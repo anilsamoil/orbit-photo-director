@@ -58,7 +58,7 @@ Each `ios-host-proof-<device>-<run>-<attempt>` artifact retains `proof-results.j
 
 ## On-device proof (required)
 
-The table below is the original proposed matrix. On 2026-11-30 Anil closed G1 (W-03 Ground) on a reduced matrix instead of all ten checks on the iPad M4. In his words: "Yes, call Ground done with what we have". The closed matrix, evidence folders, and check 10 results are under [Closed Ground matrix (2026-11-30)](#closed-ground-matrix-2026-11-30). Apart from the iPhone Air, that evidence is from simulators, not physical devices.
+The table below is the original proposed matrix. On 2026-11-30 the owner closed G1 (W-03 Ground) on a reduced matrix instead of all ten checks on every target. Owner, 2026-11-30: "Yes, call Ground done with what we have". The closed matrix, per-target results, and check 9 and 10 status are under [Closed Ground matrix (2026-11-30)](#closed-ground-matrix-2026-11-30). Apart from the iPhone Air, that evidence is from simulators, not physical devices.
 
 | Target | Required proof | Device note |
 | --- | --- | --- |
@@ -94,28 +94,57 @@ Use the in-app controls to run and export the proof on each signed app target. F
 
 ### Closed Ground matrix (2026-11-30)
 
-Anil closed G1 (W-03 Ground) on 2026-11-30. He accepted a reduced matrix instead of all ten checks on the iPad M4. In his words: "Yes, call Ground done with what we have".
+The owner closed G1 (W-03 Ground) on 2026-11-30 on a reduced matrix instead of all ten checks on every target. Owner, 2026-11-30: "Yes, call Ground done with what we have". This is an owner-accepted reduced close, not a full-matrix pass.
 
 | Target | Evidence in the closed matrix | Folder |
 | --- | --- | --- |
-| iPhone Air (physical) | Physical-device evidence | `Y3wfzi` |
+| iPhone Air (physical) | Signed TestFlight 1.0 (1.1.1), iOS 27.0.1, source `e079a26` | `Y3wfzi` |
 | iPhone 17 Pro simulator | Unsigned build. Differences between signed and unsigned builds are untested. | `WYpWaQ` |
 | iPad Pro 11-inch (M4) simulator | Check 7 only | `w03-ipad-m4-sim-e079a262.A0XQCA` |
-| Safari 27.2 on the M4 simulator, iOS 27.2, source `e079a26` | Web checks, 22 files verified | `w03-ipad-m4-sim-safari-e079a262.55ZURR` |
-| Safari check 10 memory | Simulator memory evidence, 9 files verified. This folder supersedes the open check 10 entry in `55ZURR`'s `proof-results.json`. The evidence folders were not rewritten. | `w03-ipad-m4-sim-safari-check10-mem-e079a262.eYKNuo` |
+| Safari 27.2 on the M4 simulator, iOS 27.2, source `e079a26` | Web checks 1, 2, 3, 4, 5 and 8, and check 10 rendering, 22 files verified | `w03-ipad-m4-sim-safari-e079a262.55ZURR` |
+| Safari check 10 memory | Tethered Instruments trace of the simulator, 9 files verified | `w03-ipad-m4-sim-safari-check10-mem-e079a262.eYKNuo` |
 
-Anil dropped the 3rd-gen iPad on 2026-11-29.
+The owner dropped the 3rd-gen iPad on 2026-11-29.
 
-Apart from the iPhone Air, this is simulator evidence, not physical-device proof.
+Apart from the iPhone Air, this is simulator evidence, not physical-device proof. The evidence folders were not rewritten.
 
-Check 10 (memory) passed on simulator evidence.
+#### Per-target check results
 
-- The JavaScript stress run passed at 600.212 s.
-- Instruments Activity Monitor recorded a peak WebContent resident size of 541,704,192 bytes (516.609 MiB) across 576 in-stress samples.
-- There were 0 WebContent exits and 0 visibility losses or page hides.
+Each cell comes from the folder's `proof-results.json`, `checks.md` or README. "Not run" means the check was not selected for that target. "N/a" means the check is native-only and does not apply in Safari.
+
+| Check | iPhone Air (physical, `Y3wfzi`) | iPhone 17 Pro simulator, unsigned (`WYpWaQ`) | iPad M4 simulator app (`A0XQCA`) | Safari on the M4 simulator (`55ZURR`, `eYKNuo`) |
+| --- | --- | --- | --- | --- |
+| 1 | Pass | Pass | Not run | Pass |
+| 2 | Pass | Pass | Not run | Pass |
+| 3 | Pass | Pass | Not run | Pass |
+| 4 | Pass | Pass | Not run | Pass |
+| 5 | Pass | Pass | Not run | Pass |
+| 6 | Pass | Pass | Not run | N/a (native-only) |
+| 7 | Pass | Pass | Pass | N/a (native-only) |
+| 8 | Pass | Pass | Not run | Pass |
+| 9 | Pass (tethered WebContent SIGTERM, one termination callback, one reload) | Pass (exporter, WebContent SIGTERM) | Not run | N/a (native-only) |
+| 10 | App JSON `blocked`. Owner accepted the tethered Instruments memory evidence. Not an exporter pass. | Pass (exporter, `ps` RSS at 250 ms, 0 missing samples) | Not run | `55ZURR` keeps check 10 `open` (JavaScript stress passed). Owner accepted the `eYKNuo` tethered Instruments trace. Not an exporter pass. |
+
+The Safari web checks are 1, 2, 3, 4, 5, 8 and 10. Checks 6, 7 and 9 are native-only.
+
+#### Check 9 on iPad
+
+Check 9 was not proven on any iPad target. The M4 simulator app did not run it, and it is native-only in Safari. There is no tethered iPad WebContent SIGTERM receipt, so it stays blocked for iPad. The owner's reduced close waives it.
+
+#### Check 10 in Safari on the M4 simulator
+
+The owner accepted check 10 on a tethered Instruments trace of the iPad M4 simulator in Safari. It is NOT an exporter or `validate_stress` pass. HostProofGround still leaves check 10 `blocked`, and `55ZURR`'s `proof-results.json` keeps check 10 `open`.
+
+- The JavaScript stress run rendered for 600.212 s with 0 visibility losses and 0 page hides or exits.
+- Instruments Activity Monitor recorded a peak WebContent resident size of 541,704,192 bytes (516.609 MiB) at 399.16 s into the trace.
+- The trace has 576 Instruments samples during stress, a longest gap of 1.205 s, 0 WebContent exits, and a duration of 635.710 s.
 - The host `ps` RSS cross-check peaked at 541,720,576 bytes across 2292 samples.
 
-The following remain waiting on Anil and are not started:
+These Instruments samples are not the observe exporter's 250 ms samples. The exporter's `missingSamples`, maximum-gap and renderer-session criteria were not evaluated.
+
+On the iPhone Air, the owner also accepted tethered Instruments evidence for check 10: 700 samples over 720.382 s, a longest gap of 1.097 s, 0 WebContent exits, and a peak resident size of 280,199,168 bytes. That is also not an exporter pass.
+
+The following remain waiting on the owner and are not started:
 
 - App Store Connect
 - Beta App Review
@@ -123,4 +152,4 @@ The following remain waiting on Anil and are not started:
 - App Store submission
 - another `ios-release` run or upload
 - the Ground checks 9 and 10 export regression test PR
-- the #399 product test gaps
+- the #399 follow-up plan-label test gaps (minzoom pin, priority order, Canada/Nigeria/France)

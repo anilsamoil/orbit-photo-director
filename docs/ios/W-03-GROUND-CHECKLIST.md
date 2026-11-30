@@ -2,6 +2,8 @@
 
 Repeat the signed app run on iPhone 17 Pro, iPad M4 (11-inch), and the 3rd-gen iPad. Record the exact model, OS version, TestFlight build number, and delivery channel. Confirm the 3rd-gen iPad's exact model and iPadOS 26 compatibility.
 
+> Superseded 2026-11-30: G1 closed on the owner-accepted reduced matrix, see [docs/ios/G1-HOST-PROOF.md#closed-ground-matrix-2026-11-30](G1-HOST-PROOF.md#closed-ground-matrix-2026-11-30). The 3rd-gen iPad was dropped, and the matrix used the iPhone Air, simulators and Safari on the M4 simulator instead of these three devices.
+
 Before the release dispatch, confirm that at least one ground device is registered in the Apple Developer account for G0. Xcode's automatic archive signing can create a development profile before the Apple Distribution export. [Owner steps](OWNER_STEPS.md#4-a-ground-tester)
 
 The owner must approve the `ios-release` deployment within three days of the unsigned proof asset upload. If the artifact expires, dispatch a fresh run from `main`.
