@@ -17,7 +17,7 @@ Hosted simulators cannot sustain WebGL/Metal for G1. On both devices in both run
 
 In run 45890306629, checks 1, 6 and 8 passed on both devices. Check 7 passed on iPhone 17 Pro and failed on iPad with “Proof operation timed out”. Checks 2, 3, 4, 5, 9 and 10 failed on both. [Run 45890306629](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45890306629)
 
-Scoped hosted run 45896800677 passed both host-proof legs for revision `b3a4adb` (pull request merge SHA `40aaf58`). Run 45894450939 (`ccdb20b`) also passed both host-proof legs. The exact-HEAD result of the final commit is recorded in the PR checks. The remaining checks are not waived and require on-device evidence. G1 remains OPEN. [Run 45896800677](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45896800677) · [Run 45894450939](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45894450939)
+Scoped hosted run 45896800677 passed both host-proof legs for revision `b3a4adb` (pull request merge SHA `40aaf58`). Run 45894450939 (`ccdb20b`) also passed both host-proof legs. The exact-HEAD result of the final commit is recorded in the PR checks. Those hosted runs did not waive the remaining checks. G1 (W-03 Ground) later closed on 2026-11-30 on a reduced matrix. [Closed Ground matrix](#closed-ground-matrix-2026-11-30) · [Run 45896800677](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45896800677) · [Run 45894450939](https://github.com/anilsamoil/orbit-photo-director/actions/runs/45894450939)
 
 Offline evidence requires an egress precondition in check 1 and again in the recovered document when check 9 runs. The original WebKit fetch, XMLHttpRequest and WebSocket must each fail with an enforced `connect-src` violation. Calls through the CapacitorHttp alias and native plugin class must both return `G1_BRIDGE_DENIED`.
 
@@ -58,7 +58,7 @@ Each `ios-host-proof-<device>-<run>-<attempt>` artifact retains `proof-results.j
 
 ## On-device proof (required)
 
-This proposed matrix defines the evidence for each target. The [OPEN G1 gate](DECISIONS.md#g1-on-device-gate) still requires on-device proof, including Safari on iPad, before W-03 can be called done or ship anything.
+The table below is the original proposed matrix. On 2026-11-30 Anil closed G1 (W-03 Ground) on a reduced matrix instead of all ten checks on the iPad M4. In his words: "Yes, call Ground done with what we have". The closed matrix, evidence folders, and check 10 results are under [Closed Ground matrix (2026-11-30)](#closed-ground-matrix-2026-11-30). Apart from the iPhone Air, that evidence is from simulators, not physical devices.
 
 | Target | Required proof | Device note |
 | --- | --- | --- |
@@ -90,4 +90,37 @@ In GitHub Actions, open **iOS release → Run workflow** on `main` and enter the
 
 Get the signed build from TestFlight. The signed job publishes a `snap-release-evidence` artifact with redacted phase summaries, signing facts and the SDK privacy check result. The archive and IPA stay on the runner.
 
-Use the in-app controls to run and export the proof on each signed app target. Follow the ground checklist for exit and relaunch, WebContent recovery, the ten-minute memory trace and Safari on iPad. Record the build, delivery channel or browser version, device model, OS version and check results here. [Ground checklist](W-03-GROUND-CHECKLIST.md) · [W-03 work package](WORK_PLAN.md#w-03-signed-host-proof-on-a-ground-device-s)
+Use the in-app controls to run and export the proof on each signed app target. Follow the ground checklist for exit and relaunch, WebContent recovery, the ten-minute memory trace and Safari on iPad. The recorded close-out is below. [Ground checklist](W-03-GROUND-CHECKLIST.md) · [W-03 work package](WORK_PLAN.md#w-03-signed-host-proof-on-a-ground-device-s)
+
+### Closed Ground matrix (2026-11-30)
+
+Anil closed G1 (W-03 Ground) on 2026-11-30. He accepted a reduced matrix instead of all ten checks on the iPad M4. In his words: "Yes, call Ground done with what we have".
+
+| Target | Evidence in the closed matrix | Folder |
+| --- | --- | --- |
+| iPhone Air (physical) | Physical-device evidence | `Y3wfzi` |
+| iPhone 17 Pro simulator | Unsigned build. Differences between signed and unsigned builds are untested. | `WYpWaQ` |
+| iPad Pro 11-inch (M4) simulator | Check 7 only | `w03-ipad-m4-sim-e079a262.A0XQCA` |
+| Safari 27.2 on the M4 simulator, iOS 27.2, source `e079a26` | Web checks, 22 files verified | `w03-ipad-m4-sim-safari-e079a262.55ZURR` |
+| Safari check 10 memory | Simulator memory evidence, 9 files verified. This folder supersedes the open check 10 entry in `55ZURR`'s `proof-results.json`. The evidence folders were not rewritten. | `w03-ipad-m4-sim-safari-check10-mem-e079a262.eYKNuo` |
+
+Anil dropped the 3rd-gen iPad on 2026-11-29.
+
+Apart from the iPhone Air, this is simulator evidence, not physical-device proof.
+
+Check 10 (memory) passed on simulator evidence.
+
+- The JavaScript stress run passed at 600.212 s.
+- Instruments Activity Monitor recorded a peak WebContent resident size of 541,704,192 bytes (516.609 MiB) across 576 in-stress samples.
+- There were 0 WebContent exits and 0 visibility losses or page hides.
+- The host `ps` RSS cross-check peaked at 541,720,576 bytes across 2292 samples.
+
+The following remain waiting on Anil and are not started:
+
+- App Store Connect
+- Beta App Review
+- testers
+- App Store submission
+- another `ios-release` run or upload
+- the Ground checks 9 and 10 export regression test PR
+- the #399 product test gaps
