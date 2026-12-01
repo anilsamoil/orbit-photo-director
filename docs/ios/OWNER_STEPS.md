@@ -95,15 +95,15 @@ Device access lets the app sync without the website session cookie. The W-20 sec
 
 ## 7a. Log retention policy proposal
 
-The retention and deletion proposal awaits the owner's decision.
+The owner recorded the retention and deletion defaults on 2026-12-01. See the [2026-12-01 decision](DECISIONS.md).
 
-Before W-20 finalizes deletion cleanup and before W-71 publishes the privacy policy, record the deletion scope. Include the deleted profile and the account's contributions on other profiles. Cover both target objects, monthly shot logs, dedupe reservations, their indexes, and recoverable details in upload parts and write records. Include legacy monthly records and encoded logical destinations. The proposal would use verified historical provenance. The decision must state how to treat ambiguous legacy records on profiles the account could write to.
+On account deletion, delete that account's data and its contributions to shared profiles. Restrict access to older records while verifying who created them. Cap backup and operational-log retention at 30 days. A legally required retention exception is not stated: no basis, affected records, start event, or exact deadline was recorded.
 
-The proposed default is to erase associated records. For any legally required retention, the decision must record the basis, affected records, start event, and exact deadline. Under the proposal, retained data would stay outside product reads, and SNAP would erase its keys and values at expiry.
+Before W-20 finalizes deletion cleanup and before W-71 publishes the privacy policy, apply that recorded scope. Include the deleted profile and the account's contributions on other profiles. Cover both target objects, monthly shot logs, dedupe reservations, their indexes, and recoverable details in upload parts and write records. Include legacy monthly records and encoded logical destinations.
 
 The existing source-copy requirements also apply. Before enabling deletion, confirm the inventory of original personal-target imports and derivatives, including bootstrap JSON, spreadsheets, repo copies and operator backups. Record attribution, which copies SNAP controls, and the verified disposition of each. Use only controlled inputs for continued imports. For identifiable roster data, confirm the private inventory records direct collection or explicit consent, permission for the proposed use and a verified contact for withdrawal. Exclude unverified rows and derivatives from imports. Verify the public privacy policy offers a withdrawal contact that people can reach without a SNAP account before admitting identifiable rows. Disclose any historical public copies outside SNAP's erasure control and block them as import or recovery sources. See the [source-copy inventory](ARCHITECTURE.md#personal-target-import-sources).
 
-Send the decision to the organizer to record in `DECISIONS.md`. W-20 implements and verifies the rule. W-71 publishes it.
+W-20 implements and verifies the rule. W-71 publishes it.
 
 ## 8. App Store listing and releases
 
