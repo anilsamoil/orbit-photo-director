@@ -64,11 +64,17 @@ A clear-point tap or click on a published hazard polygon is recorded and is not 
 
 Recorded after #370 (`d9516ca`).
 
-## Open: iOS 27.2 simulator results are not G1 sign-off
+## Closed: G1 (W-03 Ground) on the reduced matrix
 
-The owner's Mac has iOS 27.2 simulators from Xcode 27.2. Those simulators can run G1 checks 2, 3, 4, 5, 9 and 10 on a real GPU. A result labelled `iOS 27.2 simulator` is evidence. It does not close the on-device gate in `docs/ios/DECISIONS.md` under `## G1 on-device gate`. This skill reads hosted `ios.yml` artifacts from Linux and cannot read that local simulator. Check 5 on iPad, including a null horizon limb, stays open, with checks 2, 3, 4, 9 and 10 and iPad check 7. This skill does not dispatch `iOS release` and does not approve it.
+#403 (`3788253ef013bd023e6b7b64c2df439dcd499968`) records that G1 is closed on 2026-11-30. The owner accepted a reduced matrix. It is not a full ten-check pass on three devices. The record is [Closed Ground matrix](../../../docs/ios/G1-HOST-PROOF.md#closed-ground-matrix-2026-11-30). `docs/ios/DECISIONS.md` under `## G1 on-device gate` says the gate is closed. The original open-gate sentence remains there as history.
 
-Recorded after #390 (`309049acf2f49485da92777e2906958d6127a72d`).
+The closed targets are the physical iPhone Air (`Y3wfzi`), the unsigned iPhone 17 Pro simulator (`WYpWaQ`; signed versus unsigned is untested), the iPad Pro 11-inch (M4) simulator for check 7 only (`A0XQCA`), and Safari 27.2 on that M4 simulator for web checks 1, 2, 3, 4, 5 and 8 (`55ZURR`) plus check 10 memory (`eYKNuo`). The 3rd-gen iPad was dropped on 2026-11-29. Apart from the iPhone Air, this is simulator evidence.
+
+Check 10 in Safari was owner-accepted on a tethered Instruments trace of the M4 simulator. It is not an exporter or `validate_stress` pass. HostProofGround still leaves check 10 `blocked`. `55ZURR` keeps check 10 `open`. `missingSamples`, the maximum gap, and the renderer-session criteria were not evaluated. Check 9 was not proven on any iPad target. There is no tethered iPad WebContent SIGTERM receipt. The reduced close waives it. HostProofGround still leaves check 9 `blocked` until tethered evidence is attached.
+
+Still waiting on the owner, and not started by this skill: App Store Connect, Beta App Review, testers, App Store submission, another `ios-release` run or upload, the Ground checks 9 and 10 export regression test PR, and the #399 plan-label test gaps. This skill does not dispatch `iOS release` and does not approve it.
+
+Recorded after #403 (`3788253ef013bd023e6b7b64c2df439dcd499968`).
 
 ## P3: grant polling stops after a public 503 (Astra r4)
 
@@ -100,14 +106,14 @@ Closed for the verifier by this skill update. The product test gaps below stay o
 
 ## Product gap: inset label tests do not pin the #399 rules
 
-`frontend/test/track-inset-labels.test.ts` does not read the `inset-labels` layer `minzoom`. A raise of that minzoom to 3 stayed green. It does not assert `inset-world-names` `symbol-sort-key` or that continent priority 0 places before ocean priority 1. A reversal of that order stayed green. `places Brazil and the surrounding geography without overlapping labels in the wide ISS inset` requires Brazil, Argentina, NORTH AMERICA, SOUTH AMERICA, AFRICA, EUROPE, and PACIFIC OCEAN. It does not require Canada, Nigeria, or France. These are product tests. This skill does not edit them.
+`frontend/test/track-inset-labels.test.ts` does not read the `inset-labels` layer `minzoom`. A raise of that minzoom to 3 stayed green. It does not assert `inset-world-names` `symbol-sort-key` or that continent priority 0 places before ocean priority 1. A reversal of that order stayed green. `places Brazil and the surrounding geography without overlapping labels in the wide ISS inset` requires Brazil, Argentina, NORTH AMERICA, SOUTH AMERICA, AFRICA, EUROPE, and PACIFIC OCEAN. It does not require Canada, Nigeria, or France. These are product tests. This skill does not edit them. They still wait on the owner, with the Ground checks 9 and 10 export regression test PR. This skill does not start that work.
 
 Recorded after #399 (`bbd286c45e749aeb378b7b40ddf6e3d564fbacbd`).
 
 
 ### The first signed build reached TestFlight (W-03)
 
-Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. G1 remains open. This skill does not read the run's logs, does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
+Run `46178178669` uploaded TestFlight build 1.0 (1.1.1) from `e079a26`. The build is in internal testing. #403 later closed G1 on the reduced matrix. This skill does not read the run's logs, does not dispatch `iOS release`, approve deployments, or read signing secrets. [iOS status](../../../docs/ios/STATUS.md)
 
 Recorded after #392 (`e079a2629eeb21bbb9918e7de8abc24c1ffa249e`).
 
@@ -130,7 +136,7 @@ Resolved by #390 (`309049acf2f49485da92777e2906958d6127a72d`).
 
 ### P3: D-1 still describes a full simulator proof (W-03)
 
-`docs/designs/ios-app.md` line 91 now says the hosted simulators lose WebGL, and that W-03 verifies checks 2 through 5, 9, 10, and iPad check 7 on signed devices. The open gate remains `docs/ios/DECISIONS.md` under `## G1 on-device gate`.
+`docs/designs/ios-app.md` line 91 now marks the full-matrix sentence superseded. #403 closed that gate on the reduced matrix. `docs/ios/DECISIONS.md` under `## G1 on-device gate` says the gate is closed.
 
 Recorded after #383 (`cb0bbd2b35a829e13ac8923e49ef0d3624a3169d`).
 
