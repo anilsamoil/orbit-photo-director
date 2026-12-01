@@ -21,8 +21,9 @@ import {
   rafCoalesce,
   setLookahead,
 } from '../src/map';
-import { ensureImageryDateBadge } from '../src/map/features/basemap';
+import { ensureImageryDateBadge, setCloudTileDate } from '../src/map/features/basemap';
 import type { Track } from '../src/types';
+import { MANIFEST_FIXTURE } from './maplibre-double';
 
 const SLIDER_HTML = `
   <button id="time-now" class="time-btn time-step-btn active" data-step="0">
@@ -428,9 +429,8 @@ describe('scrub-drag tiered refresh (7A — Jack iPad stutter report 2026-06-11)
     // state at flush.
     const badgeHost = document.createElement('div');
     document.body.appendChild(badgeHost);
-    ensureImageryDateBadge(badgeHost, {
-      cloud_composite_hour: '2026-06-10T11:00:00Z',
-    } as never);
+    setCloudTileDate('2026-06-09');
+    ensureImageryDateBadge(badgeHost, MANIFEST_FIXTURE);
     const badge = (): string =>
       badgeHost.querySelector('.map-imagery-date')?.textContent ?? '';
     expect(badge()).toContain('Imagery:'); // live wording before the drag

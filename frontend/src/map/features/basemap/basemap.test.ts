@@ -28,7 +28,7 @@ const MANIFEST: Manifest = {
   version: '20260504T120000Z',
   generated_at: '2026-05-04T12:00:00Z',
   tle_epoch: '2026-05-04T00:00:00Z',
-  cloud_composite_hour: '2026-05-04T11:00:00Z',
+  cloud_composite_hour: '2001-01-01T03:37:00Z',
   target_data_version: 'v1',
   build_version: '2.0.0.0',
   freshness: { tle_hours: 12, cloud_hours: 1, ok: true },
@@ -129,10 +129,21 @@ describe('basemap', () => {
   it('rewrites the imagery badge when the bound clock scrubs', () => {
     const clock = createClock(() => Date.parse('2026-05-04T12:10:00Z'));
     api().bindBasemapClock(clock);
+    api().setCloudTileDate('2026-05-03');
     const host = document.createElement('div');
     api().ensureImageryDateBadge(host, MANIFEST);
-    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('Imagery:');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('Imagery: 2026-05-03 daily · ~1 day old');
     clock.setViewTime({ kind: 'scrubbed', atMs: clock.now() + 6 * 3_600_000 });
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('Clouds: observed 2026-05-04 — not forecast');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('Clouds: observed 2026-05-03 — not forecast');
+  });
+
+  it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {
+    api().bindBasemapClock(createClock());
+    api().setCloudTileDate(date);
+    const host = document.createElement('div');
+    api().ensureImageryDateBadge(host, MANIFEST);
+    const badge = host.querySelector<HTMLElement>('.map-imagery-date');
+    expect(badge?.hidden).toBe(true);
+    expect(badge?.textContent).toBe('');
   });
 });

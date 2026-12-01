@@ -22,6 +22,7 @@ import {
   refreshForecastCloudLayer,
   resetBasemapForTest,
   setBasemapManifest,
+  setCloudTileDate,
   setForecastSwapDeferred,
 } from './features/basemap';
 import {
@@ -193,8 +194,7 @@ bindFollowMarker({
   position: () => issMarkerPosition(),
 });
 
-export function buildStyle(): StyleSpec {
-  const dateIso = yesterdayIso();
+export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
   return {
     sources: {
       'carto-dark': {
@@ -384,12 +384,14 @@ export async function renderMap(manifest: Manifest): Promise<void> {
 
   const isFirstInit = !core;
   if (!core) {
+    const dateIso = yesterdayIso();
     const vendor = createVendorMap({
       container,
-      style: buildStyle(),
+      style: buildStyle(dateIso),
       camera: initialCamera(container.clientWidth || window.innerWidth),
     });
     core = createMapCore(vendor, clock);
+    setCloudTileDate(dateIso);
     attachBasemap(core);
     await vendor.whenLoaded();
   }

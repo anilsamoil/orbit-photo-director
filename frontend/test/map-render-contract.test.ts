@@ -216,4 +216,18 @@ describe('renderMap bring-up', () => {
     expect(currentMaplibreDouble().constructed).toHaveLength(1);
     expect(currentMaplibreDouble().markers).toHaveLength(1);
   });
+
+  it('keeps the badge tied to the cloud tiles after UTC midnight', async () => {
+    await mapModule.renderMap(MANIFEST_FIXTURE);
+    const cloudSource = renderedMap().getSource('gibs-clouds');
+    const badge = document.querySelector('.map-imagery-date');
+    expect(cloudSource?.spec.tiles).toEqual([expect.stringContaining('/default/2026-05-03/')]);
+    expect(badge?.textContent).toBe('Imagery: 2026-05-03 daily · ~1 day old');
+
+    vi.setSystemTime(new Date('2026-05-05T00:10:00Z'));
+    await mapModule.refreshMapForManifest({ ...MANIFEST_FIXTURE, cloud_composite_hour: '2026-05-05T00:00:00Z' });
+    expect(renderedMap().getSource('gibs-clouds')?.spec.tiles).toEqual([expect.stringContaining('/default/2026-05-03/')]);
+    expect(renderedMap().tilesSetOn('gibs-clouds')).toEqual([]);
+    expect(badge?.textContent).toBe('Imagery: 2026-05-03 daily · ~2 days old');
+  });
 });
