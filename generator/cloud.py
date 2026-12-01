@@ -417,9 +417,10 @@ GEO_IR_LAYERS = (
     # Each entry: (GIBS layer name, satellite nominal lon, source-tag suffix)
     ("GOES-East_ABI_Band13_Clean_Infrared", -75.0, "goes-e"),
     ("GOES-West_ABI_Band13_Clean_Infrared", -137.0, "goes-w"),
-    # GIBS Himawari is broken (zoom 0 reprojects to wrong longitudes; zoom 1
-    # dateline tile is HTTP 400). HimawariNICTSampler covers Asia via NICT;
-    # MeteosatEUMETSATSampler covers Africa/Europe via EUMETSAT WMS.
+    # GIBS Himawari Band13 epsg4326 2km z0 tiles (0/0/0 and 0/0/1) returned
+    # HTTP 200 on 2026-12-01. epsg3857 z0-z3 returned HTTP 200 on 2026-11-30.
+    # Longitude placement was not re-verified. HimawariNICTSampler still
+    # covers Asia, and MeteosatEUMETSATSampler still covers Africa/Europe.
 )
 
 

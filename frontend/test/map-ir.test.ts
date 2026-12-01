@@ -31,7 +31,7 @@ const GOES_EAST_1150 = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-
 const HIMAWARI_1140 = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Himawari_AHI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
 const METEOSAT_LATEST_1140 = 'https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh&x={x}&y={y}&z={z}&_v=2026-05-04T11%3A40%3A00Z';
 
-const DAILY_BADGE = 'Imagery: 2026-05-04 · ~70m old';
+const DAILY_BADGE = 'Imagery: 2026-05-03 daily · ~1 day old';
 
 function click(id: string): void {
   document.getElementById(id)!.dispatchEvent(new Event('click'));

@@ -16,6 +16,7 @@ import {
   compactFrameKey,
   ensureImageryDateBadge,
   nearestForecastFrame,
+  setCloudTileDate,
 } from '../src/map/features/basemap';
 import { _resetMapStateForTest, setLookahead } from '../src/map';
 import type { Manifest } from '../src/types';
@@ -38,7 +39,7 @@ const FC_MANIFEST: Manifest = {
   version: '20260610T120000Z',
   generated_at: '2026-06-10T12:00:00Z',
   tle_epoch: '2026-06-10T00:00:00Z',
-  cloud_composite_hour: '2026-06-09T11:00:00Z',
+  cloud_composite_hour: '2026-06-10T11:00:00Z',
   target_data_version: 'v1',
   build_version: '1.9.0.0',
   freshness: { tle_hours: 12, cloud_hours: 1, ok: true },
@@ -103,6 +104,7 @@ describe('imagery badge wording follows the layer truth (V4-P2)', () => {
     container = document.createElement('div');
     document.body.replaceChildren(container);
     _resetMapStateForTest();
+    setCloudTileDate('2026-06-09');
     // The forecast UI is OFF in production (operator revert 2026-06-11);
     // these tests exercise the DORMANT machinery via the test override so
     // a future re-enable inherits a verified pipeline.
@@ -166,6 +168,7 @@ describe('ship-review additions', () => {
     container = document.createElement('div');
     document.body.replaceChildren(container);
     _resetMapStateForTest();
+    setCloudTileDate('2026-06-09');
     // The forecast UI is OFF in production (operator revert 2026-06-11);
     // these tests exercise the DORMANT machinery via the test override so
     // a future re-enable inherits a verified pipeline.
@@ -210,6 +213,7 @@ describe('forecast UI master switch (operator revert, 2026-06-11)', () => {
     container = document.createElement('div');
     document.body.replaceChildren(container);
     _resetMapStateForTest();
+    setCloudTileDate('2026-06-09');
     // No override: production default (OFF).
   });
   afterEach(() => {

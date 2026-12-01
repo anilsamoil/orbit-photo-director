@@ -27,6 +27,7 @@ type Runtime = {
   core: MapCore | null;
   clock: Clock | null;
   cloudsVisible: boolean;
+  cloudTileDate: string | null;
   irVisible: boolean;
   currentGeoIRSat: GeoIRSat | null;
   currentGeoIRTime: string | null;
@@ -67,6 +68,7 @@ const state: Runtime = {
   core: null,
   clock: null,
   cloudsVisible: readCloudsVisible(),
+  cloudTileDate: null,
   irVisible: readIrVisible(),
   currentGeoIRSat: null,
   currentGeoIRTime: null,
@@ -96,6 +98,10 @@ export function setBasemapManifest(manifest: Manifest | null): void {
   state.manifest = manifest;
 }
 
+export function setCloudTileDate(date: string | null): void {
+  state.cloudTileDate = date;
+}
+
 /** Hold forecast tile swaps while the slider thumb is down. The release
  *  clears this before the explicit frame refresh. */
 export function setForecastSwapDeferred(deferred: boolean): void {
@@ -122,6 +128,7 @@ export function resetBasemapForTest(): void {
   state.fcstTilesFailed = false;
   state.fcstCurrentFrameKey = null;
   state.cloudsVisible = true;
+  state.cloudTileDate = null;
   state.deferTileSwap = false;
   try {
     localStorage.removeItem(PREF_KEYS.irVisible);
@@ -404,20 +411,15 @@ export function ensureImageryDateBadge(container: HTMLElement, manifest: Manifes
     badge.hidden = false;
     return;
   }
-  const hour = manifest.cloud_composite_hour;
-  if (!hour) {
+  const date = state.cloudTileDate;
+  const captureMs = date ? Date.parse(`${date}T12:00:00Z`) : NaN;
+  if (Number.isNaN(captureMs) || new Date(captureMs).toISOString().slice(0, 10) !== date) {
     badge.hidden = true;
     badge.textContent = '';
     return;
   }
-  const t = Date.parse(hour);
-  if (Number.isNaN(t)) {
-    badge.hidden = true;
-    return;
-  }
-  const date = new Date(t).toISOString().slice(0, 10);
   if (!mapClock().isScrubbed()) {
-    badge.textContent = `Imagery: ${date} · ${formatImageryAge(t, mapClock().now())}`;
+    badge.textContent = `Imagery: ${date} daily · ${formatImageryAge(captureMs, mapClock().now())}`;
   } else {
     const nowMs = mapClock().now();
     const fc = activeForecastIndex(manifest);
