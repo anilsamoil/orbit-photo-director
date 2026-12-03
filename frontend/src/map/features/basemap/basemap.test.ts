@@ -321,9 +321,11 @@ describe('basemap', () => {
 
   it('rejects a reply that arrives after the deadline before the timer runs', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
-    let release: ((value: { status: number; body: null }) => void) | null = null;
+    const gate: { release: (value: { status: number; body: null }) => void } = {
+      release: () => undefined,
+    };
     vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
-      release = resolve;
+      gate.release = resolve;
     })));
     const vendor = mounted();
     vendor.setCenter([-137, 0]);
@@ -334,11 +336,54 @@ describe('basemap', () => {
     await settleIr();
     expect(shown(vendor, 'geo-ir-layer')).toBe('none');
     vi.setSystemTime(new Date(Date.parse('2026-12-03T21:00:00Z') + 60_000));
-    release?.({ status: 200, body: null });
+    gate.release({ status: 200, body: null });
     await settleIr();
     expect(shown(vendor, 'geo-ir-layer')).toBe('none');
     expect(vendor.tilesSetOn.get('geo-ir')?.length ?? 0).toBe(0);
     expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
+  });
+
+  it('replaces a timed-out scan with the held frame, or feed unavailable when there is none', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    let hang = false;
+    vi.stubGlobal('fetch', vi.fn(() => (
+      hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
+    )));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    hang = true;
+    click('toggle-ir');
+    await settleIr();
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+
+    hang = false;
+    click('toggle-ir');
+    click('toggle-ir');
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    hang = true;
+    vendor.setCenter([140, 0]);
+    vendor.fire('moveend', undefined);
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Himawari · feed unavailable');
+    vendor.setCenter([-137, 0]);
+    vendor.fire('moveend', undefined);
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
+    expect(text).toContain('GOES-West');
+    expect(text).toContain('frame 20:40 UTC');
+    expect(text).not.toContain('Himawari');
   });
 
   it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {

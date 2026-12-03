@@ -343,6 +343,33 @@ function stopGibsScan(): void {
   state.gibsProbeInFlight = false;
 }
 
+function applyGibsScanFallback(layer: string): void {
+  const core = state.core;
+  const sat = state.currentGeoIRSat;
+  if (!core || !sat || sat.source !== 'gibs' || sat.layer !== layer) return;
+  const last = state.lastGoodByLayer[layer];
+  const nowMs = mapClock().now();
+  if (last && !gibsHoldExpired(last.resolvedAtMs, nowMs)) {
+    const sameFrame = state.currentGeoIRTime === last.timeIso;
+    state.currentGeoIRTime = last.timeIso;
+    state.geoIrUnavailable = false;
+    state.geoIrFeedDown = false;
+    armHoldDeadline(layer, last.resolvedAtMs);
+    if (!sameFrame) {
+      try {
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, last.timeIso)]);
+      } catch {}
+    }
+  } else {
+    state.currentGeoIRTime = null;
+    state.geoIrUnavailable = true;
+    state.geoIrFeedDown = false;
+    clearHoldTimer();
+  }
+  applyIrVisibility();
+  refreshImageryDateBadgeForView();
+}
+
 function releaseGibsScan(controller: AbortController): void {
   const scan = state.gibsScan;
   if (!scan || scan.controller !== controller) return;
@@ -350,6 +377,7 @@ function releaseGibsScan(controller: AbortController): void {
   scan.controller.abort();
   state.gibsScan = null;
   state.gibsProbeInFlight = false;
+  if (state.irVisible && state.currentGeoIRSat?.layer === scan.layer) applyGibsScanFallback(scan.layer);
 }
 
 function startGibsScan(sat: GeoIRSat): void {
@@ -408,10 +436,19 @@ function repickGeoIRForView(probeGibs: boolean): void {
   }
   const layerChanged = previousLayer !== sat.layer;
   if (layerChanged) {
-    state.currentGeoIRTime = null;
     state.geoIrAnyLoaded = false;
     state.geoIrFeedDown = false;
     state.geoIrUnavailable = false;
+    const held = state.lastGoodByLayer[sat.layer];
+    if (held && !gibsHoldExpired(held.resolvedAtMs, mapClock().now())) {
+      state.currentGeoIRTime = held.timeIso;
+      armHoldDeadline(sat.layer, held.resolvedAtMs);
+      try {
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, held.timeIso)]);
+      } catch {}
+    } else {
+      state.currentGeoIRTime = null;
+    }
   }
   const last = state.lastGoodByLayer[sat.layer];
   if (last && gibsHoldExpired(last.resolvedAtMs, mapClock().now())) {
