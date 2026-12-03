@@ -31,6 +31,8 @@ test('painted replacement completes with its own RealEarth source still pending'
       context.on('requestfinished', (request) => evidence.pending.delete(request));
       context.on('requestfailed', (request) => evidence.pending.delete(request));
       await context.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
+        const url = route.request().url();
+        if (!url.includes('/api/image')) return route.continue();
         evidence.pending.add(route.request());
         evidence.intercepted += 1;
         return new Promise(() => {});
