@@ -33,6 +33,14 @@ public enum AccountLayout {
     "\(accountDirectory(account))/commit.json"
   }
 
+  static func historyFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/commit.history.json"
+  }
+
+  static func cleanupFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/cleanup.json"
+  }
+
   static let sessionSignout = "session.signout"
 
   static func currentPointer(_ account: AccountID) -> String {

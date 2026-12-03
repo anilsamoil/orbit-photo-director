@@ -85,7 +85,6 @@ actor FixtureTransport: PlanTransport {
     var manifest: Data
     var artifacts: [String: Data]
     var profiles: [String: Result<Data, PlanTransportError>]
-    var authorization: AccountAuthorization
   }
 
   private var slots: [String: Slot] = [:]
@@ -112,14 +111,14 @@ actor FixtureTransport: PlanTransport {
     var slot = slots[account.rawValue] ?? Slot(
       manifest: fixture.manifest,
       artifacts: fixture.artifacts,
-      profiles: [:],
-      authorization: AccountAuthorization(revision: revision, profileIDs: grants ?? [profile])
+      profiles: [:]
     )
     slot.manifest = fixture.manifest
     slot.artifacts = fixture.artifacts
     slot.profiles[profile.rawValue] = .success(body ?? fixture.profile)
-    slot.authorization = AccountAuthorization(revision: revision, profileIDs: grants ?? [profile])
     slots[account.rawValue] = slot
+    _ = grants
+    _ = revision
     manifestError = nil
   }
 
@@ -161,11 +160,6 @@ actor FixtureTransport: PlanTransport {
     manifestHeld = false
     releaseManifestHold?.resume()
     releaseManifestHold = nil
-  }
-
-  func authorization(for account: AccountID) async throws -> AccountAuthorization {
-    guard let slot = slots[account.rawValue] else { throw PlanTransportError.unavailable }
-    return slot.authorization
   }
 
   func manifest(for account: AccountID) async throws -> Data {

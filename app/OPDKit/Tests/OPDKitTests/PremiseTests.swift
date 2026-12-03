@@ -411,8 +411,8 @@ func nestedProfileArtifactStillRequiresAGrant() async throws {
   )
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.timer)
-  #expect(rejected == .installed(version, activation: 1))
-  #expect(try await opened.store.artifactBytes(account: account, named: "profiles/alpha/nested/name") == personal)
+  #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/nested/name", updateNeeded: true, activation: 1))
+  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
 }
 
 @Test("two artifact refs cannot share one disk path")
@@ -623,13 +623,13 @@ func failedSignOutStaysFailedAfterRestart() async throws {
   let profile = try requireProfile("alpha")
   try await opened.store.setActiveSession(account: account, profile: profile)
   opened.root.probe.set { event in
-    if case .beforeRename(let path) = event, path == AccountLayout.session { throw StoreFailure.io("session") }
+    if case .beforeRename(let path) = event, path == AccountLayout.sessionSignout { throw StoreFailure.io("session") }
   }
   await #expect(throws: StoreFailure.self) {
     try await opened.store.clearActiveSession()
   }
   let session = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.session))
-  #expect(String(decoding: session, as: UTF8.self).contains(account.rawValue))
+  #expect(String(decoding: session, as: UTF8.self).contains("\"pendingSignOut\":true"))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.activation().accountID == nil)
   let engine = SyncEngine(store: reopened, transport: FixtureTransport())

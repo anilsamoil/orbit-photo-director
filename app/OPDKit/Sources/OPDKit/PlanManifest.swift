@@ -63,7 +63,7 @@ enum PlanManifestParser {
     guard JSON.number(freshness["cloud_hours"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.cloud_hours") }
     guard JSON.boolean(freshness["ok"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.ok") }
     guard let artifactsObject = JSON.object(object["artifacts"] ?? NSNull()) else { throw PlanRejection.missing("artifacts") }
-    let artifacts = try artifactRefs(artifactsObject, version: version, bytesByPath: scanned.bytesByPath)
+    let artifacts = try artifactRefs(artifactsObject, version: version, byteCountsByKey: scanned.byteCountsByKey)
     for key in requiredKeys where !artifacts.contains(where: { $0.key == key }) {
       throw PlanRejection.missing("artifacts.\(key)")
     }
@@ -111,11 +111,17 @@ enum PlanManifestParser {
   private static func artifactRefs(
     _ object: [String: Any],
     version: PlanVersion,
-    bytesByPath: [String: Int]
+    byteCountsByKey: [String: Int]
   ) throws -> [ArtifactRef] {
     var refs: [ArtifactRef] = []
     var seen: Set<String> = []
     for key in object.keys.sorted() {
+      if key != "profiles", key.lowercased() == "profiles" || requiredKeys.contains(where: { $0 != key && $0.lowercased() == key.lowercased() }) {
+        throw PlanRejection.unreadable("alias:\(key)")
+      }
+      if key.contains("/") {
+        throw PlanRejection.unreadable("flat-profile-key:\(key)")
+      }
       if key == "profiles" {
         guard let profiles = JSON.object(object[key] ?? NSNull()) else { throw PlanRejection.unreadable("unreadable-manifest") }
         for profile in profiles.keys.sorted() {
@@ -123,14 +129,16 @@ enum PlanManifestParser {
             throw PlanRejection.unreadable("unreadable-manifest")
           }
           for logical in block.keys.sorted() {
+            if logical.contains("/") { throw PlanRejection.unreadable("flat-profile-key:profiles/\(profile)/\(logical)") }
             let flat = "profiles/\(profile)/\(logical)"
             guard seen.insert(flat).inserted else { throw PlanRejection.unreadable("duplicate-key") }
-            refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, bytesByPath: bytesByPath))
+            let countKey = "artifacts.profiles.\(profile).\(logical)"
+            refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, byteCount: byteCountsByKey[countKey]))
           }
         }
       } else {
         guard seen.insert(key).inserted else { throw PlanRejection.unreadable("duplicate-key") }
-        refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, bytesByPath: bytesByPath))
+        refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, byteCount: byteCountsByKey["artifacts.\(key)"]))
       }
     }
     var paths: Set<String> = []
@@ -140,11 +148,11 @@ enum PlanManifestParser {
     return refs.sorted { $0.path < $1.path }
   }
 
-  private static func ref(key: String, value: Any, version: PlanVersion, bytesByPath: [String: Int]) throws -> ArtifactRef {
+  private static func ref(key: String, value: Any, version: PlanVersion, byteCount: Int?) throws -> ArtifactRef {
     guard let entry = JSON.object(value),
       let path = JSON.string(entry["path"] ?? NSNull()),
       let sha = JSON.string(entry["sha256"] ?? NSNull()),
-      let byteCount = bytesByPath[path]
+      let byteCount
     else {
       throw PlanRejection.missing("artifacts.\(key)")
     }

@@ -27,9 +27,8 @@ public enum PlanTransportError: Error, Equatable, Sendable {
   case unreadable
 }
 
-/// Grant-filtered manifest, artifact bytes, profile targets, and the authorization that allowed them.
+/// Manifest, artifact bytes, and the account's own profile document.
 public protocol PlanTransport: Sendable {
-  func authorization(for account: AccountID) async throws -> AccountAuthorization
   func manifest(for account: AccountID) async throws -> Data
   func artifact(for account: AccountID, path: String) async throws -> Data
   func profileState(for account: AccountID, profile: ProfileID) async throws -> Data
@@ -78,9 +77,20 @@ public actor SyncEngine {
     var artifactKey = ""
     var phase = Phase.manifest
     do {
+      try await store.prepareForSync()
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
+      if manifest.artifacts.count > PlanLimits.maxArtifacts
+        || manifest.artifacts.contains(where: { $0.byteCount > PlanLimits.maxFileBytes })
+      {
+        return try await rejected(
+          PlanRejection.unreadable("unreadable-manifest"),
+          attempt: attempt,
+          activation: token,
+          account: account
+        )
+      }
       var artifacts: [String: Data] = [:]
       phase = .artifact
       for artifact in manifest.artifacts {

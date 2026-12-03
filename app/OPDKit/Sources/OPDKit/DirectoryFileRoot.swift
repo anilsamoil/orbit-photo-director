@@ -92,9 +92,9 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe)
   }
 
-  func read(_ relative: String) throws -> Data {
+  func read(_ relative: String, maximumBytes: Int = Int.max) throws -> Data {
     try probe.emit(.beforeRead(relative))
-    return try FileIO.read(rootFD: try rootDescriptor(create: false), relative: relative)
+    return try FileIO.read(rootFD: try rootDescriptor(create: false), relative: relative, maximumBytes: maximumBytes)
   }
 
   func exists(_ relative: String) throws -> Bool {
@@ -177,7 +177,7 @@ private enum FileIO {
     try probe.emit(.afterRename(relative))
   }
 
-  static func read(rootFD: Int32, relative: String) throws -> Data {
+  static func read(rootFD: Int32, relative: String, maximumBytes: Int) throws -> Data {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
     defer { _ = close(parent) }
@@ -193,6 +193,7 @@ private enum FileIO {
         if errno == EINTR { continue }
         throw StoreFailure.io("read")
       }
+      if data.count >= maximumBytes || count > maximumBytes - data.count { throw StoreFailure.io("size") }
       data.append(buffer, count: count)
     }
     return data
@@ -269,7 +270,7 @@ private enum FileIO {
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destName) == 0 else {
       throw StoreFailure.io("rename")
     }
-    if fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
+    if fsync(sourceParent) != 0 || fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedDirectory(to))
     try probe.emit(.afterRename(to))
   }
@@ -285,7 +286,7 @@ private enum FileIO {
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
       throw StoreFailure.io("rename")
     }
-    if fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
+    if fsync(sourceParent) != 0 || fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedDirectory(to))
     try probe.emit(.afterRename(to))
   }
@@ -324,6 +325,10 @@ private enum FileIO {
     for part in parts {
       var next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       if next < 0, create, errno == ENOENT, mkdirat(fd, part, S_IRWXU) == 0 {
+        if fsync(fd) != 0 {
+          _ = close(fd)
+          throw StoreFailure.io("fsync")
+        }
         next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       }
       if next < 0 {
@@ -347,44 +352,33 @@ private enum FileIO {
   }
 
   static func openRoot(_ path: String, create: Bool) throws -> Int32 {
-    if let fd = openResolved(path) { return fd }
-    guard create else { throw StoreFailure.io("missing root") }
+    let opened = open(path, O_RDONLY | O_DIRECTORY)
+    if opened >= 0 { return opened }
+    if errno == EACCES || errno == EPERM { throw StoreFailure.io("access") }
+    guard create, errno == ENOENT else { throw StoreFailure.io(create ? "root" : "missing root") }
     let parent = (path as NSString).deletingLastPathComponent
     let name = (path as NSString).lastPathComponent
     guard parent != path, !name.isEmpty, name != "/" else { throw StoreFailure.io("root") }
     let parentFD = try openRoot(parent, create: true)
     if mkdirat(parentFD, name, S_IRWXU) != 0, errno != EEXIST {
+      let denied = errno == EACCES || errno == EPERM
       _ = close(parentFD)
-      throw StoreFailure.io("root")
+      throw StoreFailure.io(denied ? "access" : "root")
+    }
+    if fsync(parentFD) != 0 {
+      _ = close(parentFD)
+      throw StoreFailure.io("fsync")
     }
     let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     _ = close(parentFD)
-    if fd < 0 { throw StoreFailure.io("symlink") }
+    if fd < 0 { throw StoreFailure.io(errno == EACCES || errno == EPERM ? "access" : "symlink") }
     return fd
-  }
-
-  private static func openResolved(_ path: String) -> Int32? {
-    guard let resolved = realpath(path, nil) else { return nil }
-    defer { free(resolved) }
-    let fd = open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    return fd >= 0 ? fd : nil
   }
 
   private static func isSymlink(_ parent: Int32, _ name: String) -> Bool {
     var info = stat()
     guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
     return (info.st_mode & S_IFMT) == S_IFLNK
-  }
-
-  private static func exists(_ parent: Int32, _ name: String) -> Bool {
-    var info = stat()
-    return fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0
-  }
-
-  private static func directoryExists(_ path: String) -> Bool {
-    var info = stat()
-    guard lstat(path, &info) == 0 else { return false }
-    return (info.st_mode & S_IFMT) == S_IFDIR
   }
 
   private static func removeEntry(_ parent: Int32, _ name: String) throws {

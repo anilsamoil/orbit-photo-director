@@ -1,0 +1,44 @@
+===== p0-1-hash-fallback test=digestMismatchAndTamperingStayOutOfCurrent exit=1 red=True =====
+✘ Test "a same-size digest mismatch is rejected and tampering does not become current" recorded an issue at OrderingTests.swift:193:2: Caught error: corrupt
+✘ Test "a same-size digest mismatch is rejected and tampering does not become current" failed after 0.055 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.055 seconds with 1 issue.
+
+===== p0-2-previous-unit test=missingSealFallsBackWithoutDeletingTheLastGoodCopy exit=1 red=True =====
+✘ Test "a missing seal serves the previous plan and a later publish keeps that copy" recorded an issue at CacheTests.swift:29:3: Expectation failed: try await reopened.installedPlan(for: account)?.version == first.version
+✘ Test "a missing seal serves the previous plan and a later publish keeps that copy" recorded an issue at CacheTests.swift:5:2: Caught error: noPlan
+✘ Test "a missing seal serves the previous plan and a later publish keeps that copy" failed after 0.034 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.034 seconds with 2 issues.
+
+===== p0-3-damaged-commit test=absentAndDamagedCommitsStayDistinct exit=1 red=True =====
+✘ Test "an absent commit is not a damaged commit" recorded an issue at CacheTests.swift:37:2: Caught error: corrupt
+✘ Test "an absent commit is not a damaged commit" failed after 0.031 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.031 seconds with 1 issue.
+
+===== p0-4-seal-readback test=stagedSealBytesAreReadBackBeforeInstall exit=1 red=True =====
+✘ Test "the staged seal bytes are the bytes named by the commit" recorded an issue at CacheTests.swift:98:3: Expectation failed: try await engine.sync(.foreground) == .rejected(reason: "unreadable-manifest", updateNeeded: true, activation: 1)
+✘ Test "the staged seal bytes are the bytes named by the commit" failed after 0.043 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.043 seconds with 1 issue.
+
+===== p0-5-revision-fence test=ownProfileRevisionIsAReadFence exit=1 red=True =====
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:132:3: Expectation failed: try await opened.store.profile(account: account, profile: profile) == .removed
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:136:3: Expectation failed: try await opened.store.profile(account: account, profile: profile) == .removed
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:139:3: Expectation failed: try await reopened.profile(account: account, profile: profile) == .removed
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:140:3: Expectation failed: !((FileManager.default → FoundationEssentials.FileManager).fileExists(atPath: file.path → "/tmp/opd-CD8F126F-FEF3-4DA5-A1B0-8EC1430AFF42/accounts/61636374/generations/dd1dbcd4-c7ba-47c2-ac44-2836fa302da4/profile/616c706861.json") → true)
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" failed after 0.022 seconds with 4 issues.
+✘ Test run with 1 test in 0 suites failed after 0.022 seconds with 4 issues.
+
+===== p0-6-marker-generation test=signOutCancelsBeforeIOAndIgnoresAStaleMarker exit=1 red=True =====
+✘ Test "sign-out cancels an in-flight sync and ignores a marker for an older session" recorded an issue at CacheTests.swift:166:3: Expectation failed: try await reopened.activation().accountID == account
+✘ Test "sign-out cancels an in-flight sync and ignores a marker for an older session" failed after 0.007 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.007 seconds with 1 issue.
+
+===== p0-6-pending-signout test=failedSignOutStaysFailedAfterRestart exit=1 red=True =====
+✘ Test "a failed sign-out stays signed out after the store is opened again" recorded an issue at PremiseTests.swift:632:3: Expectation failed: (String(decoding: session, as: UTF8.self) → "{"account":null,"generation":1,"ownProfiles":{"alpha":"1"},"pendingSignOut":false,"profile":null,"token":2}").contains("\"pendingSignOut\":true" → ""pendingSignOut":true")
+✘ Test "a failed sign-out stays signed out after the store is opened again" failed after 0.005 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.005 seconds with 1 issue.
+
+===== p1-byte-key test=byteCountsStayWithTheirOwnObject exit=1 red=True =====
+✘ Test "each artifact keeps the byte count from its own object" recorded an issue at PremiseTests.swift:772:2: Caught error: PlanRejection(reason: "missing-field:artifacts.passes", updateNeeded: true, backsOff: true)
+✘ Test "each artifact keeps the byte count from its own object" failed after 0.002 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.003 seconds with 1 issue.
+

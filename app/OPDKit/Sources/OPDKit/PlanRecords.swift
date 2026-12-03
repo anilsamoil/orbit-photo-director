@@ -76,34 +76,7 @@ enum Admission: Equatable, Sendable {
   case started(AttemptID, UInt64, AccountID, ProfileID)
 }
 
-struct DocumentRef: Equatable, Sendable {
-  var generation: String
-  var sha256: String
-}
-
-struct PublishedRecord: Equatable, Sendable {
-  var generation: String
-  var previous: String?
-  var manifestSHA256: String
-  var version: PlanVersion
-  var profiles: [String: DocumentRef]
-}
-
-struct StoredAuthorization: Equatable, Sendable {
-  var revision: String
-  var grants: [String: String]
-  var versionFloor: PlanVersion?
-
-  static let empty = StoredAuthorization(revision: "", grants: [:], versionFloor: nil)
-}
-
-/// The grant revision and profile set that authorized a download.
-public struct AccountAuthorization: Sendable, Equatable {
-  public var revision: String
-  public var profileIDs: [ProfileID]
-
-  public init(revision: String, profileIDs: [ProfileID]) {
-    self.revision = revision
-    self.profileIDs = profileIDs
-  }
+enum PlanLimits {
+  static let maxArtifacts = 32
+  static let maxFileBytes = 8_388_608
 }

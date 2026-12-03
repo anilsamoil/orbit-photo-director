@@ -6,7 +6,7 @@ Run the pure Swift package without Xcode.
 swift test --package-path app/OPDKit
 ```
 
-`PlanStore` serves a generation only when `commit.json` names it. That record is replaced by one fsynced rename and carries the generation, the version floor, the selected-profile digest and the seal digest. Open checks the record, the seal and the selected profile, and hashes a file when it is read. `SyncEngine` downloads that account's manifest, artifacts, and selected profile targets into the store. Grant and revocation purge belong to W-20(c). Swift Testing covers a crash between install steps, an older version, a missing field, and a late sync after an account switch.
+`PlanStore` is a cache. `commit.json` names the live generation and the previous verified one. A damaged record falls back to that previous plan, or the next sync downloads the server's current plan. Open checks the commit, the seal and the selected profile, and hashes a file when it is read. `SyncEngine` downloads that account's manifest, artifacts, and selected profile targets into the store. Shared grant purge belongs to W-20(c). Swift Testing covers a crash between install steps, an older version, a missing field, and a late sync after an account switch.
 
 This Mac's Swift 6.4 Command Line Tools can omit the installed Swift Testing macro plugin from a clean build. If the compiler reports `plugin for module 'TestingMacros' not found`, use its supported plugin search option:
 

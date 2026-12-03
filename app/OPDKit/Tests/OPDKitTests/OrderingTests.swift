@@ -232,11 +232,14 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account)?.version == clean.version)
-  await #expect(throws: StoreFailure.self) {
-    _ = try await reopened.artifactBytes(account: account, named: "track")
-  }
+  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.installedPlan(for: account)?.version == older.version)
   #expect(try await reopened.versionFloor(for: account) == clean.version)
+  let again = SyncEngine(store: reopened, transport: transport)
+  await transport.prepare(clean, account: account, profile: profile)
+  #expect(try await again.sync(.foreground) == .installed(clean.version, activation: 3))
+  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.installedPlan(for: account)?.version == clean.version)
 }
 
 @Test("an unchanged slug still installs a new removed-curated list and keeps the previous list as fallback")
