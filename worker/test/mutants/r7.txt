@@ -4,10 +4,13 @@ final device-account.ts clean blob: 6f506988a9e816fa849b6469f69aaa6f52c4664d
 
 ## unfenced tombstone ignores the reserved generation
 file: worker/src/device-auth.ts
-clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
+clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
 mutated: a07574b7acd664753ea4346ceca65424e5a98a37
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=verbose
 patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
 @@ -503,7 +503,6 @@ async function createAccount(
          const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
            if (current?.apple_deleted) return stop('lost');
@@ -26,10 +29,13 @@ Tests  1 passed | 45 skipped (46)
 
 ## delayed settlement overwrites a newer tombstone
 file: worker/src/device-auth.ts
-clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
+clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
 mutated: 22199214886bb0cf1a6911bacf332980046030a4
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone in place' --reporter=verbose
 patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
 @@ -843,12 +843,8 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {
    });
    if (!retired.ok) return reply({ error: 'rejected' }, 401);
@@ -59,7 +65,10 @@ clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
 mutated: 937f830e891e8289bdb9ecf12b44d3766ab165de
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=verbose
 patch:
-@@ oneStrongQuoted
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -701,5 +701,7 @@ function oneStrongQuoted(header: string, current: string): boolean {
  function oneStrongQuoted(header: string, current: string): boolean {
 -  const offered = etagValue(header);
 +  const tags = splitEtags(header);
@@ -75,4 +84,3 @@ Tests  1 failed | 45 skipped (46)
 green: exit 0
 Test Files  1 passed (1)
 Tests  1 passed | 45 skipped (46)
-
