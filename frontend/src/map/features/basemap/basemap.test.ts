@@ -448,6 +448,8 @@ describe('basemap', () => {
     await settleIr();
     vendor.fire('idle', undefined);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {

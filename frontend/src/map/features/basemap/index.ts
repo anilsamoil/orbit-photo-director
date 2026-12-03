@@ -353,9 +353,10 @@ function applyGibsScanFallback(layer: string): void {
     const sameFrame = state.currentGeoIRTime === last.timeIso;
     state.currentGeoIRTime = last.timeIso;
     state.geoIrUnavailable = false;
-    state.geoIrFeedDown = false;
     armHoldDeadline(layer, last.resolvedAtMs);
     if (!sameFrame) {
+      state.geoIrAnyLoaded = false;
+      state.geoIrFeedDown = false;
       try {
         core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, last.timeIso)]);
       } catch {}
