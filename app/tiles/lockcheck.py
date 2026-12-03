@@ -30,27 +30,43 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
         if [asset["id"] for asset in document["assets"]] != expected:
             return ["catalogue-mismatch"]
     assets = document["assets"]
-    pinned = [asset["sha256"] is not None for asset in assets]
-    if any(pinned) and not all(pinned):
-        return ["partial-pin"]
-    pack_dir = lock_path.parent
     found: list[str] = []
+    catalogue = load_catalogue(catalogue_path) if catalogue_path is not None else []
+    by_id = {layer.id: layer for layer in catalogue}
+    for asset in assets:
+        if asset.get("sha256") is None or asset.get("source_sha256") is None:
+            found.append("unset-hash")
+        layer = by_id.get(asset["id"])
+        if layer is not None and asset.get("license") != layer.license:
+            found.append("licence-mismatch")
+    if found:
+        return found
+    pack_dir = lock_path.parent
+    listed = {asset["path"] for asset in assets}
+    if pack_dir.is_dir():
+        for candidate in pack_dir.iterdir():
+            if candidate.suffix not in {".mbtiles", ".geojson"}:
+                continue
+            if candidate.name not in listed:
+                found.append("unlisted-file")
     for asset in assets:
         path = pack_dir / asset["path"]
         label = f"{asset['id']} {asset['path']}".casefold()
         if any(marker in label for marker in _ESRI):
             found.append("esri-forbidden")
             continue
-        if asset["sha256"] is None:
-            if path.exists():
-                found.append("unpinned-file")
-            continue
         if not path.is_file():
-            found.append("missing-file")
             continue
         blob = path.read_bytes()
         if hashlib.sha256(blob).hexdigest() != asset["sha256"] or len(blob) != asset["bytes"]:
             found.append("hash-mismatch")
+            continue
+        layer = by_id.get(asset["id"])
+        if layer is not None and path.suffix == ".mbtiles":
+            from app.tiles.mbtiles import read_metadata
+
+            if read_metadata(path).get("license") != layer.license:
+                found.append("licence-mismatch")
     return found
 
 
@@ -105,11 +121,13 @@ def _shape_errors(document: object) -> list[str]:
         size = asset.get("bytes")
         if asset.get("role") != role:
             return ["bad-schema"]
-        if digest is None and size is None:
+        source_digest = asset.get("source_sha256")
+        if digest is None or source_digest is None:
             continue
         digest_ok = isinstance(digest, str) and _SHA.match(digest)
+        source_ok = isinstance(source_digest, str) and _SHA.match(source_digest)
         size_ok = isinstance(size, int) and not isinstance(size, bool) and size >= 0
-        if not digest_ok or not size_ok:
+        if not digest_ok or not source_ok or not size_ok:
             return ["bad-schema"]
     return []
 

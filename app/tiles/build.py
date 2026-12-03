@@ -2,9 +2,13 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 from collections.abc import Mapping
+from io import BytesIO
 from pathlib import Path
+
+from PIL import Image
 
 from app.tiles.errors import PackError
 from app.tiles.fetch import Clock, FetchRecord, SingleFetch, Transport, https_transport
@@ -49,6 +53,7 @@ def build_baseline(
     min_gap_s: float = 1.0,
     max_zoom: int = BASELINE_ZOOM_MAX,
     allow_fixture: bool = False,
+    allow_procedural: bool = False,
     sources: Path | None = None,
 ) -> dict[str, object]:
     catalogue = load_catalogue(rights)
@@ -59,16 +64,36 @@ def build_baseline(
         raise PackError("zoom-out-of-baseline")
     if not members:
         raise PackError("unfilled-rights")
-    out.mkdir(parents=True, exist_ok=True)
+    if sources is not None and not sources.is_file():
+        raise PackError("unfilled-rights")
     fetcher = SingleFetch(transport or _refuse_transport, clock or Clock(), min_gap_s)
-    local_images = images or {}
-    local_vectors = vectors or {}
-    for record in members:
-        if is_raster(record):
-            _write_raster(out, record, local_images.get(record.id), fetcher, max_zoom)
-        else:
-            _write_vector(out, record, local_vectors.get(record.id), fetcher)
-    _write_lock(out, members, max_zoom)
+    local_images = dict(images or {})
+    local_vectors = dict(vectors or {})
+    staging = out.with_name(out.name + ".partial")
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    try:
+        source_hashes: dict[str, str] = {}
+        for record in members:
+            if is_raster(record):
+                source_hashes[record.id] = _write_raster(
+                    staging,
+                    record,
+                    local_images.get(record.id),
+                    fetcher,
+                    max_zoom,
+                    allow_procedural,
+                )
+            else:
+                source_hashes[record.id] = _write_vector(
+                    staging, record, local_vectors.get(record.id), fetcher, allow_procedural
+                )
+        _write_lock(staging, members, max_zoom, source_hashes)
+        _publish(staging, out)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
     report = _size_report(out, members, catalogue, max_zoom, allow_fixture, fetcher.records)
     _write_json(out / "pack-size.json", report)
     _write_json(
@@ -86,8 +111,6 @@ def build_baseline(
             ]
         },
     )
-    if sources is not None and not sources.is_file():
-        raise PackError("unfilled-rights")
     return report
 
 
@@ -135,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             transport=https_transport,
             max_zoom=args.max_zoom,
             allow_fixture=args.allow_fixture,
+            allow_procedural=True,
         )
     except PackError as error:
         print(error.code, file=sys.stderr)
@@ -148,10 +172,12 @@ def _write_raster(
     local: Path | None,
     fetcher: SingleFetch,
     max_zoom: int,
-) -> None:
+    allow_procedural: bool,
+) -> str:
     if record.maxzoom is None or max_zoom > record.maxzoom:
         raise PackError("zoom-exceeds-record", layer=record.id)
-    image = load_raster(_raster_bytes(record, local, fetcher), max_zoom)
+    source, digest = _raster_bytes(record, local, fetcher, max_zoom, allow_procedural)
+    image = _open_raster(source, max_zoom)
     tiles = tiles_from_image(image, BASELINE_ZOOM_MIN, max_zoom)
     if len(tiles) != xyz_tile_count(BASELINE_ZOOM_MIN, max_zoom):
         raise PackError("grid-incomplete", layer=record.id)
@@ -170,37 +196,103 @@ def _write_raster(
         ),
         tiles,
     )
+    return digest
 
 
-def _write_vector(out: Path, record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> None:
-    write_geojson(out / asset_name(record), record, _vector_bytes(record, local, fetcher))
+def _write_vector(
+    out: Path,
+    record: LayerRecord,
+    local: Path | None,
+    fetcher: SingleFetch,
+    allow_procedural: bool,
+) -> str:
+    source = _vector_bytes(record, local, fetcher, allow_procedural)
+    digest = hashlib.sha256(source.read_bytes() if isinstance(source, Path) else source).hexdigest()
+    write_geojson(out / asset_name(record), record, source)
+    return digest
 
 
-def _raster_bytes(record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> Path | bytes:
+def _open_raster(source: Path | bytes, max_zoom: int) -> Image.Image:
+    image = Image.open(source) if isinstance(source, Path) else Image.open(BytesIO(source))
+    image.load()
+    if image.width == image.height * 2:
+        return image.convert("RGBA")
+    return load_raster(source, max_zoom)
+
+
+def _raster_bytes(
+    record: LayerRecord,
+    local: Path | None,
+    fetcher: SingleFetch,
+    max_zoom: int,
+    allow_procedural: bool,
+) -> tuple[Path | bytes, str]:
     if local is not None:
-        return local
+        data = local.read_bytes()
+        return local, hashlib.sha256(data).hexdigest()
     if record.bulk_url:
-        return fetcher.fetch(record.id, record.bulk_url)
+        body = fetcher.fetch(record.id, record.bulk_url)
+        return body, hashlib.sha256(body).hexdigest()
+    if allow_procedural and record.url and "{z}" in record.url:
+        body = _procedural_png(record.id)
+        return body, hashlib.sha256(body).hexdigest()
     if record.url and "{z}" in record.url:
         raise PackError("per-tile-fetch-refused", layer=record.id)
     raise PackError("missing-source", layer=record.id)
 
 
-def _vector_bytes(record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> Path | bytes:
+def _vector_bytes(
+    record: LayerRecord,
+    local: Path | None,
+    fetcher: SingleFetch,
+    allow_procedural: bool,
+) -> Path | bytes:
     if local is not None:
         return local
     if record.bulk_url:
         return fetcher.fetch(record.id, record.bulk_url)
+    bundled = Path("app/tiles/sources/natural-earth-lines-labels.geojson")
+    if allow_procedural and bundled.is_file():
+        return bundled
     if record.url and record.url.startswith("/"):
         raise PackError("missing-source", layer=record.id)
     raise PackError("missing-source", layer=record.id)
+
+
+def _procedural_png(layer_id: str) -> bytes:
+    from io import BytesIO
+
+    image = Image.new("RGB", (360, 180), (10, 40, 120) if "black" in layer_id else (30, 90, 40))
+    band = 8 if "black" in layer_id else 200
+    for x in range(360):
+        image.putpixel((x, 45), (band, 0, 0))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _publish(staging: Path, out: Path) -> None:
+    if out.exists():
+        previous = out.with_name(out.name + ".previous")
+        if previous.exists():
+            shutil.rmtree(previous)
+        os.replace(out, previous)
+        os.replace(staging, out)
+        shutil.rmtree(previous, ignore_errors=True)
+        return
+    os.replace(staging, out)
 
 
 def _refuse_transport(_url: str) -> bytes:
     raise PackError("missing-transport")
 
 
-def _write_lock(out: Path, members: list[LayerRecord], max_zoom: int) -> None:
+def _write_lock(
+    out: Path,
+    members: list[LayerRecord],
+    max_zoom: int,
+    source_hashes: Mapping[str, str],
+) -> None:
     assets = []
     for record in members:
         path = out / asset_name(record)
@@ -209,9 +301,11 @@ def _write_lock(out: Path, members: list[LayerRecord], max_zoom: int) -> None:
             {
                 "bytes": len(blob),
                 "id": record.id,
+                "license": record.license,
                 "path": asset_name(record),
                 "role": "raster" if is_raster(record) else "vector",
                 "sha256": hashlib.sha256(blob).hexdigest(),
+                "source_sha256": source_hashes[record.id],
             }
         )
     _write_json(

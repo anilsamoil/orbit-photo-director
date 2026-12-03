@@ -3,6 +3,8 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 
+import { hostKind } from '../../../host/catalogue';
+
 import {
   asLayerId,
   type GeoJsonSourceId,
@@ -57,11 +59,12 @@ function gesturePending(map: maplibregl.Map): boolean {
 
 /** The MapLibre constructor options for an initial camera. Every gesture is
  *  on, the world repeats across the antimeridian, a rotate near north stays
- *  put, and the map page does not mount the attribution control. */
+ *  put, and the browser map page does not mount the attribution control.
+ *  The iOS host does, so catalogue credits render with the data. */
 export function maplibreMapOptions(camera: InitialCamera): {
   center: LngLat;
   zoom: number;
-  attributionControl: false;
+  attributionControl: false | { compact: boolean };
   renderWorldCopies: true;
   bearingSnap: 0;
   dragPan: true;
@@ -73,7 +76,7 @@ export function maplibreMapOptions(camera: InitialCamera): {
   return {
     center: camera.center,
     zoom: camera.zoom,
-    attributionControl: false,
+    attributionControl: hostKind() === 'ios' ? { compact: false } : false,
     renderWorldCopies: true,
     bearingSnap: 0,
     dragPan: true,

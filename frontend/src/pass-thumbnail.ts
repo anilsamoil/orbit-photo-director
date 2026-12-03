@@ -29,7 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
-import { layerById } from './host/catalogue';
+import { fillCatalogueTile, hostKind, layerById, surfaceCredit } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -60,7 +60,7 @@ export const PASS_SAMPLE_STEP_SECONDS = 30;
 /** Build the Esri World Imagery tile URL for a (z, x, y) triple.
  *  Same source as the main Map tab's clouds-off basemap (visual consistency). */
 export function esriImageryTileUrl(z: number, x: number, y: number): string {
-  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+  return fillCatalogueTile('esri-world-imagery', z, x, y);
 }
 
 /** Build the Esri reference-labels tile URL (place names + boundaries +
@@ -68,7 +68,7 @@ export function esriImageryTileUrl(z: number, x: number, y: number): string {
  *  🏷️ labels overlay. Composited as a transparent layer over the imagery
  *  tile so the operator can name what they're looking at. */
 export function esriReferenceTileUrl(z: number, x: number, y: number): string {
-  return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`;
+  return fillCatalogueTile('esri-reference-labels', z, x, y);
 }
 
 /** Convert (lon, lat) → fractional (x, y) tile coordinates at zoom z.
@@ -418,6 +418,13 @@ export function renderPassThumbnail(
   const plainCredit = 'Esri, Vantor, Earthstar Geographics, and the GIS User Community';
   attr.textContent = imageryCredit.includes(plainCredit) ? plainCredit : imageryCredit;
   wrap.appendChild(attr);
+  const labelsCredit = surfaceCredit(['esri-reference-labels'], hostKind());
+  if (labelsCredit) {
+    const labels = document.createElement('div');
+    labels.className = 'pass-thumbnail-labels-attribution';
+    labels.textContent = labelsCredit;
+    wrap.appendChild(labels);
+  }
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the
   // 256px thumbnail box, not a child — .pass-thumbnail is overflow:hidden

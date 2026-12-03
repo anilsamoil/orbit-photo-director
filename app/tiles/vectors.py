@@ -1,6 +1,7 @@
 """Natural Earth lines and labels as one offline GeoJSON asset."""
 
 import json
+import math
 from pathlib import Path
 
 from app.tiles.errors import PackError
@@ -44,6 +45,27 @@ def read_attribution(path: Path) -> str:
     return attribution
 
 
+def _line(coordinates: object) -> bool:
+    if not isinstance(coordinates, list) or len(coordinates) < 2:
+        return False
+    return all(_point(item) for item in coordinates)
+
+
+def _named_point(feature: dict[str, object], coordinates: object) -> bool:
+    properties = feature.get("properties")
+    name = properties.get("name") if isinstance(properties, dict) else None
+    return isinstance(name, str) and bool(name.strip()) and _point(coordinates)
+
+
+def _point(value: object) -> bool:
+    if not isinstance(value, list) or len(value) < 2:
+        return False
+    return all(
+        isinstance(item, (int, float)) and not isinstance(item, bool) and math.isfinite(item)
+        for item in value[:2]
+    )
+
+
 def _features(raw: object) -> list[object]:
     if not isinstance(raw, dict) or raw.get("type") != "FeatureCollection":
         raise PackError("vector-malformed")
@@ -60,12 +82,17 @@ def _features(raw: object) -> list[object]:
         if not isinstance(geometry, dict):
             raise PackError("vector-malformed")
         kind = geometry.get("type")
-        if kind in ("LineString", "MultiLineString"):
+        if kind == "LineString" and _line(geometry.get("coordinates")):
             has_line = True
-        if kind in ("Point", "MultiPoint"):
-            properties = feature.get("properties")
-            name = properties.get("name") if isinstance(properties, dict) else None
-            if isinstance(name, str) and name.strip():
+        elif kind == "MultiLineString":
+            parts = geometry.get("coordinates")
+            if isinstance(parts, list) and any(_line(part) for part in parts):
+                has_line = True
+        elif kind == "Point" and _named_point(feature, geometry.get("coordinates")):
+            has_label = True
+        elif kind == "MultiPoint":
+            points = geometry.get("coordinates")
+            if isinstance(points, list) and any(_named_point(feature, point) for point in points):
                 has_label = True
     if not has_line or not has_label:
         raise PackError("vector-incomplete")

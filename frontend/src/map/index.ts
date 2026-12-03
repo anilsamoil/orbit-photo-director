@@ -1,5 +1,5 @@
 import type { InsetHandle } from '../insets/host';
-import { layerById } from '../host/catalogue';
+import { catalogueTileTemplate, layerById, shownAttribution } from '../host/catalogue';
 import type { Manifest, PassEntry, Track } from '../types';
 import { fetchArtifact } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
@@ -200,9 +200,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
     sources: {
       'carto-dark': {
         type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-        ],
+        tiles: [catalogueTileTemplate('esri-dark-gray')],
         tileSize: 256,
         
         
@@ -212,8 +210,10 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         
         
         maxzoom: 16,
-        attribution:
+        attribution: shownAttribution(
+          'esri-dark-gray',
           'Tiles © <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community',
+        ),
       },
       'gibs-clouds': {
         type: 'raster',
@@ -225,8 +225,10 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         
         
         maxzoom: GIBS_MAX_ZOOM,
-        attribution:
+        attribution: shownAttribution(
+          'gibs-viirs-true-color',
           'Imagery from <a href="https://earthdata.nasa.gov">NASA GIBS</a>',
+        ),
       },
       
       
@@ -236,9 +238,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       
       'esri-imagery': {
         type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        ],
+        tiles: [catalogueTileTemplate('esri-world-imagery')],
         tileSize: 256,
         maxzoom: 19,
         attribution: layerById('esri-world-imagery')!.attribution,
@@ -253,9 +253,11 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         
         
         type: 'geojson',
-        data: '/ne_110m_coastline.geojson',
-        attribution:
+        data: catalogueTileTemplate('natural-earth-lines-labels'),
+        attribution: shownAttribution(
+          'natural-earth-lines-labels',
           'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
+        ),
       },
       
       
@@ -281,8 +283,10 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         tiles: [viirsAlphaUrl('2016-01-01', clock.viewMs())],
         tileSize: 256,
         maxzoom: VIIRS_BLACK_MARBLE_MAX_ZOOM,
-        attribution:
+        attribution: shownAttribution(
+          'black-marble-2016-baseline',
           'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)',
+        ),
       },
       
       
@@ -294,8 +298,10 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         tiles: [gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow())],
         tileSize: 256,
         maxzoom: GIBS_GEO_IR_MAX_ZOOM,
-        attribution:
+        attribution: shownAttribution(
+          'gibs-goes-east-ir',
           'Live IR: <a href="https://earthdata.nasa.gov">NASA GIBS</a> (GOES/Himawari) + <a href="https://realearth.ssec.wisc.edu">SSEC RealEarth</a> (Meteosat)',
+        ),
       },
       
       
@@ -303,13 +309,13 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       
       'esri-labels-reference': {
         type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        ],
+        tiles: [catalogueTileTemplate('esri-reference-labels')],
         tileSize: 256,
         maxzoom: 19,
-        attribution:
+        attribution: shownAttribution(
+          'esri-reference-labels',
           'Labels © <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors',
+        ),
       },
     },
     layers: [

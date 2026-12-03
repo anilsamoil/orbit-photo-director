@@ -24,16 +24,14 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
-import { BLACK_MARBLE_2016_TEMPLATE, BLUE_MARBLE_TEMPLATE } from './iss-g1/lighting';
-import { hostKind, productEnabled, retainPrecacheUrl } from './host/catalogue';
+import { catalogueTileTemplate, hostKind, productEnabled, retainPrecacheUrl } from './host/catalogue';
 import type { PassEntry } from './types';
 
 /** GIBS true-color tile URL pattern. {date} is replaced per render.
  *  Lives here (not map.ts) so main.ts can call it without dragging in
  *  the heavy MapLibre import. map.ts re-imports from here. */
 export function gibsTrueColorUrl(dateIso: string): string {
-  const layer = 'VIIRS_NOAA21_CorrectedReflectance_TrueColor';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${dateIso}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
+  return catalogueTileTemplate('gibs-viirs-true-color').replaceAll('{date}', dateIso);
 }
 
 /** Yesterday's date in YYYY-MM-DD; today's GIBS product may not be
@@ -44,7 +42,7 @@ export function yesterdayIso(): string {
 }
 
 export function gibsBlueMarbleUrl(): string {
-  return BLUE_MARBLE_TEMPLATE;
+  return catalogueTileTemplate('blue-marble-baseline');
 }
 
 /** Static VIIRS Black Marble snapshots: GIBS publishes 2012 and 2016 only.
@@ -53,8 +51,7 @@ export function gibsBlueMarbleUrl(): string {
  *  opaque navy background, removed by the local viirs-alpha protocol.
  *  Level8 is the native tile ceiling; larger map zooms add no source detail. */
 export function gibsBlackMarbleUrl(yearIso: string): string {
-  const layer = 'VIIRS_Black_Marble';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${yearIso}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`;
+  return catalogueTileTemplate('black-marble-2016-baseline').replaceAll('2016-01-01', yearIso);
 }
 
 /** Maxzoom for the static VIIRS Black Marble composite (GIBS).
@@ -129,6 +126,14 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
 
 /** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
 export function gibsGeoIRUrl(layer: string, timeIso: string): string {
+  const id = layer.startsWith('GOES-West')
+    ? 'gibs-goes-west-ir'
+    : layer.startsWith('GOES-East')
+      ? 'gibs-goes-east-ir'
+      : layer.startsWith('Himawari')
+        ? 'gibs-himawari-ir'
+        : '';
+  if (id) return catalogueTileTemplate(id).replaceAll('{time}', timeIso);
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${timeIso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
 }
 
@@ -137,6 +142,9 @@ export function gibsGeoIRUrl(layer: string, timeIso: string): string {
  *  forces a refresh without pinning a stale frame, since RealEarth always
  *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
 export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
+  if (product === 'Met11-SEVIRI-FD-BAND09-enh') {
+    return catalogueTileTemplate('realearth-meteosat-ir').replaceAll('{time}', encodeURIComponent(cacheBust));
+  }
   return `https://realearth.ssec.wisc.edu/api/image?products=${product}&x={x}&y={y}&z={z}&_v=${encodeURIComponent(cacheBust)}`;
 }
 
@@ -218,7 +226,7 @@ export async function resolveGibsGeoIRFrame(
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
-  if (!sat) return { status: 'unavailable' };
+  if (!sat || !productEnabled(layer, hostKind())) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.lon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
@@ -242,8 +250,7 @@ export const PRECACHE_TARGET_COUNT = 3;
  *  GIBS caps at z9 so z10 GIBS will overzoom from z9 (still cached). */
 export const PRECACHE_ZOOM_LEVELS = [6, 8, 10];
 
-const ESRI_DARK_GRAY_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ESRI_DARK_GRAY_TILE = catalogueTileTemplate('esri-dark-gray');
 
 function darkBasemapTileUrl(z: number, x: number, y: number): string {
   return fillTileUrl(ESRI_DARK_GRAY_TILE, z, x, y);
@@ -429,8 +436,8 @@ export function buildIssStaticUrls(maxZoom: number): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x += 1) {
       for (let y = 0; y < n; y += 1) {
-        urls.push(fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y));
-        urls.push(fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y));
+        urls.push(fillTileUrl(catalogueTileTemplate('blue-marble-baseline'), z, x, y));
+        urls.push(fillTileUrl(catalogueTileTemplate('black-marble-2016-baseline'), z, x, y));
       }
     }
   }

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from io import BytesIO
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from app.tiles.build import (
 from app.tiles.errors import PackError
 from app.tiles.fetch import Clock, SingleFetch, https_transport
 from app.tiles.lockcheck import check_lock
-from app.tiles.mbtiles import read_metadata
+from app.tiles.mbtiles import read_metadata, tiles_from_image
 
 REPO = Path(__file__).resolve().parents[1]
 BLUE_ATTRIBUTION = "FIXTURE-NOT-A-LICENCE blue-marble"
@@ -449,21 +450,70 @@ def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:
     assert check_lock(lock_path) == ["hash-mismatch"]
     lock = json.loads(lock_path.read_text(encoding="utf-8"))
     lock["assets"][0]["sha256"] = None
-    lock["assets"][0]["bytes"] = None
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
-    assert check_lock(lock_path) == ["partial-pin"]
-    for item in lock["assets"]:
-        item["sha256"] = None
-        item["bytes"] = None
+    assert check_lock(lock_path) == ["unset-hash"]
+    (out / "gibs-himawari-ir.mbtiles").write_bytes(b"not-a-pack")
+    lock["assets"][0]["sha256"] = "a" * 64
+    lock["assets"][0]["source_sha256"] = "b" * 64
+    lock["assets"][0]["bytes"] = 1
     lock_path.write_text(json.dumps(lock), encoding="utf-8")
-    assert "unpinned-file" in check_lock(lock_path)
+    assert "unlisted-file" in check_lock(lock_path)
 
 
-def test_cli_refuses_the_unfilled_repo_record(
+def test_wrong_licence_under_an_approved_id(tmp_path: Path) -> None:
+    out = tmp_path / "pack"
+    _build(tmp_path)
+    lock_path = out / "pack.lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock["assets"][0]["license"] = "not-the-catalogue-licence"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    catalogue = tmp_path / "tile-layers.json"
+    assert "licence-mismatch" in check_lock(lock_path, catalogue)
+
+
+def test_equirectangular_latitude_lands_on_the_mercator_row(tmp_path: Path) -> None:
+    image = Image.new("RGB", (360, 180), (0, 0, 40))
+    for x in range(360):
+        image.putpixel((x, 45), (255, 0, 0))
+    tiles = {
+        (zoom, x, row): blob
+        for zoom, x, row, blob in tiles_from_image(image, 2, 2)
+    }
+    lat = 45.0
+    y_fraction = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2
+    global_y = int(y_fraction * (256 * 4))
+    tile_y = global_y // 256
+    pixel_y = global_y % 256
+    tms = (1 << 2) - 1 - tile_y
+    assert _rgb(tiles[(2, 0, tms)], 10, pixel_y) == (255, 0, 0)
+    assert _rgb(tiles[(2, 0, tile_y)], 10, pixel_y) != (255, 0, 0)
+
+
+def test_paired_tms_row_flip(tmp_path: Path) -> None:
+    out = tmp_path / "pack"
+    _build(tmp_path)
+    north = read_tile(out, "blue-marble", 1, 0, 0)
+    south = read_tile(out, "blue-marble", 1, 0, 1)
+    assert north != south
+
+
+def test_cli_builds_the_default_pack(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.chdir(REPO)
-    assert main(["--out", str(tmp_path / "out")]) == 2
-    assert capsys.readouterr().err.strip() == "per-tile-fetch-refused"
+    out = tmp_path / "out"
+    assert main(["--out", str(out), "--max-zoom", "1"]) == 0
+    assert capsys.readouterr().err == ""
+    lock = json.loads((out / "pack.lock.json").read_text(encoding="utf-8"))
+    assert [asset["id"] for asset in lock["assets"]] == [
+        "blue-marble-baseline",
+        "black-marble-2016-baseline",
+        "natural-earth-lines-labels",
+    ]
+    for asset in lock["assets"]:
+        assert asset["sha256"]
+        assert asset["source_sha256"]
+        blob = (out / asset["path"]).read_bytes()
+        assert hashlib.sha256(blob).hexdigest() == asset["sha256"]

@@ -5,14 +5,19 @@ import { describe, expect, it } from 'vitest';
 
 import {
   baselineMembers,
+  catalogueTileTemplate,
+  fillCatalogueTile,
+  gibsAcknowledgement,
   iosMayRequest,
   layerById,
+  layerForUrl,
   mayBundle,
   mayPersist,
   mayPrefetch,
   productEnabled,
   retainPrecacheUrl,
   sessionOnly,
+  surfaceCredit,
 } from './catalogue';
 
 const sources = readFileSync(resolve(__dirname, '../../../app/tiles/SOURCES.md'), 'utf8');
@@ -36,6 +41,7 @@ describe('tile catalogue flags', () => {
     expect(layerById('gibs-himawari-ir')!.enabled_on_ios).toBe(false);
     expect(layerById('realearth-meteosat-ir')!.enabled_on_ios).toBe(false);
     expect(layerById('nasa-hls-detail-candidate')!.enabled_on_ios).toBe(false);
+    expect(mayBundle(layerById('nasa-hls-detail-candidate')!)).toBe(false);
     expect(productEnabled('Himawari_AHI_Band13_Clean_Infrared', 'ios')).toBe(false);
     expect(productEnabled('Met11-SEVIRI-FD-BAND09-enh', 'ios')).toBe(false);
     expect(productEnabled('GOES-East_ABI_Band13_Clean_Infrared', 'ios')).toBe(true);
@@ -72,5 +78,30 @@ describe('tile catalogue flags', () => {
       expect(sessionOnly(layer)).toBe(true);
       expect(retainPrecacheUrl(layer.url!, 'ios')).toBe(false);
     }
+    const marble = catalogueTileTemplate('blue-marble-baseline');
+    const z8 = marble.replace('{z}', '8').replace('{y}', '1').replace('{x}', '2');
+    const z3 = marble.replace('{z}', '3').replace('{y}', '1').replace('{x}', '2');
+    expect(layerForUrl(z8)?.id).toBe('blue-marble-earth-pack');
+    expect(layerForUrl(z3)?.id).toBe('blue-marble-baseline');
+    expect(retainPrecacheUrl('https://example.test/not-a-catalogue-tile', 'ios')).toBe(false);
+    expect(retainPrecacheUrl('https://example.test/not-a-catalogue-tile', 'browser')).toBe(true);
+    expect(fillCatalogueTile('esri-world-imagery', 11, 2, 3)).toBe(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/11/3/2',
+    );
+    const acknowledgement = gibsAcknowledgement();
+    expect(acknowledgement).toContain("NASA's Global Imagery Browse Services (GIBS)");
+    expect(surfaceCredit(['black-marble-2016-baseline'], 'ios')).toContain(acknowledgement);
+    expect(surfaceCredit(['gibs-goes-east-ir'], 'ios')).toContain(acknowledgement);
+    expect(surfaceCredit(['gibs-viirs-true-color'], 'ios')).toContain(acknowledgement);
+    expect(surfaceCredit(['esri-reference-labels'], 'browser')).toBe('');
+    expect(surfaceCredit(['nasa-sdo'], 'ios')).toContain('Courtesy of NASA/SDO');
+    expect(surfaceCredit(['noaa-swpc'], 'ios')).toContain('Space Weather Prediction Center');
+    expect(surfaceCredit(['open-meteo-gfs'], 'ios')).toContain('Open-Meteo.com');
+    expect(surfaceCredit(['open-meteo-observed'], 'ios')).toContain('Open-Meteo.com');
+    expect(surfaceCredit(['firms-fires'], 'ios')).toContain('FIRMS');
+    expect(surfaceCredit(['nhc-hurricanes'], 'ios')).toContain('National Hurricane Center');
+    expect(surfaceCredit(['awc-aviation-weather'], 'ios')).toContain('Aviation Weather Center');
+    expect(layerById('snap-forecast-cloud')!.storage_policy).toBe('durable');
+    expect(mayBundle(layerById('snap-forecast-cloud')!)).toBe(false);
   });
 });

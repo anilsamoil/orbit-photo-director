@@ -1,10 +1,12 @@
 """MBTiles writer and XYZ reader. Rows are stored in TMS order."""
 
+import math
 import os
 import sqlite3
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from app.tiles.errors import PackError
@@ -13,7 +15,35 @@ from app.tiles.grid import TILE_PX, WEB_MERCATOR_BOUNDS, tms_row, xyz_y
 Tile = tuple[int, int, int, bytes]
 
 
+def tiles_from_equirectangular(image: Image.Image, zoom_min: int, zoom_max: int) -> list[Tile]:
+    warped = warp_equirectangular(image, TILE_PX * (1 << zoom_max))
+    return _tiles_from_square(warped, zoom_min, zoom_max)
+
+
+def warp_equirectangular(image: Image.Image, side: int) -> Image.Image:
+    source = np.asarray(image.convert("RGBA"))
+    height, width = source.shape[:2]
+    rows = (np.arange(side) + 0.5) / side
+    cols = (np.arange(side) + 0.5) / side
+    latitude = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * rows))))
+    longitude = cols * 360.0 - 180.0
+    source_y = np.clip(((90.0 - latitude) / 180.0 * height).astype(np.int32), 0, height - 1)
+    source_x = np.clip(((longitude + 180.0) / 360.0 * width).astype(np.int32), 0, width - 1)
+    warped = source[source_y][:, source_x]
+    return Image.fromarray(warped, mode="RGBA")
+
+
+def mercator_latitude(y_fraction: float) -> float:
+    return math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y_fraction))))
+
+
 def tiles_from_image(image: Image.Image, zoom_min: int, zoom_max: int) -> list[Tile]:
+    if image.height * 2 == image.width:
+        return tiles_from_equirectangular(image, zoom_min, zoom_max)
+    return _tiles_from_square(image, zoom_min, zoom_max)
+
+
+def _tiles_from_square(image: Image.Image, zoom_min: int, zoom_max: int) -> list[Tile]:
     side = image.width
     tiles: list[Tile] = []
     for zoom in range(zoom_min, zoom_max + 1):

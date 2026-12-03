@@ -1,4 +1,5 @@
 import { isTleStale } from '../../../banner';
+import { hostKind, restrictedCloudSource } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -99,9 +100,12 @@ export function buildTargetPopupContent(
   }
 
   const hasPass = props.has_pass === true;
+  const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(props.cloud_source);
 
   if (hasPass) {
-    addRow('map-popup-score', `score ${Math.round(props.score ?? 0)}`, 'font-weight:700;margin-top:2px');
+    if (!hideRestrictedCloud) {
+      addRow('map-popup-score', `score ${Math.round(props.score ?? 0)}`, 'font-weight:700;margin-top:2px');
+    }
     if (props.closest_approach) {
       const passMs = Date.parse(props.closest_approach);
       if (Number.isFinite(passMs)) {
@@ -127,7 +131,10 @@ export function buildTargetPopupContent(
 
   if (!props.account_profile_label) {
     const atPass = hasPass && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
-    addRow('map-popup-weather', atPass != null ? `Cloud: at pass ${atPass}%` : 'Cloud: checking now…', 'margin-top:2px');
+    const cloudText = hideRestrictedCloud
+      ? 'Cloud: withheld'
+      : atPass != null ? `Cloud: at pass ${atPass}%` : 'Cloud: checking now…';
+    addRow('map-popup-weather', cloudText, 'margin-top:2px');
   }
 
   if (typeof props.shot_count === 'number' && props.shot_count > 0) {

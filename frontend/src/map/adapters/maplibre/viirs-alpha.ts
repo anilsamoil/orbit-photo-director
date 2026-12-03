@@ -1,5 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 
+import { admittedTileUrl } from '../../../host/catalogue';
 import { nightLightsFade, nightLightsMinute } from '../../../night-lights';
 import { subsolarPoint } from '../../../terminator';
 
@@ -103,7 +104,7 @@ export function createViirsAlphaHandler(viewMs: () => number, transform: TileTra
     }
     const tile = { z: Number(coordinates[1]), y: Number(coordinates[2]), x: Number(coordinates[3]), atMs: nightLightsMinute(viewMs()) };
     request.searchParams.delete('night');
-    const upstream = request.href;
+    const upstream = admittedTileUrl(request.href);
     let bytes = cache.get(upstream);
     const alreadyCached = bytes !== undefined;
     if (bytes) {

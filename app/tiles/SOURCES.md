@@ -160,14 +160,49 @@ Storage policy `online`. Prefetch and disk retention stay off on iOS (D-7, W-41)
 
 These are not tile layers. They still need credits when their data is shown.
 
-### Open-Meteo
+### Open-Meteo observed weather
 
-- Endpoints: `https://api.open-meteo.com/v1/forecast` and `https://api.open-meteo.com/v1/gfs`
+- Endpoint: `https://api.open-meteo.com/v1/forecast`
 - Terms: https://open-meteo.com/en/terms and https://open-meteo.com/en/licence , retrieved 2026-12-03.
 - The free API is for non-commercial use. The listed examples include private or non-profit apps with no subscriptions or advertising. Data is CC BY 4.0.
 - Rate limits: 10,000 calls per day, 5,000 per hour, 600 per minute.
 - Attribution (required, including offline cached views): "Weather data by Open-Meteo.com" linking to https://open-meteo.com/, plus a CC BY 4.0 licence link, plus a disclosure of any changes.
-- Verdict: OK. This is the W-71 line-392 check.
+- Verdict: OK. This is the W-71 line-392 check. This row is the observed forecast-API weather, not the GFS model endpoint.
+
+### Open-Meteo GFS
+
+- Endpoint: `https://api.open-meteo.com/v1/gfs`
+- Same terms, licence, rate limits, and required attribution as the observed Open-Meteo row.
+- This is the model forecast used for forward cloud fields. It is not an observation.
+- Verdict: OK under the same non-commercial terms. Show the same credit, licence link, and change disclosure wherever a GFS field is visible, including offline.
+
+### NASA FIRMS
+
+- Endpoint: `https://firms.modaps.eosdis.nasa.gov/mapserver/wms`
+- Terms: NASA ESDIS Data Use Guidance, retrieved 2026-12-03.
+- Attribution: "Fire detections: NASA FIRMS, via LANCE."
+- Verdict: OK to show a detection count and distance. Do not bundle the feed.
+
+### NOAA GLM
+
+- Product: GOES Geostationary Lightning Mapper.
+- Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
+- Attribution: "Lightning: NOAA GOES Geostationary Lightning Mapper."
+- Verdict: OK as an observed lightning source. Blitzortung stays off on iOS.
+
+### NOAA NHC
+
+- Endpoint: `https://www.nhc.noaa.gov/`
+- Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
+- Attribution: "Hurricanes: NOAA National Hurricane Center."
+- Verdict: OK to show a nearby storm name and classification.
+
+### NOAA AWC
+
+- Endpoint: `https://aviationweather.gov/data/api/`
+- Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
+- Attribution: "Aviation weather: NOAA Aviation Weather Center."
+- Verdict: OK to show METAR and TAF beside a pass.
 
 ### NOAA SWPC aurora and Kp
 

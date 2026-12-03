@@ -20,6 +20,7 @@ import { fetchCatalog } from '../../../iss-view/catalog-load';
 import { TOWN_LABEL_FOV_DEG } from '../../../iss-view/fov';
 import { placesOnDisk, type CatalogPoint, type PlaceLabel } from '../../../iss-view/place-labels';
 import type { IssAim, IssRenderer, IssRendererHooks, IssRendererOptions } from '../../../iss-view/renderer';
+import { admittedTileUrl, hostKind, surfaceCredit } from '../../../host/catalogue';
 import { collapseAttribution } from './attribution';
 
 export const ISS_VIEW_MAX_PITCH_DEG = TANGENT_PITCH_DEG;
@@ -158,7 +159,9 @@ export function createIssRenderer(
           tiles: [tile],
           tileSize: 256,
           maxzoom: LIT_MAX_ZOOM,
-          attribution: 'NASA Blue Marble Next Generation and VIIRS Black Marble 2016',
+          attribution: hostKind() === 'ios'
+            ? surfaceCredit(['blue-marble-baseline', 'black-marble-2016-baseline'], 'ios')
+            : 'NASA Blue Marble Next Generation and VIIRS Black Marble 2016',
         });
         map.addLayer({
           id: 'iss-lit',
@@ -524,7 +527,7 @@ async function fetchNasa(
   url: string,
   signal: AbortSignal,
 ): Promise<{ ok: true; bytes: ArrayBuffer } | { ok: false; status: number }> {
-  const response = await fetch(url, { signal });
+  const response = await fetch(admittedTileUrl(url), { signal });
   if (!response.ok) return { ok: false, status: response.status };
   return { ok: true, bytes: await response.arrayBuffer() };
 }
