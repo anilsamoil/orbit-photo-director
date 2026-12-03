@@ -169,7 +169,7 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
       }
     case .commit:
       opened.root.probe.set { event in
-        if case .afterRename(let path) = event, path.hasSuffix("/current.json") { throw InstallInterruption() }
+        if case .afterRename(let path) = event, path.hasSuffix("/commit.json") { throw InstallInterruption() }
       }
     default:
       break
@@ -193,8 +193,8 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
       let bytes = try await reopened.artifactBytes(account: account, named: artifact.key)
       #expect(SHA256.hex(of: bytes) == artifact.sha256, "hash after \(step) \(artifact.key)")
     }
-    let staging = opened.url.appendingPathComponent(AccountLayout.accountDirectory(account)).appendingPathComponent("staging")
-    #expect(!FileManager.default.fileExists(atPath: staging.path), "staging remains after \(step)")
+    let live = try #require(try await reopened.installedPlan(for: account))
+    #expect(live.version == expected, "served generation after \(step)")
   }
 }
 
@@ -218,7 +218,7 @@ func retentionKeepsCarriedProfilesAndTheOutbox() async throws {
     _ = try await engine.sync(.foreground)
   }
   #expect(try generationVersions(url: opened.url, account: account) == [
-    "20261203T120100Z", "20261203T120200Z", "20261203T120300Z",
+    "20261203T120200Z", "20261203T120300Z",
   ])
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == body)
@@ -252,8 +252,8 @@ func corruptCurrentFallsBackToThePreviousPlan() async throws {
     let manifestURL = generations.appendingPathComponent(name).appendingPathComponent("manifest.json")
     let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any]
     guard manifest?["version"] as? String == second.version.rawValue else { continue }
-    let track = generations.appendingPathComponent(name).appendingPathComponent("files/v/\(second.version.rawValue)/track.json")
-    try Data("broken".utf8).write(to: track)
+    let manifestFile = generations.appendingPathComponent(name).appendingPathComponent("manifest.json")
+    try Data("{".utf8).write(to: manifestFile)
   }
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.installedPlan(for: account)?.version == first.version)

@@ -32,26 +32,18 @@ struct PlanManifest: Equatable, Sendable {
     artifacts.first { $0.path == path }
   }
 
-  func served(granting profileIDs: Set<String>) -> PlanManifest {
-    let artifacts = artifacts.filter { artifact in
-      guard let owner = PlanManifestParser.profileOwner(artifact.key) else { return true }
-      return profileIDs.contains(owner)
-    }
-    return PlanManifest(
-      version: version,
-      generatedAt: generatedAt,
-      tleEpoch: tleEpoch,
-      artifacts: artifacts,
-      bytes: PlanManifestParser.omittingRevoked(bytes, granting: profileIDs)
-    )
-  }
 }
 
 enum PlanManifestParser {
   static let requiredKeys = ["passes", "top5", "top_24h", "track", "status", "targets", "tracked"]
 
   static func parse(_ data: Data) throws -> PlanManifest {
-    let scanned = JSONScan.scan(data)
+    let scanned: JSONScan.Result
+    do {
+      scanned = try JSONScan.scan(data)
+    } catch {
+      throw PlanRejection.unreadable("unreadable-manifest")
+    }
     if scanned.duplicateKeys { throw PlanRejection.unreadable("duplicate-key") }
     let value: Any
     do {
@@ -116,24 +108,6 @@ enum PlanManifestParser {
     return parts[1]
   }
 
-  static func omittingRevoked(_ data: Data, granting profileIDs: Set<String>) -> Data {
-    guard var object = try? JSON.object(JSON.value(from: data)),
-      var artifacts = JSON.object(object["artifacts"] ?? NSNull())
-    else { return data }
-    if var profiles = JSON.object(artifacts["profiles"] ?? NSNull()) {
-      for name in profiles.keys where !profileIDs.contains(name) {
-        profiles.removeValue(forKey: name)
-      }
-      if profiles.isEmpty {
-        artifacts.removeValue(forKey: "profiles")
-      } else {
-        artifacts["profiles"] = profiles
-      }
-    }
-    object["artifacts"] = artifacts
-    return (try? JSON.data(from: object)) ?? data
-  }
-
   private static func artifactRefs(
     _ object: [String: Any],
     version: PlanVersion,
@@ -158,6 +132,10 @@ enum PlanManifestParser {
         guard seen.insert(key).inserted else { throw PlanRejection.unreadable("duplicate-key") }
         refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, bytesByPath: bytesByPath))
       }
+    }
+    var paths: Set<String> = []
+    for ref in refs where !paths.insert(ref.path).inserted {
+      throw PlanRejection.unreadable("duplicate-key")
     }
     return refs.sorted { $0.path < $1.path }
   }

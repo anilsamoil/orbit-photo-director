@@ -13,6 +13,8 @@ enum DiskEvent: Equatable, Sendable {
   case beforeRename(String)
   case afterRename(String)
   case beforeRemove(String)
+  case syncedFile(String)
+  case syncedDirectory(String)
 }
 
 final class DiskProbe: Sendable {
@@ -33,15 +35,48 @@ final class DiskProbe: Sendable {
 }
 
 /// Disk root injected into the plan store. Creation waits until a write is allowed.
+final class RootDirectory: Sendable {
+  private let opened: Mutex<Int32>
+
+  init() {
+    opened = Mutex(-1)
+  }
+
+  func fileDescriptor(for path: String, create: Bool) throws -> Int32 {
+    let current = opened.withLock { $0 }
+    if current >= 0 { return current }
+    let fd = try FileIO.openRoot(path, create: create)
+    return opened.withLock { current in
+      if current >= 0 {
+        _ = close(fd)
+        return current
+      }
+      current = fd
+      return fd
+    }
+  }
+
+  deinit {
+    let fd = opened.withLock { $0 }
+    if fd >= 0 { _ = close(fd) }
+  }
+}
+
 public struct DirectoryFileRoot: Sendable {
   public let root: URL
   let probe: DiskProbe
   private let availability: StorageGate
+  private let directory: RootDirectory
 
   public init(root: URL, availability: StorageGate = StorageGate(true)) {
     self.root = root
     self.availability = availability
     self.probe = DiskProbe()
+    self.directory = RootDirectory()
+  }
+
+  func rootDescriptor(create: Bool) throws -> Int32 {
+    try directory.fileDescriptor(for: root.path, create: create)
   }
 
   public func protectedStorageAvailable() -> Bool {
@@ -54,36 +89,43 @@ public struct DirectoryFileRoot: Sendable {
 
   func write(_ data: Data, to relative: String) throws {
     try requireWritable()
-    try FileIO.write(root: root, relative: relative, data: data, probe: probe)
+    try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe)
   }
 
   func read(_ relative: String) throws -> Data {
     try probe.emit(.beforeRead(relative))
-    return try FileIO.read(root: root, relative: relative)
+    return try FileIO.read(rootFD: try rootDescriptor(create: false), relative: relative)
   }
 
-  func exists(_ relative: String) -> Bool {
-    (try? FileIO.exists(root: root, relative: relative)) ?? false
+  func exists(_ relative: String) throws -> Bool {
+    let rootFD: Int32
+    do {
+      rootFD = try rootDescriptor(create: false)
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "missing root" { return false }
+      throw error
+    }
+    return try FileIO.exists(rootFD: rootFD, relative: relative)
   }
 
   func remove(_ relative: String) throws {
     try requireWritable()
     try probe.emit(.beforeRemove(relative))
-    try FileIO.remove(root: root, relative: relative)
+    try FileIO.remove(rootFD: try rootDescriptor(create: false), relative: relative)
   }
 
   func children(_ relative: String) throws -> [String] {
-    try FileIO.children(root: root, relative: relative)
+    try FileIO.children(rootFD: try rootDescriptor(create: false), relative: relative)
   }
 
   func rename(_ from: String, to: String) throws {
     try requireWritable()
-    try FileIO.rename(root: root, from: from, to: to, probe: probe)
+    try FileIO.rename(rootFD: try rootDescriptor(create: true), from: from, to: to, probe: probe)
   }
 
   func renameOver(_ from: String, onto: String) throws {
     try requireWritable()
-    try FileIO.renameOver(root: root, from: from, to: onto, probe: probe)
+    try FileIO.renameOver(rootFD: try rootDescriptor(create: true), from: from, to: onto, probe: probe)
   }
 
   private func requireWritable() throws {
@@ -109,14 +151,14 @@ enum StoreFailure: Error, Equatable {
 }
 
 private enum FileIO {
-  static func write(root: URL, relative: String, data: Data, probe: DiskProbe) throws {
+  static func write(rootFD: Int32, relative: String, data: Data, probe: DiskProbe) throws {
     let parts = try components(relative)
-    let parent = try openDirectory(root: root, parts: parts.dropLast(), create: true)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
     defer { _ = close(parent) }
     let name = parts.last ?? "file"
     let temporary = ".\(UUID().uuidString).tmp"
     let fd = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
-    if fd < 0 { throw StoreFailure.io("create") }
+    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
     var ok = false
     defer {
       _ = close(fd)
@@ -125,18 +167,22 @@ private enum FileIO {
     try protect(fd, relative, probe)
     try probe.emit(.bytes(relative))
     try writeAll(fd, data)
+    if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedFile(relative))
     try probe.emit(.beforeRename(relative))
     guard renameat(parent, temporary, parent, name) == 0 else { throw StoreFailure.io("rename") }
+    if fsync(parent) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedDirectory(relative))
     ok = true
     try probe.emit(.afterRename(relative))
   }
 
-  static func read(root: URL, relative: String) throws -> Data {
+  static func read(rootFD: Int32, relative: String) throws -> Data {
     let parts = try components(relative)
-    let parent = try openDirectory(root: root, parts: parts.dropLast(), create: false)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
     defer { _ = close(parent) }
     let fd = openat(parent, parts.last ?? "", O_RDONLY | O_NOFOLLOW)
-    if fd < 0 { throw StoreFailure.io("missing \(relative)") }
+    if fd < 0 { throw StoreFailure.io(errno == ENOENT ? "missing \(relative)" : "access") }
     defer { _ = close(fd) }
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
@@ -152,36 +198,57 @@ private enum FileIO {
     return data
   }
 
-  static func exists(root: URL, relative: String) throws -> Bool {
-    if relative.isEmpty { return directoryExists(root.path) }
+  static func exists(rootFD: Int32, relative: String) throws -> Bool {
+    if relative.isEmpty { return true }
     let parts = try components(relative)
-    guard let parent = try? openDirectory(root: root, parts: parts.dropLast(), create: false) else { return false }
+    let parent: Int32
+    do {
+      parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "path" { return false }
+      throw error
+    }
     defer { _ = close(parent) }
-    return exists(parent, parts.last ?? "")
+    return try entryExists(parent, parts.last ?? "")
   }
 
-  static func remove(root: URL, relative: String) throws {
+  static func remove(rootFD: Int32, relative: String) throws {
     let parts = try components(relative)
     guard !parts.isEmpty else { return }
-    guard let parent = try? openDirectory(root: root, parts: parts.dropLast(), create: false) else { return }
+    let parent: Int32
+    do {
+      parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "path" { return }
+      throw error
+    }
     defer { _ = close(parent) }
     try removeEntry(parent, parts.last ?? "")
   }
 
-  static func children(root: URL, relative: String) throws -> [String] {
+  static func children(rootFD: Int32, relative: String) throws -> [String] {
     let parts = try components(relative)
-    guard let fd = try? openDirectory(root: root, parts: parts[...], create: false) else { return [] }
+    let fd: Int32
+    do {
+      fd = try openDirectory(rootFD: rootFD, parts: parts[...], create: false)
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "path" { return [] }
+      throw error
+    }
     let duplicated = dup(fd)
     _ = close(fd)
     guard duplicated >= 0, let dir = fdopendir(duplicated) else {
       if duplicated >= 0 { _ = close(duplicated) }
-      return []
+      throw StoreFailure.io("access")
     }
     defer { _ = closedir(dir) }
     var names: [String] = []
     while true {
       errno = 0
-      guard let entry = readdir(dir) else { break }
+      guard let entry = readdir(dir) else {
+        if errno != 0 { throw StoreFailure.io("access") }
+        break
+      }
       let name = entryName(entry)
       if name == "." || name == ".." || name.hasPrefix(".") { continue }
       names.append(name)
@@ -189,33 +256,37 @@ private enum FileIO {
     return names.sorted()
   }
 
-  static func rename(root: URL, from: String, to: String, probe: DiskProbe) throws {
+  static func rename(rootFD: Int32, from: String, to: String, probe: DiskProbe) throws {
     let sourceParts = try components(from)
     let destParts = try components(to)
-    let sourceParent = try openDirectory(root: root, parts: sourceParts.dropLast(), create: false)
+    let sourceParent = try openDirectory(rootFD: rootFD, parts: sourceParts.dropLast(), create: false)
     defer { _ = close(sourceParent) }
-    let destParent = try openDirectory(root: root, parts: destParts.dropLast(), create: true)
+    let destParent = try openDirectory(rootFD: rootFD, parts: destParts.dropLast(), create: true)
     defer { _ = close(destParent) }
     let destName = destParts.last ?? ""
     try probe.emit(.beforeRename(to))
-    if exists(destParent, destName) { throw StoreFailure.io("destination exists") }
+    if try entryExists(destParent, destName) { throw StoreFailure.io("destination exists") }
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destName) == 0 else {
       throw StoreFailure.io("rename")
     }
+    if fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedDirectory(to))
     try probe.emit(.afterRename(to))
   }
 
-  static func renameOver(root: URL, from: String, to: String, probe: DiskProbe) throws {
+  static func renameOver(rootFD: Int32, from: String, to: String, probe: DiskProbe) throws {
     let sourceParts = try components(from)
     let destParts = try components(to)
-    let sourceParent = try openDirectory(root: root, parts: sourceParts.dropLast(), create: false)
+    let sourceParent = try openDirectory(rootFD: rootFD, parts: sourceParts.dropLast(), create: false)
     defer { _ = close(sourceParent) }
-    let destParent = try openDirectory(root: root, parts: destParts.dropLast(), create: true)
+    let destParent = try openDirectory(rootFD: rootFD, parts: destParts.dropLast(), create: true)
     defer { _ = close(destParent) }
     try probe.emit(.beforeRename(to))
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
       throw StoreFailure.io("rename")
     }
+    if fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedDirectory(to))
     try probe.emit(.afterRename(to))
   }
 
@@ -247,24 +318,35 @@ private enum FileIO {
     #endif
   }
 
-  private static func openDirectory(root: URL, parts: ArraySlice<String>, create: Bool) throws -> Int32 {
-    var fd = try openRoot(root.path, create: create)
+  private static func openDirectory(rootFD: Int32, parts: ArraySlice<String>, create: Bool) throws -> Int32 {
+    var fd = dup(rootFD)
+    if fd < 0 { throw StoreFailure.io("root") }
     for part in parts {
       var next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-      if next < 0, errno == ELOOP || isSymlink(fd, part) { throw StoreFailure.io("symlink") }
-      if next < 0, create, errno == ENOENT {
-        if mkdirat(fd, part, S_IRWXU) == 0 {
-          next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-        }
+      if next < 0, create, errno == ENOENT, mkdirat(fd, part, S_IRWXU) == 0 {
+        next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      }
+      if next < 0 {
+        let link = errno == ELOOP || isSymlink(fd, part)
+        let denied = errno == EACCES || errno == EPERM
+        _ = close(fd)
+        if link { throw StoreFailure.io("symlink") }
+        throw StoreFailure.io(denied ? "access" : "path")
       }
       _ = close(fd)
-      if next < 0 { throw StoreFailure.io("path") }
       fd = next
     }
     return fd
   }
 
-  private static func openRoot(_ path: String, create: Bool) throws -> Int32 {
+  private static func entryExists(_ parent: Int32, _ name: String) throws -> Bool {
+    var info = stat()
+    if fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 { return true }
+    if errno == ENOENT { return false }
+    throw StoreFailure.io("access")
+  }
+
+  static func openRoot(_ path: String, create: Bool) throws -> Int32 {
     if let fd = openResolved(path) { return fd }
     guard create else { throw StoreFailure.io("missing root") }
     let parent = (path as NSString).deletingLastPathComponent

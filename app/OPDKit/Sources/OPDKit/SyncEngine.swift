@@ -78,9 +78,6 @@ public actor SyncEngine {
     var artifactKey = ""
     var phase = Phase.manifest
     do {
-      let started = try await transport.authorization(for: account)
-      let recorded = try await store.confirmGrants(attempt, token, account, started)
-      if recorded == .superseded { return .discardedStaleActivation(activation: token) }
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
@@ -93,27 +90,12 @@ public actor SyncEngine {
       }
       phase = .profile
       let download: ProfileDownload
-      if started.profileIDs.contains(profile) {
-        do {
-          download = .body(try await transport.profileState(for: account, profile: profile))
-        } catch PlanTransportError.notFound {
-          download = .notFound
-        }
-      } else {
-        download = .confirmedAbsent
+      do {
+        download = .body(try await transport.profileState(for: account, profile: profile))
+      } catch PlanTransportError.notFound {
+        download = .notFound
       }
       if stopAfter == .profile { throw InstallInterruption() }
-      let finished = try await transport.authorization(for: account)
-      if !sameGrants(started, finished) {
-        let rewrite = try await store.confirmGrants(attempt, token, account, finished)
-        if rewrite == .superseded { return .discardedStaleActivation(activation: token) }
-        return try await rejected(
-          PlanRejection(reason: "grant-changed", updateNeeded: false, backsOff: false),
-          attempt: attempt,
-          activation: token,
-          account: account
-        )
-      }
       let effect = try await store.publish(
         attempt: attempt,
         activation: token,
@@ -213,10 +195,6 @@ public actor SyncEngine {
         account: account
       )
     }
-  }
-
-  private func sameGrants(_ lhs: AccountAuthorization, _ rhs: AccountAuthorization) -> Bool {
-    lhs.revision == rhs.revision && Set(lhs.profileIDs) == Set(rhs.profileIDs)
   }
 
   private enum Phase {

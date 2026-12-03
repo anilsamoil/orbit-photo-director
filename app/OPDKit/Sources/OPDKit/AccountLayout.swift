@@ -13,8 +13,12 @@ public enum AccountLayout {
     "accounts/\(encode(account.rawValue))"
   }
 
+  static func stagingRoot(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/staging"
+  }
+
   static func staging(_ account: AccountID, _ generation: String) -> String {
-    "\(accountDirectory(account))/staging/\(generation)"
+    "\(stagingRoot(account))/\(generation)"
   }
 
   static func generations(_ account: AccountID) -> String {
@@ -25,9 +29,11 @@ public enum AccountLayout {
     "\(generations(account))/\(id)"
   }
 
-  static func authorization(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/authorization.json"
+  static func commitFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/commit.json"
   }
+
+  static let sessionSignout = "session.signout"
 
   static func currentPointer(_ account: AccountID) -> String {
     "\(accountDirectory(account))/current.json"

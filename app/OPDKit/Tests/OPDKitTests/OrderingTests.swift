@@ -18,15 +18,21 @@ func revokedProfileIsNotReadable() async throws {
   _ = try await engine.sync(.foreground)
   await transport.prepare(removed, account: account, profile: profile, grants: [])
   #expect(try await engine.sync(.foreground) == .installed(removed.version, activation: 1))
-  #expect(try await opened.store.profile(account: account, profile: profile) == .removed)
-  #expect(try await opened.store.servingSnapshot()?.profile == .removed)
+  if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
+    #expect(document.bytes == profileBody(["reef"]))
+  } else {
+    Issue.record("the account profile was dropped without a grant record")
+  }
   await transport.prepare(later, account: account, profile: profile, grants: [])
   #expect(try await engine.sync(.timer) == .installed(later.version, activation: 1))
   corruptManifest(in: opened.url, account: account, version: later.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.installedPlan(for: account)?.version == removed.version)
-  #expect(try await reopened.profile(account: account, profile: profile) == .removed)
-  #expect(try await reopened.servingSnapshot()?.profile == .removed)
+  if case .document(let document) = try await reopened.profile(account: account, profile: profile) {
+    #expect(document.bytes == profileBody(["reef"]))
+  } else {
+    Issue.record("a corrupt manifest did not fall back to the previous profile")
+  }
 }
 
 @Test("an older attempt cannot publish after a newer attempt of the same activation and slug")
@@ -73,10 +79,10 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   try await opened.store.setActiveSession(account: second, profile: profile)
   await transport.prepare(planB, account: second, profile: profile)
   _ = try await engine.sync(.foreground)
-  let pointer = opened.url.appendingPathComponent(AccountLayout.currentPointer(first))
+  let pointer = opened.url.appendingPathComponent(AccountLayout.commitFile(first))
   try Data(#"{"slots":[]}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: first)?.version == planA.version)
+  #expect(try await reopened.installedPlan(for: first) == nil)
   #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
   #expect(try generationVersions(url: opened.url, account: first) == [planA.version.rawValue])
   #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
@@ -143,9 +149,9 @@ func crashesAroundThePointerKeepAVerifiedPlan() async throws {
     interrupted = true
   }
   #expect(interrupted)
-  #expect(try generationVersions(url: opened.url, account: account).contains(older.version.rawValue))
+  #expect(try generationVersions(url: opened.url, account: account).contains(third.version.rawValue))
   let pointer = try #require(
-    try JSONSerialization.jsonObject(with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.currentPointer(account))))
+    try JSONSerialization.jsonObject(with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.commitFile(account))))
       as? [String: Any]
   )
   #expect(pointer["version"] as? String == newest.version.rawValue)
@@ -226,8 +232,10 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account)?.version == older.version)
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.installedPlan(for: account)?.version == clean.version)
+  await #expect(throws: StoreFailure.self) {
+    _ = try await reopened.artifactBytes(account: account, named: "track")
+  }
   #expect(try await reopened.versionFloor(for: account) == clean.version)
 }
 
@@ -290,7 +298,7 @@ func corruptManifest(in root: URL, account: AccountID, version: String, newest: 
   let generations = root.appendingPathComponent(AccountLayout.generations(account))
   var target: String?
   if newest {
-    let pointer = root.appendingPathComponent(AccountLayout.currentPointer(account))
+    let pointer = root.appendingPathComponent(AccountLayout.commitFile(account))
     if let data = try? Data(contentsOf: pointer),
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     {

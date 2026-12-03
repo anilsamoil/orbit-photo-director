@@ -252,8 +252,14 @@ Run this check on the actual `.xcarchive` selected for every App Store Connect u
 - **Done when.** Pass the pre-enable gates, then the live fixture readbacks. Complete the signed ground target and log smoke using a disposable profile absent from the roster. Require the publisher proofs, forecast state and launcher staging cleanup proofs, the existing monitor readback, the import source inventory and deletion proof, the roster build, offline and withdrawal proofs, the generator forecast and diagnostic proof, the Mac cleanup and public ISS data proofs, and the private browser URL log cutover proof. After disposable live deletion, verify current and retained storage, serving paths, and local purge before recording job completion. W-60 verifies a real app can use a personal plan without a generator profile variant.
 
 ### W-30 OPDKit: PlanStore and SyncEngine (M)
-- **Change:** the two parts as described in ARCHITECTURE.md, with injected clock, file root and transport. Each installed plan belongs to the account whose grant-filtered manifest authorized the download. Sync the authenticated targets and removed-curated state into that account and profile installation. Test refresh with an unchanged manifest version and keep a partial or outgoing profile copy out of the active session.
-- **Done when:** `swift test` is green on the Mac and on the workflow. The fault tests stop an install between every pair of steps. The account's `current` pointer always resolves to a complete verified plan. An older version never replaces a newer one for that account. A plan missing a required field leaves that account's previous plan current and records the reason for diagnostics. A late sync for a switched-away account cannot publish its plan to the active session.
+- **Change:** the two parts as described in ARCHITECTURE.md, with injected clock, file root and transport. [W-20(c)] Each installed plan belongs to the account whose grant-filtered manifest authorized the download. Sync the authenticated targets and removed-curated state into that account and profile installation. Test refresh with an unchanged manifest version and keep a partial or outgoing profile copy out of the active session.
+- **Done when:**
+  - [W-30 #413] `swift test` is green on the Mac and on the workflow.
+  - [W-30 #413] The fault tests stop an install between every pair of steps.
+  - [W-30 #413] The account's `current` pointer always resolves to a complete verified plan.
+  - [W-30 #413] An older version never replaces a newer one for that account.
+  - [W-30 #413] A plan missing a required field leaves that account's previous plan current and records the reason for diagnostics.
+  - [W-30 #413] A late sync for a switched-away account cannot publish its plan to the active session.
 
 ### W-31 OPDKit: Outbox (S)
 - **Needs:** W-30 for the package.

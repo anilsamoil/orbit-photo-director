@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { URL, fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { validateTarget } from '../src/profiles';
 
 const fixture = JSON.parse(
-  readFileSync(new URL('../../fixtures/name-utf16.json', import.meta.url), 'utf8'),
+  readFileSync(fileURLToPath(new URL('../../fixtures/name-utf16.json', import.meta.url)), 'utf8'),
 ) as { unit: string; limit: number; accepted: string; rejected: string };
 
 function target(name: string) {
