@@ -11,6 +11,10 @@ import {
   gibsGeoIRUrl,
   geoIRTileUrl,
   GIBS_GEO_IR_MAX_ZOOM,
+  gibsIRProbeTimes,
+  gibsGeoIRProbeTile,
+  resolveGibsGeoIRFrame,
+  type GeoIRLastGood,
 } from '../src/tile-precache';
 
 describe('pickGeoIRSat', () => {
@@ -81,5 +85,97 @@ describe('gibsGeoIRUrl', () => {
     expect(url).toContain('/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-06-21T17:30:00Z/');
     expect(url).toContain('GoogleMapsCompatible_Level6/{z}/{y}/{x}.png');
     expect(GIBS_GEO_IR_MAX_ZOOM).toBe(6);
+  });
+});
+
+const GOES_WEST = 'GOES-West_ABI_Band13_Clean_Infrared';
+const NOW = Date.parse('2026-12-03T21:00:00Z');
+const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
+
+function probeFetch(statusFor: (timeIso: string) => number | 'throw'): { fetch: typeof fetch; urls: string[] } {
+  const urls: string[] = [];
+  const fetchImpl = (async (input: unknown) => {
+    const url = String(input);
+    urls.push(url);
+    const time = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url)?.[1];
+    if (!time) throw new Error(`probe url has no frame time: ${url}`);
+    const status = statusFor(time);
+    if (status === 'throw') throw new Error('network down');
+    return { status, body: null };
+  }) as typeof fetch;
+  return { fetch: fetchImpl, urls };
+}
+
+describe('gibsIRProbeTimes', () => {
+  it('steps from 20 minutes ago back to 90 minutes ago on the 10-minute grid', () => {
+    expect(gibsIRProbeTimes(NOW)).toEqual([
+      '2026-12-03T20:40:00Z',
+      '2026-12-03T20:30:00Z',
+      '2026-12-03T20:20:00Z',
+      '2026-12-03T20:10:00Z',
+      '2026-12-03T20:00:00Z',
+      '2026-12-03T19:50:00Z',
+      '2026-12-03T19:40:00Z',
+      '2026-12-03T19:30:00Z',
+    ]);
+  });
+});
+
+describe('gibsGeoIRProbeTile', () => {
+  it('probes one Level6 tile at each satellite nadir', () => {
+    expect(gibsGeoIRProbeTile(-75)).toEqual({ z: 6, x: 18, y: 32 });
+    expect(gibsGeoIRProbeTile(-137)).toEqual({ z: 6, x: 7, y: 32 });
+    expect(gibsGeoIRProbeTile(140)).toEqual({ z: 6, x: 56, y: 32 });
+  });
+});
+
+describe('resolveGibsGeoIRFrame', () => {
+  it('takes the newest frame that returns 200 when newer frames and a later hole are missing', async () => {
+    const missing = new Set([
+      '2026-12-03T20:40:00Z',
+      '2026-12-03T20:30:00Z',
+      '2026-12-03T20:20:00Z',
+      '2026-12-03T19:30:00Z',
+    ]);
+    const { fetch: fetchImpl, urls } = probeFetch((time) => {
+      if (time === '2026-12-03T20:40:00Z') return 'throw';
+      return missing.has(time) ? 404 : 200;
+    });
+    const resolution = await resolveGibsGeoIRFrame(GOES_WEST, NOW, null, fetchImpl);
+    expect(resolution).toEqual({
+      status: 'live',
+      timeIso: '2026-12-03T20:10:00Z',
+      lastGood: { timeIso: '2026-12-03T20:10:00Z', resolvedAtMs: NOW },
+    });
+    expect(urls.some((url) => url.includes('/GOES-West_ABI_Band13_Clean_Infrared/default/2026-12-03T20:10:00Z/GoogleMapsCompatible_Level6/6/32/7.png'))).toBe(true);
+    expect(urls.some((url) => url.includes('/default/default/'))).toBe(false);
+  });
+
+  it('holds the last good frame when every probe misses and the hold is still within 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T19:20:00Z',
+      resolvedAtMs: NOW - THREE_HOURS_MS,
+    };
+    const { fetch: fetchImpl } = probeFetch(() => 404);
+    const resolution = await resolveGibsGeoIRFrame(GOES_WEST, NOW, lastGood, fetchImpl);
+    expect(resolution).toEqual({ status: 'held', timeIso: lastGood.timeIso, lastGood });
+  });
+
+  it('reports unavailable when every probe misses and the last good frame is past 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T18:00:00Z',
+      resolvedAtMs: NOW - THREE_HOURS_MS - 1,
+    };
+    const { fetch: fetchImpl } = probeFetch(() => 404);
+    await expect(resolveGibsGeoIRFrame(GOES_WEST, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
+  });
+
+  it('reports unavailable when every probe misses and there is no last good frame', async () => {
+    const { fetch: fetchImpl } = probeFetch(() => 'throw');
+    await expect(resolveGibsGeoIRFrame(GOES_WEST, NOW, null, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 });
