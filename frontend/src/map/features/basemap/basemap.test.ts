@@ -229,11 +229,42 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     hang = true;
     vendor.setCenter([140, 0]);
-    vendor.fire('moveend');
+    vendor.fire('moveend', undefined);
     const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
     expect(text).toContain('Himawari');
     expect(text).not.toContain('GOES-East');
     expect(text).not.toContain('20:40');
+  });
+
+  it('keeps one IR scan across a tick and aborts it when the satellite changes', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    const urls: string[] = [];
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: unknown, init?: RequestInit) => {
+      urls.push(String(input));
+      if (init?.signal) signals.push(init.signal);
+      return new Promise(() => undefined);
+    }));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(urls.length).toBeGreaterThan(0);
+    const started = urls.length;
+    const first = signals[0];
+    expect(first).toBeDefined();
+    vi.advanceTimersByTime(120_000);
+    await settleIr();
+    expect(urls).toHaveLength(started);
+    expect(first?.aborted).toBe(false);
+    vendor.setCenter([140, 0]);
+    vendor.fire('moveend', undefined);
+    await settleIr();
+    expect(first?.aborted).toBe(true);
+    expect(urls.some((url) => url.includes('Himawari_AHI_Band13_Clean_Infrared'))).toBe(true);
   });
 
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {
