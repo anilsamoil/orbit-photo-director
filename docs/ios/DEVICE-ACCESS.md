@@ -27,9 +27,9 @@ Two sign-in choices. Neither one uses the website email allowlist.
 
 Google runs in the system browser, against a separate Access application and audience (`DEVICE_ENROLL_AUD`). `GET /api/device/enroll?challenge=<sha256 of verifier>` verifies that audience and stores a one-time code bound to the verified issuer, subject, and challenge. The response is a redirect to `snap-enroll://done?code=...` with `Referrer-Policy: no-referrer`. The code is valid for five minutes, works once, and is stored only as a hash.
 
-The app then `POST /d/enroll` with the code, the verifier, and an installation proof. The verifier's SHA-256 must match the stored challenge. The proof is a P-256 public key and a signature over that challenge, and the app id must match `SNAP_APP_ID`. The Worker compares the hashes with a fixed-length constant-time compare.
+The app then `POST /d/enroll` with the code, the verifier, and an installation proof. The code is bound, in that same record, to the verified subject, the generation, and the account id at the moment it was issued. A code from a retired generation does not open the next one. The verifier's SHA-256 must match the stored challenge. The proof is a P-256 public key and a signature over that challenge, and the app id must match `SNAP_APP_ID`. The Worker compares the hashes with a fixed-length constant-time compare.
 
-Sign in with Apple starts at `POST /d/enroll/apple/session`, which returns a session id and a nonce and stores only the nonce. `POST /d/enroll/apple` verifies the incoming identity token (Apple issuer, fixture audience, signature, expiry, nonce), consumes that unexpired session once, and only then calls Apple's token endpoint. The returned identity token must carry the same subject and the same nonce. A missing nonce, a crossed nonce, or a storage failure issues no device credential. The nonce claim is the raw nonce when the client sends it raw. Enrollment stays closed on the production handler.
+Sign in with Apple starts at `POST /d/enroll/apple/session`, which returns a session id and a nonce and stores only the nonce. `POST /d/enroll/apple` verifies the incoming identity token (Apple issuer, fixture audience, signature, expiry, nonce), consumes that unexpired session once, and only then calls Apple's token endpoint. The request includes an ES256 `client_secret` signed with the key the owner configures outside the repository. If that key is missing, the Worker does not call Apple. The returned identity token must carry the same subject and the same nonce. The nonce claim is the raw nonce when the client sends it raw. A credential is staged and becomes live only when its installation is marked committed. An uncommitted installation is removed on the next enrollment for that account, and it cannot authenticate. Enrollment stays closed on the production handler.
 
 Native-first Google and Apple accounts are created with no operator approval. The profile name is `u-` plus a hash of issuer, subject, and generation. The account starts with that profile only. After a SNAP deletion, the next enrollment uses the next generation and therefore a new profile name. A website Access JWT is not a device token. A device token is not a website session.
 
@@ -37,7 +37,7 @@ Native-first Google and Apple accounts are created with no operator approval. Th
 
 The enroll response is `{ token, revoke_proof, profile, device_id }`. The Worker stores SHA-256 of the token and of the revoke proof, plus the public key. It does not store the token.
 
-Protected `/d/*` routes require the bearer token and a fresh assertion. `POST /d/challenge` takes the token and returns only a challenge id. It returns no account data. The assertion signs `challenge id`, token hash, method, path and query, and the body hash. The challenge lasts 60 seconds, works once, and the counter must increase. A copied token without the enrolled key fails. An assertion replay, a reused challenge, or a changed path fails.
+Protected `/d/*` routes require the bearer token and a fresh assertion. `POST /d/challenge` takes the token and returns only a challenge id. It returns no account data. The assertion signs the challenge id, token hash, method, path and query, body hash, counter, and purpose. The purpose is `access` or `delete`, and it has to match the route. The counter is inside the signature, so changing it invalidates the proof. The challenge lasts 60 seconds, works once, and is issued for one purpose. A copied token without the enrolled key fails. An assertion replay, a reused challenge, or a changed path fails.
 
 `GET /d/session` for a live installation matches the `/api/browser/session` shape: `{ ok, profile, profiles }`. Profiles are the account's own profile plus current grants.
 
@@ -48,7 +48,7 @@ These paths do not take a device token. Each has its own proof, and each is stil
 - `POST /d/enroll/apple/session` is rate limited and returns only a nonce.
 - `GET /d/public/iss-elements.json` is the exact public element-set read. A query string is rejected. No build number and no credential.
 - `POST /d/installations/revoke` accepts the revoke proof, or the live token plus an assertion. The proof cannot read `/d/session`.
-- `POST /d/account/delete` requires the live token, a fresh assertion, and the primary deletion key. The spare verifier is stored at enrollment and is not accepted as the primary key. The delete challenge, receipt, and deletion job are not this change.
+- `POST /d/account/delete/challenge` returns a single-use delete challenge. `POST /d/account/delete` requires a fresh `delete` assertion for that challenge, the primary key, a receipt, and an attempt id. The receipt hash is claimed once. A different attempt does not fence the account. Acceptance writes the fence, then the retirement record, then runs the deletion job. The same receipt resumes that job. `GET /d/account/delete/status` returns only status and the acceptance time. The spare verifier is not accepted as the primary key.
 
 Website routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list, revoke, and grants require a verified owner subject in `ACCESS_OWNER_SUBJECTS` after the allowlist check, plus the same-origin write rule. An allowlisted person who is not an owner is refused. With the variable unset, every owner route is refused.
 
@@ -72,7 +72,7 @@ Ordinary owner revoke and sign-out mark that installation revoked. The next use 
 
 Account deletion checks the primary key, marks the generation deleted, revokes its installations, and stores a deleted-token marker that carries no account id. `/d/session` with that token is the only route that answers, with `410` and `{ "code": "account_deleted" }`. Every other route stays an empty `401`. A later enrollment of the same subject gets a new generation and a new profile. Grants of the deleted profile are removed from the device projection immediately. This does not purge published R2 objects. That purge is part of deployment.
 
-A fixture-mode Apple notification can mark current installations `provider_revoked`. A bearer alone then gets an empty `401`. `/d/session` returns `{ "code": "provider_revoked" }` only after a fresh assertion. Other routes stay an empty `401`. Account data is kept. A later verified enrollment gets a new installation. An `account-deleted` notification fences that Apple subject. Further enrollment is rejected. Cancellation of that fence is not implemented, because Apple's notifications do not prove cancellation. The production handler does not accept notifications. Apple's real signed envelope is not parsed here.
+A fixture-mode Apple notification is a signed envelope whose `events` claim is the JSON event, including `type`, `sub`, and `event_time`. A flat event claim is rejected. `consent-revoked` applies only to installations issued at or before `event_time`, so a newer installation stays authorized. A bearer alone then gets an empty `401`. `/d/session` returns `{ "code": "provider_revoked" }` only after a fresh assertion. Other routes stay an empty `401`. Account data is kept. A later verified enrollment gets a new installation. An `account-deleted` notification fences that Apple subject. Further enrollment is rejected. Cancellation of that fence is not implemented, because Apple's notifications do not prove cancellation. The production handler does not accept notifications.
 
 ## Rate limits and quotas
 
@@ -103,13 +103,13 @@ App Attest's certificate chain, receipt, and environment are not checked. The fi
 
 The gate matches the access rules above. The production handler cannot open fixture enrollment. Secrets are hashed before storage, compared at fixed length, and omitted from error logs. Routes that are not implemented as real writers stay closed. Enrollment and WebAuthn recovery stay closed.
 
-This change does not include the next unit. Those items stay open:
+Part (b) is in the Worker and covered by behavior tests:
 
-- The delete challenge, receipt, deletion fence, and deletion job.
-- A signed assertion counter and a signed purpose.
-- Binding Google code generation to the verified subject in one step.
-- The Apple `client_secret` and atomic issuance of the device credential.
-- Ordering of Apple's real signed notification envelope.
-- Staged enrollment and reconciliation of an account written without a returned credential.
+- Delete challenge, receipt, fence, and job. One receipt claim, one fence, and the same job on retry.
+- The assertion signature includes the counter and the purpose.
+- A Google code is bound to the subject generation and the account id in the record that issues it.
+- Apple token requests send an owner-configured `client_secret`, or they do not leave the Worker. A credential is live only after commit.
+- Apple notifications use the signed `events` envelope and `event_time` ordering.
+- An uncommitted installation is reconciled on the next enrollment and cannot authenticate.
 
-Also still open before W-21: App Attest chain and receipt checks, a verified WebAuthn recovery credential, the guarded monthly log writer, and an independent review of this note with the deployment approval.
+Still open before W-21: App Attest chain and receipt checks, a verified WebAuthn recovery credential, the guarded monthly log writer, and an independent review of this note with the deployment approval.
