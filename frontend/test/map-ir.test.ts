@@ -285,6 +285,29 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).toBe(METEOSAT_LINE);
   });
 
+  it('marks a source down after a pan into tiles that 404, without waiting for the map to idle', async () => {
+    await mapModule.renderMap(MANIFEST_FIXTURE);
+    const map = renderedMap();
+    const westLine = 'IR · GOES-West · frame 11:40 UTC · ~30m old · misses low cloud';
+    const eastLine = 'IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud';
+    map.viewBounds = { west: -130, south: -10, east: -80, north: 10 };
+    click('toggle-ir');
+    await settleIr();
+    map.fire('data', { sourceId: 'geo-ir-goes-west', tile: { state: 'loaded' } });
+    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loaded' } });
+    expect(badge()).toBe([westLine, eastLine].join('\n'));
+    map.viewBounds = { west: -125, south: -5, east: -85, north: 5 };
+    map.fire('moveend');
+    await settleIr();
+    map.fire('error', { sourceId: 'geo-ir-goes-east', error: new Error('404') });
+    expect(badge()).toContain('IR · GOES-East · feed unavailable');
+    expect(badge()).toContain(westLine);
+    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loaded' } });
+    expect(badge()).toBe([westLine, eastLine].join('\n'));
+    map.fire('error', { sourceId: 'geo-ir-goes-east', error: new Error('404') });
+    expect(badge()).toBe([westLine, eastLine].join('\n'));
+  });
+
   it('the dock button is shipped inactive in index.html and reflects the IR state once bound', async () => {
     // A template fragment stays inert, so the document's scripts and
     // stylesheets are parsed but never fetched.

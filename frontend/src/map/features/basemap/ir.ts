@@ -52,6 +52,7 @@ type IrState = {
   byId: Record<GeoIRSource['id'], IrRun>;
   errorLogged: boolean;
   bound: boolean;
+  viewKey: string;
 };
 
 function freshRun(): IrRun {
@@ -87,6 +88,7 @@ const ir: IrState = {
   byId: freshById(),
   errorLogged: false,
   bound: false,
+  viewKey: '',
 };
 
 function runOf(source: GeoIRSource): IrRun {
@@ -328,6 +330,7 @@ export function resetIrState(): void {
   ir.lastGoodByLayer = {};
   ir.byId = freshById();
   ir.errorLogged = false;
+  ir.viewKey = '';
 }
 
 export function setIrHooks(hooks: { core: MapCore | null; nowMs: () => number; onChange: () => void }): void {
@@ -357,6 +360,15 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
     return;
   }
   const active = geoIRSourcesCovering(view);
+  const viewKey = `${view.west},${view.south},${view.east},${view.north}`;
+  if (viewKey !== ir.viewKey) {
+    ir.viewKey = viewKey;
+    for (const source of GEO_IR_SOURCES) {
+      const run = runOf(source);
+      run.anyLoaded = false;
+      run.feedDown = false;
+    }
+  }
   ir.activeIds = active.map((source) => source.id);
   const activeIds = new Set(ir.activeIds);
   for (const source of GEO_IR_SOURCES) {
@@ -399,9 +411,16 @@ export function bindIrMap(core: MapCore): void {
   ir.bound = true;
   core.on('error', ({ sourceId }) => {
     if (!sourceId?.startsWith('geo-ir-')) return;
-    if (ir.errorLogged) return;
-    ir.errorLogged = true;
-    console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
+    const source = GEO_IR_SOURCES.find((item) => item.sourceId === sourceId);
+    if (!source || !isActive(source)) return;
+    if (!ir.errorLogged) {
+      ir.errorLogged = true;
+      console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
+    }
+    const run = runOf(source);
+    if (run.anyLoaded || run.feedDown || run.unavailable) return;
+    run.feedDown = true;
+    ir.onChange();
   });
   core.on('moveend', () => {
     if (!ir.irVisible) return;
