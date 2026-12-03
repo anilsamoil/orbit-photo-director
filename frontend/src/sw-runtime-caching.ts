@@ -138,6 +138,12 @@ export const runtimeCaching: RuntimeCaching[] = [
             handler: 'NetworkOnly',
           },
           {
+            // RealEarth frame probes must not be cached. Painted tiles omit
+            // opdProbe=1 and name the resolved frame in the product id.
+            urlPattern: /^https:\/\/realearth\.ssec\.wisc\.edu\/api\/latest\?.*[?&]opdProbe=1(?:&|$)/,
+            handler: 'NetworkOnly',
+          },
+          {
             // Static ISS marbles, matched before the shared GIBS caches so a
             // Blue Marble pyramid cannot evict queue clouds or daily true color.
             // 256 entries covers z0-3 of both products (170) with room to spare.

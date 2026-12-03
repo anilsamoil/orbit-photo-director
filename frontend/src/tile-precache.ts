@@ -279,19 +279,34 @@ export function gibsGeoIRUrl(layer: string, timeIso: string): string {
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${timeIso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
 }
 
-/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. Omitting the
- *  time serves the LATEST frame; the cache-bust param (rolls every 10 min)
- *  forces a refresh without pinning a stale frame, since RealEarth always
- *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
-export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
-  return `https://realearth.ssec.wisc.edu/api/image?products=${product}&x={x}&y={y}&z={z}&_v=${encodeURIComponent(cacheBust)}`;
+/** RealEarth latest-frame probe. The stamp comes back as `YYYYMMDD.HHMMSS`.
+ *  Verified live 2026-12-03: `/api/latest?products=Met11-SEVIRI-FD-BAND09-enh`
+ *  and the Met8 product both returned `20261203.180000`. */
+export function realEarthLatestProbeUrl(product: string): string {
+  return `https://realearth.ssec.wisc.edu/api/latest?products=${encodeURIComponent(product)}&${GIBS_IR_PROBE_QUERY}`;
 }
 
-/** Tile URL for a geo-IR satellite at a rolling time. GIBS uses the time as the
- *  frame timestamp; RealEarth uses it as a refresh cache-bust (latest frame). */
+/** `20261203.180000` to a UTC instant. Null when the stamp is not that shape. */
+export function realEarthStampToIso(stamp: string): string | null {
+  const match = /^(\d{4})(\d{2})(\d{2})\.(\d{2})(\d{2})(\d{2})$/.exec(stamp);
+  if (!match) return null;
+  const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}Z`;
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
+}
+
+/** Pinned RealEarth tile. `products=ID_YYYYMMDD_hhmmss` 404s for a missing
+ *  frame. Verified live: `..._20261203_170000` differed from the 18:00Z frame,
+ *  and `..._20261203_173000` returned 404. */
+export function realEarthPinnedTileUrl(product: string, timeIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(timeIso);
+  const stamp = match ? `${match[1]}${match[2]}${match[3]}_${match[4]}${match[5]}${match[6]}` : '00000000_000000';
+  return `https://realearth.ssec.wisc.edu/api/image?products=${product}_${stamp}&x={x}&y={y}&z={z}`;
+}
+
+/** Tile URL for a geo-IR satellite at a resolved frame. */
 export function geoIRTileUrl(sat: { layer: string; feed: GeoIRFeed }, timeIso: string): string {
   return sat.feed === 'realearth'
-    ? realEarthGeoIRUrl(sat.layer, timeIso)
+    ? realEarthPinnedTileUrl(sat.layer, timeIso)
     : gibsGeoIRUrl(sat.layer, timeIso);
 }
 
@@ -395,6 +410,32 @@ export async function resolveGibsGeoIRFrame(
     if (await gibsProbeOk(fetchImpl, url, signal)) {
       return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
     }
+  }
+  if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
+    return { status: 'held', timeIso: lastGood.timeIso, lastGood };
+  }
+  return { status: 'unavailable' };
+}
+
+export async function resolveRealEarthGeoIRFrame(
+  product: string,
+  nowMs: number,
+  lastGood: GeoIRLastGood | null,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<GibsIRResolution> {
+  try {
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    const response = await fetchImpl(realEarthLatestProbeUrl(product), { cache: 'no-store', signal });
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (response.status === 200) {
+      const payload = await response.json() as Record<string, unknown>;
+      const stamp = payload[product];
+      const timeIso = typeof stamp === 'string' ? realEarthStampToIso(stamp) : null;
+      if (timeIso) return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
+    }
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
   }
   if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
     return { status: 'held', timeIso: lastGood.timeIso, lastGood };

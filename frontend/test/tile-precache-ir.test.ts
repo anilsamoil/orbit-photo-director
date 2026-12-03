@@ -22,7 +22,9 @@ import {
   GIBS_GEO_IR_MAX_ZOOM,
   gibsIRProbeTimes,
   gibsGeoIRProbeTile,
+  realEarthLatestProbeUrl,
   resolveGibsGeoIRFrame,
+  resolveRealEarthGeoIRFrame,
   type GeoIRLastGood,
 } from '../src/tile-precache';
 
@@ -112,17 +114,13 @@ describe('geoIRTileUrl (source-aware)', () => {
     expect(url).toContain('/2026-06-22T12:00:00Z/');
     expect(url).toContain('{z}/{y}/{x}.png');
   });
-  it('Meteosat → RealEarth template, latest frame + cache-bust (no pinned time)', () => {
+  it('Meteosat pins the resolved frame in the RealEarth product id', () => {
     const url = geoIRTileUrl(source('meteosat-0'), '2026-06-22T12:00:00Z');
-    expect(url).toContain('realearth.ssec.wisc.edu/api/image');
-    expect(url).toContain('products=Met11-SEVIRI-FD-BAND09');
-    expect(url).toContain('x={x}&y={y}&z={z}');
-    expect(url).toContain('_v=');
-    expect(url).not.toContain('/default/');
+    expect(url).toBe('https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20260622_120000&x={x}&y={y}&z={z}');
   });
-  it('IODC uses the live RealEarth Met8 product id', () => {
+  it('IODC pins the same way on the live Met8 product id', () => {
     const url = geoIRTileUrl(source('meteosat-iodc'), '2026-06-22T12:00:00Z');
-    expect(url).toContain('products=Met8-SEVIRI-FD-BAND09-enh');
+    expect(url).toContain('products=Met8-SEVIRI-FD-BAND09-enh_20260622_120000');
   });
 });
 
@@ -276,5 +274,55 @@ describe('resolveGibsGeoIRFrame', () => {
     const probeUrl = urls[0] ?? '';
     expect(matched(probeUrl)).toBe('NetworkOnly');
     expect(matched(painted)).toBe('CacheFirst');
+    const latestProbe = realEarthLatestProbeUrl('Met11-SEVIRI-FD-BAND09-enh');
+    expect(matched(latestProbe)).toBe('NetworkOnly');
+    const pinned = geoIRTileUrl({ layer: 'Met11-SEVIRI-FD-BAND09-enh', feed: 'realearth' }, lastGood.timeIso);
+    expect(pinned).not.toContain('opdProbe=1');
+    expect(matched(pinned)).toBe('none');
+  });
+});
+
+describe('resolveRealEarthGeoIRFrame', () => {
+  const product = 'Met11-SEVIRI-FD-BAND09-enh';
+
+  it('pins the stamp from /api/latest and ignores a cached tile', async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: unknown) => {
+      const url = String(input);
+      urls.push(url);
+      if (!url.includes('opdProbe=1')) return { status: 200, json: async () => ({ [product]: '19990101.000000' }) };
+      return { status: 200, json: async () => ({ [product]: '20261203.180000' }) };
+    }) as typeof fetch;
+    const resolution = await resolveRealEarthGeoIRFrame(product, NOW, null, fetchImpl);
+    expect(resolution).toEqual({
+      status: 'live',
+      timeIso: '2026-12-03T18:00:00Z',
+      lastGood: { timeIso: '2026-12-03T18:00:00Z', resolvedAtMs: NOW },
+    });
+    expect(urls).toEqual([realEarthLatestProbeUrl(product)]);
+  });
+
+  it('holds the last good frame for 3 hours when latest fails', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T17:00:00Z',
+      resolvedAtMs: NOW - 60 * 60_000,
+    };
+    const fetchImpl = (async () => { throw new Error('down'); }) as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'held',
+      timeIso: lastGood.timeIso,
+      lastGood,
+    });
+  });
+
+  it('reports unavailable when latest fails and the hold is past 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T14:00:00Z',
+      resolvedAtMs: NOW - 3 * 60 * 60 * 1000 - 1,
+    };
+    const fetchImpl = (async () => ({ status: 404, json: async () => ({}) })) as unknown as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 });

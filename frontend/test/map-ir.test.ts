@@ -29,7 +29,8 @@ let mapModule: typeof import('../src/map');
 const GOES_EAST_1140 = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
 const GOES_EAST_1150 = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-05-04T11:50:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
 const HIMAWARI_1140 = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Himawari_AHI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png';
-const METEOSAT_LATEST_1140 = 'https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh&x={x}&y={y}&z={z}&_v=2026-05-04T11%3A40%3A00Z';
+const METEOSAT_1100 = 'https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20260504_110000&x={x}&y={y}&z={z}';
+const METEOSAT_LINE = 'IR · Meteosat-11 · frame 11:00 UTC · ~70m old · misses low cloud';
 
 const DAILY_BADGE = 'Imagery: 2026-05-03 daily · ~1 day old';
 
@@ -67,6 +68,13 @@ function stubMapFetches(): void {
     if (url.includes('Band13_Clean_Infrared') && frame?.[1]) {
       const published = Date.parse(frame[1]) <= Date.now() - 30 * 60_000;
       return new Response(null, { status: published ? 200 : 404 });
+    }
+    if (url.includes('/api/latest')) {
+      const product = new URL(url).searchParams.get('products') ?? '';
+      return new Response(JSON.stringify({ [product]: '20260504.110000' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     }
     return artifacts(input, init);
   });
@@ -109,8 +117,9 @@ describe('Feature C, live IR overlay', () => {
     expect(map.visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     expect(irTiles()).toEqual([]);
     click('toggle-ir');
+    await settleIr();
     expect(map.visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
   });
 
   it('opens with IR on only when opd-map-ir-visible is exactly "1"', async () => {
@@ -122,6 +131,7 @@ describe('Feature C, live IR overlay', () => {
 
     await importWithStoredPrefs({ 'opd-map-ir-visible': '1' });
     await mapModule.renderMap(MANIFEST_FIXTURE);
+    await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
     expect(pressed('toggle-ir')).toBe('true');
     expect((await import('../src/map/features/basemap')).readIrVisible()).toBe(true);
@@ -151,6 +161,7 @@ describe('Feature C, live IR overlay', () => {
       'carto-dark-layer': 'visible',
     });
     click('toggle-ir');
+    await settleIr();
     expect(state()).toEqual({
       ir: 'true',
       clouds: 'false',
@@ -194,17 +205,18 @@ describe('Feature C, live IR overlay', () => {
   it('hides the raster in a no-coverage gap and says so in the badge, instead of blank or stale tiles (R7)', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     click('toggle-ir');
+    await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
     panTo(0, 80);
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     expect(pressed('toggle-ir')).toBe('true');
     expect(badge()).toBe('IR: no geostationary coverage here');
-    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
     panTo(-75, 0);
     await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
     expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)]]);
   });
 
@@ -216,28 +228,31 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).toBe('IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud');
   });
 
-  it('serves Meteosat from RealEarth and badges it "latest", not a false age', async () => {
+  it('serves Meteosat from the resolved RealEarth frame and badges that time', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     click('toggle-ir');
-    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
+    await settleIr();
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
+    expect(badge()).toBe(METEOSAT_LINE);
   });
 
   it('badges LIVE now under a scrubbed view, never as a forecast for the scrubbed time (Codex #2)', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     click('toggle-ir');
+    await settleIr();
     mapModule.setLookahead(360, false);
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · LIVE now (not the scrubbed time) · misses low cloud');
+    expect(badge()).toBe('IR · Meteosat-11 · frame 11:00 UTC · ~70m old · LIVE now (not the scrubbed time) · misses low cloud');
     mapModule.setLookahead(0, false);
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
+    expect(badge()).toBe(METEOSAT_LINE);
   });
 
   it('a persisted IR-on session badges the covering satellite on first paint, not a false no-coverage flash (Codex #3)', async () => {
     await importWithStoredPrefs({ 'opd-map-ir-visible': '1' });
     await mapModule.renderMap(MANIFEST_FIXTURE);
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
+    await settleIr();
+    expect(badge()).toBe(METEOSAT_LINE);
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
   });
 
   it('advances the frame on the 10-min rollover from the ticker, with no pan (Codex #1)', async () => {
@@ -261,12 +276,13 @@ describe('Feature C, live IR overlay', () => {
     renderedMap().fire('idle');
     expect(badge()).toBe(DAILY_BADGE);
     click('toggle-ir');
+    await settleIr();
     renderedMap().fire('idle');
     expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
     renderedMap().fire('data', { sourceId: 'geo-ir-meteosat-0', tile: { state: 'loaded' } });
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
+    expect(badge()).toBe(METEOSAT_LINE);
     renderedMap().fire('idle');
-    expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
+    expect(badge()).toBe(METEOSAT_LINE);
   });
 
   it('the dock button is shipped inactive in index.html and reflects the IR state once bound', async () => {
@@ -336,9 +352,11 @@ describe('Feature C, live IR overlay', () => {
     expect(renderedMap().visibilityOf('geo-ir-goes-west-layer')).toBe('visible');
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('none');
     show(30, 0);
+    await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-iodc-layer')).toBe('visible');
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     show(10, 0);
+    await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
     expect(renderedMap().visibilityOf('geo-ir-meteosat-iodc-layer')).toBe('none');
   });

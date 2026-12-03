@@ -114,9 +114,19 @@ describe('basemap', () => {
     expect(localStorage.getItem(PREF_KEYS.cloudsVisible)).toBe('0');
   });
 
-  it('turns clouds off when IR turns on', () => {
+  it('turns clouds off when IR turns on', async () => {
+    vi.setSystemTime(new Date('2026-05-04T12:10:00Z'));
+    vi.stubGlobal('fetch', async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/api/latest')) {
+        const product = new URL(url).searchParams.get('products') ?? '';
+        return { status: 200, json: async () => ({ [product]: '20260504.110000' }) };
+      }
+      return { status: 200, body: null, json: async () => ({}) };
+    });
     const vendor = mounted();
     click('toggle-ir');
+    await settleIr();
     expect(document.getElementById('toggle-ir')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.getElementById('toggle-clouds')?.getAttribute('aria-pressed')).toBe('false');
     expect(shown(vendor, 'geo-ir-meteosat-0-layer')).toBe('visible');
@@ -407,6 +417,8 @@ describe('basemap', () => {
     vendor.setCenter([15, 50]);
     vendor.fire('moveend', undefined);
     vendor.fire('idle', undefined);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · loading');
+    await vi.advanceTimersByTimeAsync(45_000);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · feed unavailable');
   });
 

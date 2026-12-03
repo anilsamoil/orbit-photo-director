@@ -4,9 +4,9 @@ import {
   GIBS_IR_SCAN_DEADLINE_MS,
   geoIRSourcesCovering,
   geoIROwnedTileUrl,
-  geoIRTimeForNow,
   gibsHoldExpired,
   resolveGibsGeoIRFrame,
+  resolveRealEarthGeoIRFrame,
   type GeoIRLastGood,
   type GeoIRSource,
 } from '../../../tile-precache';
@@ -238,13 +238,21 @@ async function resolveFrame(
   const run = runOf(source);
   let resolution: Awaited<ReturnType<typeof resolveGibsGeoIRFrame>>;
   try {
-    resolution = await resolveGibsGeoIRFrame(
-      source.layer,
-      startedAtMs,
-      ir.lastGoodByLayer[source.layer] ?? null,
-      fetch,
-      controller.signal,
-    );
+    resolution = source.feed === 'realearth'
+      ? await resolveRealEarthGeoIRFrame(
+        source.layer,
+        startedAtMs,
+        ir.lastGoodByLayer[source.layer] ?? null,
+        fetch,
+        controller.signal,
+      )
+      : await resolveGibsGeoIRFrame(
+        source.layer,
+        startedAtMs,
+        ir.lastGoodByLayer[source.layer] ?? null,
+        fetch,
+        controller.signal,
+      );
   } catch {
     if (run.scan?.controller === controller) releaseScan(source, controller);
     return;
@@ -293,24 +301,10 @@ async function resolveFrame(
   ir.onChange();
 }
 
-function paintRealEarth(source: GeoIRSource): void {
-  const run = runOf(source);
-  const time = geoIRTimeForNow(ir.nowMs());
-  run.unavailable = false;
-  if (run.frameIso !== time) {
-    run.frameIso = time;
-    run.anyLoaded = false;
-    run.feedDown = false;
-    setTiles(source, time);
-  }
-}
-
 function sourceShown(source: GeoIRSource): boolean {
   if (!ir.irVisible || !isActive(source)) return false;
   const run = runOf(source);
-  if (run.unavailable) return false;
-  if (source.feed === 'realearth') return run.frameIso !== null;
-  if (!run.frameIso) return false;
+  if (run.unavailable || !run.frameIso) return false;
   const last = ir.lastGoodByLayer[source.layer];
   return !!last && last.timeIso === run.frameIso && !gibsHoldExpired(last.resolvedAtMs, ir.nowMs());
 }
@@ -372,10 +366,6 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
       continue;
     }
     const entered = !previous.has(source.id);
-    if (source.feed === 'realearth') {
-      paintRealEarth(source);
-      continue;
-    }
     showHeld(source, entered);
     if ((probe || entered) && !runOf(source).scan) startScan(source);
   }
@@ -394,16 +384,11 @@ export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
       lines.push(`IR · ${source.label} · feed unavailable`);
       continue;
     }
-    if (source.feed === 'gibs' && run.frameIso) {
+    if (run.frameIso) {
       lines.push(gibsIrLegendLine(source.label, run.frameIso, nowMs, scrubbed));
       continue;
     }
-    if (source.feed === 'gibs' && run.probeInFlight) {
-      lines.push(`IR · ${source.label} · loading`);
-      continue;
-    }
-    const scrub = scrubbed ? ' · LIVE now (not the scrubbed time)' : '';
-    lines.push(`IR · ${source.label} · latest · frame time unavailable${scrub} · misses low cloud`);
+    lines.push(`IR · ${source.label} · loading`);
   }
   return lines.join('\n');
 }
@@ -438,8 +423,8 @@ export function bindIrMap(core: MapCore): void {
     for (const source of GEO_IR_SOURCES) {
       if (!isActive(source)) continue;
       const run = runOf(source);
-      const awaitingFrame = source.feed === 'gibs' && run.probeInFlight && run.frameIso === null;
-      if (source.feed === 'gibs' && (awaitingFrame || run.unavailable)) continue;
+      const awaitingFrame = run.probeInFlight && run.frameIso === null;
+      if (awaitingFrame || run.unavailable) continue;
       if (!run.anyLoaded && !run.feedDown) {
         run.feedDown = true;
         changed = true;

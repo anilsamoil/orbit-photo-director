@@ -39,6 +39,15 @@ beforeEach(async () => {
   vi.setSystemTime(new Date('2026-05-04T12:10:00Z'));
   buildMapDock();
   stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+  const artifacts = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/latest')) {
+      const product = new URL(url).searchParams.get('products') ?? '';
+      return new Response(JSON.stringify({ [product]: '20260504.110000' }), { status: 200 });
+    }
+    return artifacts(input, init);
+  });
   vi.resetModules();
   resetMaplibreDouble();
   mapModule = await import('../src/map');
@@ -94,9 +103,10 @@ describe('basemap swap', () => {
     });
   });
 
-  it('keeps the dark basemap under IR, because IR is drawn for a dark backdrop', () => {
+  it('keeps the dark basemap under IR, because IR is drawn for a dark backdrop', async () => {
     click('toggle-clouds');
     click('toggle-ir');
+    for (let step = 0; step < 40; step += 1) await Promise.resolve();
     expect(basemapVisibility()).toEqual({
       'carto-dark-layer': 'visible',
       'esri-imagery-layer': 'none',
