@@ -1,0 +1,90 @@
+W-20 r7 mutant run. Base HEAD 0588f4c0be77e6337029f6fdf55fb97a379d090f. Each entry was applied on that tree, the command was run from worker/, and the source was restored. The tree hash is git write-tree of that base plus the mutated worker sources.
+
+## unfenced tombstone ignores the reserved generation
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=dot
+tree: ae1f0a2b36bd2dd10d848f4ecdeb28ecedd530cb
+exit: 1 (RED)
+    1506|     expect(second.response.status).toBe(503);
+       |                                    ^
+    1507|     expect(second.body).toBeNull();
+    1508|     expect((accounts.dumps()[0]?.get('account') as { view: { installat…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## revoke does not cancel the R2 reader
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'cancels a later device-route chunk after revoke' --reporter=dot
+tree: cc9af70347f8afadaebfe76cf82a4144880e069c
+exit: 1 (RED)
+    1281|     expect(canceled).toBe(true);
+       |                      ^
+    1282|     bucket.get = originalGet;
+    1283|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## artifact get runs before admission
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'denies artifact headers when the installation is revoked during the storage read' --reporter=dot
+tree: c129793fe97e9bc446f26af9d956a3e8beec78a0
+exit: 1 (RED)
+    620|     expect(admitted.status).toBe(200);
+       |                             ^
+    621|     expect(admitted.headers.get('etag')).toBe('"artifact"');
+    622|     await expect(admitted.text()).rejects.toThrow('authorization_close…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## first issuance does not bind the verifiers
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'keeps the spare verifier from the first issuance that commits' --reporter=dot
+tree: b8c375c1f824a5327ec293619df19e15713796c8
+exit: 1 (RED)
+    1415|     expect(view.spare_verifier).toBe(winner.keys.spare_verifier);
+       |                                 ^
+    1416|     expect(view.deletion_verifier).toBe(winner.keys.deletion_verifier);
+    1417|     expect(view.spare_verifier).not.toBe(loser.keys.spare_verifier);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## delayed settlement overwrites a newer tombstone
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone in place' --reporter=dot
+tree: 7d017aa10965008a7a27595becbcb862870e0eba
+exit: 1 (RED)
+    1446|     expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombsto…
+       |                                                        ^
+    1447|   });
+    1448| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## commas inside quotes split the etag list
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=dot
+tree: 90153364e6f9faa771857fa8b3b3f61f377b8a69
+exit: 1 (RED)
+    1151|     expect(comma.status).toBe(304);
+       |                          ^
+    1152|     const starInList = await protectedCall(enrolled.body!.token, 'GET'…
+    1153|     expect(starInList.status).toBe(200);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## rfc850 uses a fixed 1950 pivot
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=dot
+tree: c0576ff64277ca33e2b0fad38224979c07580c72
+exit: 1 (RED)
+    1166|     expect(rolled.status).toBe(304);
+       |                           ^
+    1167|     const asctime = await protectedCall(enrolled.body!.token, 'GET', `…
+    1168|     expect(asctime.status).toBe(304);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## a 304 leaves the R2 body open
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'bounds authorization work and gates HEAD' --reporter=dot
+tree: 0784c20ba9bd12b6de321c6c235649913c06313d
+exit: 1 (RED)
+    1035|     expect(canceled).toBe(true);
+       |                      ^
+    1036|     const dated = await protectedCall(enrolled.body!.token, 'GET', `/d…
+    1037|     expect(dated.status).toBe(304);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
