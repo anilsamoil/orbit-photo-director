@@ -1,7 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { chromiumExecutablePath } from './chromium-executable';
 
 import { openHelpModal } from '../src/help';
 import {
@@ -43,7 +46,44 @@ function pressed(id: string): string | null {
 }
 
 function badge(): string {
-  return document.querySelector('.map-imagery-date')?.textContent ?? '';
+  const node = document.querySelector('.map-imagery-date');
+  if (!node) return '';
+  const rows = [...node.querySelectorAll('.map-imagery-date-row')];
+  if (rows.length > 0) return rows.map((row) => row.textContent ?? '').join('\n');
+  return node.textContent ?? '';
+}
+
+function legendRowsStack(badgeHtml: string): { firstBottom: number; secondTop: number; rowCount: number } {
+  const output = execFileSync('bun', ['-e', `
+    const { readFileSync } = require('node:fs');
+    const { chromium } = require('playwright');
+    const css = readFileSync(process.env.LEGEND_CSS, 'utf8');
+    const browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.LEGEND_CHROME,
+      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run'],
+    });
+    const page = await browser.newPage({ viewport: { width: 800, height: 400 } });
+    await page.setContent('<!doctype html><style>' + css + '</style><div class="map-legend"><div class="map-legend-panel">' + process.env.LEGEND_BADGE + '</div></div>', { waitUntil: 'domcontentloaded' });
+    const box = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('.map-imagery-date-row'));
+      const first = rows[0] ? rows[0].getBoundingClientRect() : null;
+      const second = rows[1] ? rows[1].getBoundingClientRect() : null;
+      return { firstBottom: first ? first.bottom : 0, secondTop: second ? second.top : 0, rowCount: rows.length };
+    });
+    await browser.close();
+    console.log(JSON.stringify(box));
+  `], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      LEGEND_BADGE: badgeHtml,
+      LEGEND_CSS: resolve('src/style.css'),
+      LEGEND_CHROME: chromiumExecutablePath(),
+    },
+  });
+  const line = output.trim().split('\n').at(-1) ?? '';
+  return JSON.parse(line) as { firstBottom: number; secondTop: number; rowCount: number };
 }
 
 function irTiles(source = 'geo-ir-meteosat-0'): string[][] {
@@ -412,11 +452,16 @@ describe('Feature C, live IR overlay', () => {
     renderedMap().viewBounds = { west: -130, south: -10, east: -80, north: 10 };
     click('toggle-ir');
     await settleIr();
-    expect(badge()).toBe(
-      [
-        'IR · GOES-West · frame 11:40 UTC · ~30m old · misses low cloud',
-        'IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud',
-      ].join('\n'),
-    );
-  });
+    const lines = [
+      'IR · GOES-West · frame 11:40 UTC · ~30m old · misses low cloud',
+      'IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud',
+    ];
+    const rows = [...document.querySelectorAll<HTMLElement>('.map-imagery-date-row')];
+    expect(rows.map((row) => row.textContent)).toEqual(lines);
+    const badgeHtml = document.querySelector('.map-imagery-date')?.outerHTML ?? '';
+    const stacked = legendRowsStack(badgeHtml);
+    expect(stacked.rowCount).toBe(2);
+    expect(stacked.secondTop).toBeGreaterThanOrEqual(stacked.firstBottom);
+    expect(stacked.firstBottom).toBeGreaterThan(0);
+  }, 20_000);
 });

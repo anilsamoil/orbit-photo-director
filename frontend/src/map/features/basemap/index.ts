@@ -307,6 +307,17 @@ function lastValidTimeMs(fc: ForecastCloudsIndex): number {
   return max;
 }
 
+function paintImageryLines(badge: HTMLElement, text: string): void {
+  const lines = text.length === 0 ? [] : text.split('\n');
+  badge.replaceChildren();
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.className = 'map-imagery-date-row';
+    row.textContent = line;
+    badge.appendChild(row);
+  }
+}
+
 /** The imagery badge. Its wording follows the layer on screen: live IR,
  *  the daily composite, or the observed-not-forecast line while scrubbed. */
 export function ensureImageryDateBadge(container: HTMLElement, manifest: Manifest): void {
@@ -318,7 +329,7 @@ export function ensureImageryDateBadge(container: HTMLElement, manifest: Manifes
     container.appendChild(badge);
   }
   if (state.irVisible) {
-    badge.textContent = irLegendText(mapClock().now(), mapClock().isScrubbed()) ?? '';
+    paintImageryLines(badge, irLegendText(mapClock().now(), mapClock().isScrubbed()) ?? '');
     badge.hidden = false;
     return;
   }
