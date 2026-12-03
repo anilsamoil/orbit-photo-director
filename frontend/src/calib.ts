@@ -1,201 +1,10 @@
-import type { CalibAction, CalibPayload } from './types';
-// Slot 8 (design rev 2): include the active profile name in every calib
-// payload so the Worker can scope reads/writes per astronaut. Imported via
-// the function to avoid an eager-binding circular dep — main.ts also imports
-// from this file, but the ES-module cycle is benign as long as we resolve
-// `getCurrentProfile` lazily (call-site, not module-load).
-import { getCurrentProfile } from './main';
-import { DEFAULT_PROFILE_NAME } from './profile';
-import { getAccountProfile } from './profile-session';
-import { hostRequest, installedHost } from './host/facade';
-import {
-  clearQueue as clearStoredQueue,
-  currentContext,
-  inContext,
-  readFor,
-  setOutboxDrain,
-  writeFor,
-} from './host/outbox-store';
+import type { CalibPayload } from './types';
+import { clearToken, getToken, setToken } from './host/calib-token';
+import { installedHost } from './host/facade';
+import { buildPayload, postCalib, shouldQueueOnStatus } from './host/outbox-replay';
+import { clearQueue as clearStoredQueue, writeFor, currentContext } from './host/outbox-store';
 
-const TOKEN_KEY = 'opd-calib-token';
-
-export function getToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setToken(token: string): void {
-  try {
-    localStorage.setItem(TOKEN_KEY, token);
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
-export function clearToken(): void {
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-/** Should this server status trigger a queued retry, or should we drop?
- *
- *  Queue: network errors, 429, 5xx — recoverable.
- *  Drop:  4xx (except 429) — not recoverable; retrying floods the queue with junk.
- *
- *  Note (v2 token-bug fix 2026-05-27): 401 is intentionally NOT included here.
- *  This helper stays "drop on 401" so other endpoints (profile-api, etc.) keep
- *  their existing fail-fast-on-auth behavior. The calib path has its own
- *  per-call 401 handling inside `postCalib` (queue + distinct toast) — that
- *  scoping is deliberate. Don't add 401 here without also auditing every
- *  caller of `shouldQueueOnStatus`. */
-export function shouldQueueOnStatus(status: number): boolean {
-  if (status === 429) return true;
-  if (status >= 500) return true;
-  return false; // 4xx (other than 429) — drop
-}
-
-/** POST a calibration record. On retryable failure, queue locally for next visit. */
-export async function postCalib(
-  payload: CalibPayload,
-  baseUrl = ''
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  return sendCalib(payload, baseUrl, true);
-}
-
-async function sendCalib(
-  payload: CalibPayload,
-  baseUrl: string,
-  queueFailures: boolean,
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const account = getAccountProfile();
-  const context = currentContext();
-  // Browser identity must never fall back to an old shared machine token.
-  const token = account ? null : getToken();
-  const dedupe = payload.dedupe_key ?? makeDedupeKey(payload);
-  const body = { ...payload, dedupe_key: dedupe };
-  const keep = () => { if (queueFailures) void installedHost().outbox.enqueue(body, context); };
-  if (account && payload.profile !== account.name) {
-    keep();
-    return { ok: false, reason: 'profile_mismatch' };
-  }
-  if (account?.isVerified === false) {
-    keep();
-    return { ok: false, reason: 'sign_in_required' };
-  }
-  try {
-    const resp = await hostRequest(`${baseUrl}/api/log`, {
-      method: 'POST',
-      credentials: 'same-origin',
-      redirect: 'manual',
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? { 'x-calib-token': token } : {}),
-      },
-      body: JSON.stringify(body),
-    });
-    if (resp.type === 'opaqueredirect' || resp.status >= 300 && resp.status < 400) {
-      keep();
-      return { ok: false, reason: 'sign_in_required' };
-    }
-    if (!resp.ok) {
-      // Expired Access sessions must not discard a well-formed rating.
-      if (resp.status === 401 || resp.status === 403) {
-        keep();
-        return { ok: false, reason: `server_${resp.status}` };
-      }
-      if (shouldQueueOnStatus(resp.status)) {
-        keep();
-      }
-      return { ok: false, reason: `server_${resp.status}` };
-    }
-    // An Access login page can be HTTP200. Only an API receipt confirms a save.
-    let receipt: { ok?: boolean } | null = null;
-    try { receipt = await resp.json(); } catch { /* keep the queued record */ }
-    if (receipt?.ok !== true) {
-      keep();
-      return { ok: false, reason: 'sign_in_required' };
-    }
-    return { ok: true };
-  } catch {
-    keep();
-    return { ok: false, reason: 'network' };
-  }
-}
-
-/** Read the queued-calibration count without parsing the full payload list.
- *  Drives the topbar "N pending sync" badge. Cheap enough to call every
- *  refresh — readQueue() is one localStorage read + one JSON.parse, and
- *  the queue is bounded at QUEUE_MAX_ENTRIES.
- */
-export function queuedCalibCount(): number {
-  const context = currentContext();
-  return readFor(context).filter((entry) => inContext(entry, context)).length;
-}
-
-/** Drain queued calibrations on page load. Returns how many were sent successfully. */
-export function drainQueue(baseUrl = ''): Promise<number> {
-  return installedHost().outbox.drain(baseUrl);
-}
-
-async function drainQueued(baseUrl: string): Promise<number> {
-  const context = currentContext();
-  if (getAccountProfile()?.isVerified === false) return 0;
-  const queued = readFor(context).filter((entry) => inContext(entry, context));
-  if (queued.length === 0) return 0;
-  let sent = 0;
-  for (const p of queued) {
-    // A sign-in change during an earlier request must not send the next record
-    // under a different session, nor drain that new account's storage.
-    if (currentContext().key !== context.key || getAccountProfile()?.isVerified === false) break;
-    const r = await sendCalib(p, baseUrl, false);
-    if (r.ok) {
-      sent++;
-      // Preserve records added while this request was in flight.
-      const latest = readFor(context);
-      const index = latest.findIndex((entry) => JSON.stringify(entry) === JSON.stringify(p));
-      if (index >= 0) {
-        latest.splice(index, 1);
-        writeFor(latest, context);
-      }
-    }
-  }
-  return sent;
-}
-
-export function makeDedupeKey(p: CalibPayload): string {
-  return `${p.target_id}|${p.pass_time}|${p.action}|${p.rating ?? ''}`;
-}
-
-export function buildPayload(
-  action: CalibAction,
-  targetId: string,
-  passTimeIso: string,
-  scoreAtTime: number,
-  targetName?: string,
-): CalibPayload {
-  // Stamp the active profile so the Worker can route reads per astronaut.
-  // Null profile (boot not yet complete, or main.ts has not set it) falls
-  // back to DEFAULT_PROFILE_NAME ("anil") — matches the Worker's legacy
-  // default so a pre-v1.6.3.0 read of these payloads still surfaces them
-  // in the unfiltered list.
-  const profile = getAccountProfile()?.name ?? getCurrentProfile()?.name ?? DEFAULT_PROFILE_NAME;
-  return {
-    target_id: targetId,
-    ...(targetName ? { target_name: targetName } : {}),
-    pass_time: passTimeIso,
-    action,
-    score_at_time: scoreAtTime,
-    profile,
-  };
-}
-
-// ----- queue helpers (exported for tests) -----
+export { buildPayload, postCalib, shouldQueueOnStatus, clearToken, getToken, setToken };
 
 export function enqueue(p: CalibPayload): void {
   void installedHost().outbox.enqueue(p);
@@ -213,4 +22,14 @@ export function clearQueue(): void {
   clearStoredQueue();
 }
 
-setOutboxDrain((baseUrl) => drainQueued(baseUrl));
+export function queuedCalibCount(): number {
+  return installedHost().outbox.count();
+}
+
+export function drainQueue(baseUrl = ''): Promise<number> {
+  return installedHost().outbox.drain(baseUrl);
+}
+
+export function makeDedupeKey(p: CalibPayload): string {
+  return `${p.target_id}|${p.pass_time}|${p.action}|${p.rating ?? ''}`;
+}

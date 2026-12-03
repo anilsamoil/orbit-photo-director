@@ -58,13 +58,17 @@ function pageOrigin(): string {
   return 'http://snap.local';
 }
 
+function decodePart(value: string): string {
+  return decodeURIComponent(value.replaceAll('+', ' '));
+}
+
 function queryPairs(search: string): [string, string][] {
   const raw = search.startsWith('?') ? search.slice(1) : search;
   if (!raw) return [];
   return raw.split('&').filter((part) => part.length > 0).map((part) => {
     const eq = part.indexOf('=');
-    const key = decodeURIComponent(eq === -1 ? part : part.slice(0, eq));
-    const value = decodeURIComponent(eq === -1 ? '' : part.slice(eq + 1).replaceAll('+', ' '));
+    const key = decodePart(eq === -1 ? part : part.slice(0, eq));
+    const value = decodePart(eq === -1 ? '' : part.slice(eq + 1));
     return [key, value];
   });
 }
@@ -75,11 +79,20 @@ export function requestPath(input: string): { pathname: string; query: string[] 
   return { pathname: parts.pathname, query: parts.pairs.map(([key]) => key) };
 }
 
+function hasDotSegment(path: string): boolean {
+  return path.split(/[?#]/)[0]?.split('/').some((segment) => segment === '.' || segment === '..') ?? false;
+}
+
 function requestParts(input: string): { pathname: string; pairs: [string, string][] } | null {
-  const absolute = input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file:');
-  const url = absolute ? new URL(input) : new URL(input, pageOrigin());
-  if (absolute && url.origin !== pageOrigin()) return null;
-  return { pathname: url.pathname, pairs: queryPairs(url.search) };
+  try {
+    if (input.startsWith('//') || hasDotSegment(input) || /%(?![0-9A-Fa-f]{2})/.test(input)) return null;
+    const absolute = input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file:');
+    const url = absolute ? new URL(input) : new URL(input, pageOrigin());
+    if (absolute && url.origin !== pageOrigin()) return null;
+    return { pathname: url.pathname, pairs: queryPairs(input.includes('?') ? input.slice(input.indexOf('?')) : url.search) };
+  } catch {
+    return null;
+  }
 }
 
 function segmentMatches(pattern: string, value: string): boolean {

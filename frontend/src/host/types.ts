@@ -48,7 +48,7 @@ export interface Host {
   on(event: HostEvent, cb: () => void): () => void;
   snapshot: { read(): Snapshot | null; write(s: Snapshot): boolean; clear(): void };
   outbox: {
-    enqueue(p: CalibPayload, scope?: { key: string; profile?: string }): Promise<void>;
+    enqueue(p: CalibPayload): Promise<void>;
     count(): number;
     drain(baseUrl?: string): Promise<number>;
     list(): CalibPayload[];

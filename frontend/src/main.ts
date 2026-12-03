@@ -7,7 +7,7 @@
  */
 
 import './host/install-browser';
-import { hostRequest } from './host/facade';
+import { hostRequest, installedHost } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
@@ -29,13 +29,13 @@ import {
   bannerWithLaunchesOverlay,
   bannerWithTleOverlay,
 } from './banner';
-import { buildPayload, drainQueue, postCalib, queuedCalibCount } from './calib';
+import { buildPayload, drainQueue, postCalib } from './calib';
 import type { BannerState } from './banner';
 import { liveIssNow } from './iss';
 import { createPollScheduler, isOnline, type PollScheduler } from './network-status';
 import { DEFAULT_DISTANCE_THRESHOLD_KM, filterPassesByDistance, filterRemovedCurated } from './pass-filter';
 import { emptyQueueHint, EMPTY_HINT_THRESHOLD_MIN } from './empty-hint';
-import { NetworkTransportError, probeConnectivity } from './network-probe';
+import { NetworkTransportError } from './network-probe';
 import { buildIcs } from './ics';
 import { shareOrDownloadIcs } from './calendar-share';
 import { clearShotlist, isInShotlist, nextSequence, pruneExpired, shotlistCount, toggleShotlist } from './shotlist';
@@ -260,7 +260,7 @@ function onRosterProfile(): boolean {
 function updatePendingSyncBadge(): void {
   const el = document.getElementById('pending-sync-badge');
   if (!el) return;
-  const n = onRosterProfile() ? 0 : queuedCalibCount();
+  const n = onRosterProfile() ? 0 : installedHost().outbox.count();
   if (n === 0) {
     el.hidden = true;
     el.textContent = '';
@@ -355,7 +355,7 @@ async function doRefresh(): Promise<void> {
     // the service worker can still serve that manifest from cache.
     const ageMin = (Date.now() - Date.parse(manifest.generated_at)) / 60_000;
     const needsProbe = currentlyOffline || (Number.isFinite(ageMin) && ageMin >= EMPTY_HINT_THRESHOLD_MIN);
-    const connected = !needsProbe || await probeConnectivity();
+    const connected = !needsProbe || await installedHost().probe();
     currentlyOffline = !connected || !isOnline();
 
     // Persist atomically AFTER all artifacts loaded successfully — but ONLY

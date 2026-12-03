@@ -1,4 +1,4 @@
-import { sameOriginFetch } from './host/facade';
+import { sameOriginFetch, type StringFetch } from './host/facade';
 
 /** Aurora (Kp index) topbar widget — V4-P2 v1.
  *
@@ -42,7 +42,7 @@ export const SWPC_DASHBOARD_URL =
  *  treat null as "hide the widget" rather than retrying — the next
  *  refresh tick will try again on its own. */
 export async function fetchKpData(
-  fetchImpl: typeof fetch = sameOriginFetch,
+  fetchImpl: StringFetch = sameOriginFetch,
 ): Promise<KpData | null> {
   try {
     const res = await fetchImpl('/api/kp');
@@ -195,7 +195,7 @@ export const AURORA_PROB_FAINT = 15;
 /** Fetch the downsampled OVATION grid. Null on any failure (the widget
  *  simply omits the aurora note until the next refresh). */
 export async function fetchAuroraGrid(
-  fetchImpl: typeof fetch = sameOriginFetch,
+  fetchImpl: StringFetch = sameOriginFetch,
 ): Promise<AuroraGrid | null> {
   try {
     const res = await fetchImpl('/api/aurora');
@@ -367,7 +367,7 @@ export function _resetAuroraStateForTest(): void {
 export async function refreshAuroraVisibility(
   pos: { lat: number; lon: number } | null,
   container: HTMLElement,
-  fetchImpl: typeof fetch = sameOriginFetch,
+  fetchImpl: StringFetch = sameOriginFetch,
   nowMs: number = Date.now(),
 ): Promise<void> {
   if (!pos) {

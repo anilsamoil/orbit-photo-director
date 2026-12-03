@@ -1,8 +1,10 @@
 import type { CalibPayload } from '../types';
 import type { Snapshot } from './snapshot-store';
-import type { TileLayerId } from './types';
+import type { Host, TileLayerId } from './types';
 
 export type HostRequestInit = RequestInit;
+
+export type StringFetch = (input: string, init?: HostRequestInit) => Promise<Response>;
 
 /** The only surface shared callers use. The browser and iOS adapters are installed at startup. */
 export interface HostPort {
@@ -11,7 +13,7 @@ export interface HostPort {
   probe(): Promise<boolean>;
   snapshot: { read(): Snapshot | null; write(snapshot: Snapshot): boolean; clear(): void };
   outbox: {
-    enqueue(payload: CalibPayload, scope?: { key: string; profile?: string }): Promise<void>;
+    enqueue(payload: CalibPayload): Promise<void>;
     count(): number;
     drain(baseUrl?: string): Promise<number>;
     list(): CalibPayload[];
@@ -26,7 +28,7 @@ type GlobalHost = typeof globalThis & { __opdHostFactory?: () => HostPort };
 
 let port: HostPort | null = null;
 
-export function installHost(next: HostPort): void {
+export function installHost(next: Host): void {
   port = next;
   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
 }
@@ -45,7 +47,7 @@ export function hostTileUrl(layer: TileLayerId, upstream: string): string {
   return installedHost().tileUrl(layer, upstream);
 }
 
-export const sameOriginFetch: typeof fetch = (input, init) => {
-  const path = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  return hostRequest(path, init);
-};
+export function sameOriginFetch(input: string, init?: HostRequestInit): Promise<Response> {
+  if (typeof input !== 'string') throw new TypeError('sameOriginFetch accepts a string URL');
+  return hostRequest(input, init);
+}

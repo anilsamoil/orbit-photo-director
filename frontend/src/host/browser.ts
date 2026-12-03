@@ -1,12 +1,13 @@
 import { probeConnectivity } from '../network-probe';
 import type { CalibPayload } from '../types';
-import type { HostPort } from './facade';
-import { drainOutbox, enqueue, enqueueIn, count, list } from './outbox-store';
+import { drainOutbox, enqueue, count, list } from './outbox-store';
 import { clearSnapshot, readSnapshot, writeSnapshot } from './snapshot-store';
 import { catalogueTileUrl } from './tiles';
-import type { TileLayerId } from './types';
+import type { Host, TileLayerId } from './types';
 
-export const browserHost: HostPort = {
+export const browserHost: Host = {
+  kind: 'browser',
+  capabilities: new Set(['plans.v1', 'tiles.v1']),
   request(path, init) {
     return fetch(path, init);
   },
@@ -32,9 +33,8 @@ export const browserHost: HostPort = {
     clear: () => clearSnapshot(),
   },
   outbox: {
-    enqueue(payload: CalibPayload, scope?: { key: string; profile?: string }): Promise<void> {
-      if (scope) enqueueIn(payload, scope);
-      else enqueue(payload);
+    enqueue(payload: CalibPayload): Promise<void> {
+      enqueue(payload);
       return Promise.resolve();
     },
     count,

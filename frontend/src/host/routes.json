@@ -226,6 +226,15 @@
       "body": "none"
     },
     {
+      "id": "service-worker-shell",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/sw-shell.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
       "id": "service-worker",
       "class": "absent",
       "methods": ["GET"],
