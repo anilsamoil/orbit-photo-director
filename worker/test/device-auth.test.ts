@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { FIXTURE_ACCESS_ISSUER, FIXTURE_APPLE_AUDIENCE, FIXTURE_ENROLL_AUDIENCE, handleFixtureDeviceRequest } from '../src/device-auth';
+import { AccountDirectory, RELEASE_CHUNK_BYTES } from '../src/device-account';
 import type { Env } from '../src/index';
 
 const issuer = FIXTURE_ACCESS_ISSUER;
@@ -24,6 +25,8 @@ let nextApple: { sub: string; nonce: string } | null;
 let errors: unknown[][];
 let seq: number;
 let counters: Map<string, number>;
+let accounts: AccountDirectory;
+let heads: string[];
 
 beforeAll(async () => {
   accessKeys = await generateKeyPair('RS256');
@@ -42,21 +45,30 @@ beforeEach(() => {
   records = new Map();
   gets = [];
   puts = [];
+  heads = [];
   seq = 0;
   counters = new Map();
   nextApple = null;
   errors = [];
   vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { errors.push(args); });
   const bucket = {
-    async get(key: string) {
+    async head(key: string) {
+      heads.push(key);
+      const row = records.get(key);
+      if (!row) return null;
+      return { etag: row.etag, size: row.body.length, httpMetadata: { contentType: 'application/json' } };
+    },
+    async get(key: string, options?: { range?: { offset: number; length: number } }) {
       gets.push(key);
       const row = records.get(key);
       if (!row) return null;
+      const body = options?.range ? row.body.slice(options.range.offset, options.range.offset + options.range.length) : row.body;
       return {
         etag: row.etag,
-        text: async () => row.body,
-        json: async () => JSON.parse(row.body),
-        body: row.body,
+        size: body.length,
+        text: async () => body,
+        json: async () => JSON.parse(body),
+        body,
         httpMetadata: { contentType: 'application/json' },
       };
     },
@@ -79,6 +91,8 @@ beforeEach(() => {
     ACCESS_OWNER_SUBJECTS: 'alice',
     SNAP_APP_ID: appId,
   } as unknown as Env;
+  accounts = new AccountDirectory(env);
+  env.DEVICE_ACCOUNTS = accounts.namespace();
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url === `${issuer}/cdn-cgi/access/certs`) return new Response(accessJwks, { headers: { 'content-type': 'application/json' } });
@@ -449,26 +463,19 @@ describe('device access', () => {
     const entered = new Promise<void>((resolve) => { markEntered = resolve; });
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let armed = true;
-    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: unknown) => Promise<unknown> };
-    const original = bucket.put.bind(bucket);
-    bucket.put = async (key: string, body: string, options?: unknown) => {
-      if (armed && key === `_fx/account/${ownerAccount!.account_id}` && body.includes('personal:raced')) {
-        armed = false;
-        markEntered();
-        await gate;
-      }
-      return original(key, body, options);
+    accounts.pauseCommit = async () => {
+      if (!armed) return;
+      armed = false;
+      markEntered();
+      await gate;
     };
     const pending = protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [{ id: 'personal:raced', name: 'Raced', lat: 0, lon: 0 }] }));
     await entered;
-    const installKey = [...records.keys()].find((key) => {
-      if (!key.startsWith('_fx/install/')) return false;
-      return (JSON.parse(records.get(key)!.body) as { account_id: string }).account_id === ownerAccount!.account_id;
-    });
-    const stored = records.get(installKey!)!;
-    const installation = JSON.parse(stored.body) as { provider_revoked: boolean };
-    installation.provider_revoked = true;
-    records.set(installKey!, { body: JSON.stringify(installation), etag: stored.etag });
+    const devices = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string; profile: string }> };
+    const ownerDevice = devices.devices.find((device) => device.profile === profile)!;
+    expect((await call(`/api/owner/devices/${ownerDevice.device_id}/revoke`, {
+      'cf-access-jwt-assertion': ownerJwt, origin,
+    }, '{}', 'POST')).status).toBe(200);
     release();
     expect((await pending).status).toBe(401);
     expect(await (await protectedCall(grantee.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [shared] });
@@ -574,12 +581,12 @@ describe('device access', () => {
       version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
       artifacts: { profiles: { [name]: { passes: { path, sha256: 'aa', bytes: 18 } } } },
     }), etag: 'manifest' });
-    records.set(path, { body: 'AAAAAAAATAILSECRET', etag: 'artifact' });
+    records.set(path, { body: `${'A'.repeat(RELEASE_CHUNK_BYTES)}TAILSECRET`, etag: 'artifact' });
     const open = await protectedCall(token, 'GET', url);
     expect(open.status).toBe(200);
     const reader = open.body!.getReader();
     const first = await reader.read();
-    expect(new TextDecoder().decode(first.value)).toBe('AAAAAAAA');
+    expect(new TextDecoder().decode(first.value)).toBe('A'.repeat(RELEASE_CHUNK_BYTES));
     const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string }> };
     expect((await call(`/api/owner/devices/${listed.devices[0]!.device_id}/revoke`, {
       'cf-access-jwt-assertion': ownerJwt, origin,
@@ -638,18 +645,18 @@ describe('device access', () => {
       version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
       artifacts: { profiles: { [owner.body!.profile.name]: { passes: { path, sha256: 'aa', bytes: 18 } } } },
     }), etag: 'manifest' });
-    records.set(path, { body: 'AAAAAAAATAILSECRET', etag: 'artifact' });
+    records.set(path, { body: `${'A'.repeat(RELEASE_CHUNK_BYTES)}TAILSECRET`, etag: 'artifact' });
     const url = `/d/v/${version}/profiles/${owner.body!.profile.name}/passes.json`;
     const granted = await protectedCall(grantee.body!.token, 'GET', url);
     const reader = granted.body!.getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toBe('AAAAAAAA');
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('A'.repeat(RELEASE_CHUNK_BYTES));
     expect((await call('/api/owner/grants', {
       'cf-access-jwt-assertion': ownerJwt, origin, 'content-type': 'application/json',
     }, JSON.stringify({ account_id: granteeAccount.account_id, profile: { name: owner.body!.profile.name, displayName: 'Owner' } }), 'DELETE')).status).toBe(200);
     await expect(reader.read()).rejects.toThrow('authorization_closed');
     const own = await protectedCall(owner.body!.token, 'GET', url);
     const ownReader = own.body!.getReader();
-    expect(new TextDecoder().decode((await ownReader.read()).value)).toBe('AAAAAAAA');
+    expect(new TextDecoder().decode((await ownReader.read()).value)).toBe('A'.repeat(RELEASE_CHUNK_BYTES));
     expect((await protectedCall(owner.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: owner.keys.primary }))).status).toBe(202);
     await expect(ownReader.read()).rejects.toThrow('authorization_closed');
   });
@@ -676,15 +683,19 @@ describe('device access', () => {
     const entered = new Promise<void>((resolve) => { mark = resolve; });
     const hold = new Promise<void>((resolve) => { release = resolve; });
     let armed = true;
-    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: unknown) => Promise<unknown> };
-    const original = bucket.put.bind(bucket);
-    bucket.put = async (key: string, body: string, options?: unknown) => {
-      if (armed && key === `_fx/account/${granteeAccount.account_id}`) {
-        armed = false;
-        mark();
-        await hold;
-      }
-      return original(key, body, options);
+    const namespace = env.DEVICE_ACCOUNTS as unknown as { get: (id: DurableObjectId) => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } };
+    const originalGet = namespace.get.bind(namespace);
+    namespace.get = (id) => {
+      const stub = originalGet(id);
+      return { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const text = typeof init?.body === 'string' ? init.body : '';
+        if (armed && text.includes('"drop-grant"')) {
+          armed = false;
+          mark();
+          await hold;
+        }
+        return stub.fetch(input, init);
+      } };
     };
     const deleting = protectedCall(owner.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: owner.keys.primary }));
     await entered;
@@ -823,5 +834,226 @@ describe('device access', () => {
     }), 'POST');
     expect(fenced.status).toBe(403);
     expect(await fenced.json()).toEqual({ error: 'enrollment_fenced' });
+  });
+
+  it('resolves a flat generator artifact from the manifest entry', async () => {
+    const owner = await googleEnroll('flat-owner@example.com', 'flat-owner');
+    const grantee = await googleEnroll('flat-grantee@example.com', 'flat-grantee');
+    const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+    const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ account_id: string; profile: string }> };
+    const granteeAccount = listed.devices.find((device) => device.profile === grantee.body!.profile.name)!;
+    expect((await call('/api/owner/grants', {
+      'cf-access-jwt-assertion': ownerJwt, origin, 'content-type': 'application/json',
+    }, JSON.stringify({ account_id: granteeAccount.account_id, profile: { name: owner.body!.profile.name, displayName: 'Owner' } }), 'POST')).status).toBe(200);
+    const version = '2026-12-03T00';
+    const name = owner.body!.profile.name;
+    const path = `v/${version}/passes_${name}.json`;
+    records.set('manifest.json', { body: JSON.stringify({
+      version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
+      artifacts: { profiles: { [name]: { passes: { path, sha256: 'aa', bytes: 12 } } } },
+    }), etag: 'manifest' });
+    records.set(path, { body: 'FLAT-PROFILE', etag: 'flat' });
+    const open = await protectedCall(grantee.body!.token, 'GET', `/d/${path}`);
+    expect(open.status).toBe(200);
+    expect(await open.text()).toBe('FLAT-PROFILE');
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    const namespace = env.DEVICE_ACCOUNTS as unknown as { get: (id: DurableObjectId) => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } };
+    const originalGet = namespace.get.bind(namespace);
+    namespace.get = (id) => {
+      const stub = originalGet(id);
+      return { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const text = typeof init?.body === 'string' ? init.body : '';
+        if (armed && text.includes('"drop-grant"')) {
+          armed = false;
+          mark();
+          await hold;
+        }
+        return stub.fetch(input, init);
+      } };
+    };
+    const deleting = protectedCall(owner.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: owner.keys.primary }));
+    await entered;
+    const denied = await protectedCall(grantee.body!.token, 'GET', `/d/${path}`);
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).not.toContain('FLAT-PROFILE');
+    release();
+    expect((await deleting).status).toBe(202);
+  });
+
+  it('does not admit a withdrawal that lands before the counter transition', async () => {
+    const keys = await verifiers();
+    const session = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.61' }, '', 'POST');
+    const opened = await session.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'withdraw-subject', nonce: opened.nonce };
+    const enrolled = await call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: opened.session_id, identity_token: await appleJwt({ sub: 'withdraw-subject', nonce: opened.nonce }),
+      authorization_code: 'auth-code-withdraw', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(opened.nonce) },
+    }), 'POST');
+    const body = await enrolled.json() as { token: string };
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    const namespace = env.DEVICE_ACCOUNTS as unknown as { get: (id: DurableObjectId) => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } };
+    const originalGet = namespace.get.bind(namespace);
+    namespace.get = (id) => {
+      const stub = originalGet(id);
+      return { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const text = typeof init?.body === 'string' ? init.body : '';
+        if (armed && text.includes('"op":"advance"')) {
+          armed = false;
+          mark();
+          await hold;
+        }
+        return stub.fetch(input, init);
+      } };
+    };
+    const pending = protectedCall(body.token, 'GET', '/d/session');
+    await entered;
+    const notice = await appleJwt({ sub: 'withdraw-subject', jti: 'notice-race-1', event: 'consent-revoked' });
+    expect((await call('/d/provider/apple/notifications', { 'content-type': 'text/plain' }, notice, 'POST')).status).toBe(200);
+    release();
+    const sessionRead = await pending;
+    expect(sessionRead.status).toBe(401);
+    expect(await sessionRead.json()).toEqual({ code: 'provider_revoked' });
+    const deleted = await protectedCall(body.token, 'POST', '/d/account/delete', JSON.stringify({ key: keys.primary }));
+    expect(deleted.status).toBe(401);
+  });
+
+  it('keeps a concurrent target edit when an older revision is rejected', async () => {
+    const owner = await googleEnroll('rev-owner@example.com', 'rev-owner');
+    const grantee = await googleEnroll('rev-grantee@example.com', 'rev-grantee');
+    const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+    const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ account_id: string; profile: string }> };
+    const granteeAccount = listed.devices.find((device) => device.profile === grantee.body!.profile.name)!;
+    const profile = owner.body!.profile.name;
+    expect((await call('/api/owner/grants', {
+      'cf-access-jwt-assertion': ownerJwt, origin, 'content-type': 'application/json',
+    }, JSON.stringify({ account_id: granteeAccount.account_id, profile: { name: profile, displayName: 'Owner' } }), 'POST')).status).toBe(200);
+    const original = { id: 'personal:original', name: 'Original', lat: 1, lon: 2 };
+    const fresh = { id: 'personal:fresh', name: 'Fresh', lat: 3, lon: 4 };
+    expect((await protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [original] }))).status).toBe(200);
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    accounts.pauseCommit = async () => {
+      if (!armed) return;
+      armed = false;
+      mark();
+      await hold;
+    };
+    const stale = protectedCall(grantee.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [original], revision: 0 }));
+    await entered;
+    expect((await protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [fresh] }))).status).toBe(200);
+    release();
+    expect((await stale).status).toBe(409);
+    expect(await (await protectedCall(owner.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [fresh] });
+  });
+
+  it('keeps fixture and production installation indexes apart', async () => {
+    await googleEnroll('realm-crew@example.com', 'realm-crew');
+    expect([...records.keys()]).toContain('_fx/index/installations');
+    expect([...records.keys()].some((key) => key.includes('${prefix'))).toBe(false);
+    const owner = await web('/api/owner/devices', { 'cf-access-jwt-assertion': await accessJwt(mapAudience, 'alice@example.com', 'alice') });
+    expect(await owner.json()).toEqual({ devices: [] });
+  });
+
+  it('commits the subject binding and the profile owner together', async () => {
+    accounts.failOn = 'profile-owner';
+    const enrolled = await googleEnroll('pointer-crew@example.com', 'pointer-crew');
+    expect(enrolled.response.status).toBe(503);
+    expect([...records.keys()].some((key) => key.includes('/profile/') || key.includes('/subject/'))).toBe(false);
+    for (const dump of accounts.dumps()) {
+      expect(dump.has('subject')).toBe(false);
+      expect(dump.has('profile-owner')).toBe(false);
+    }
+  });
+
+  it('bounds authorization work and gates HEAD, range, and conditional reads', async () => {
+    const enrolled = await googleEnroll('gate-crew@example.com', 'gate-crew');
+    const name = enrolled.body!.profile.name;
+    const version = '2026-12-03T00';
+    const path = `v/${version}/profiles/${name}/passes.json`;
+    const payload = `${'B'.repeat(RELEASE_CHUNK_BYTES * 2)}TAIL`;
+    records.set('manifest.json', { body: JSON.stringify({
+      version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
+      artifacts: { profiles: { [name]: { passes: { path, sha256: 'aa', bytes: payload.length } } } },
+    }), etag: 'manifest' });
+    records.set(path, { body: payload, etag: 'artifact' });
+    let pulled = 0;
+    const bucket = env.SITE as unknown as { get: (key: string, options?: unknown) => Promise<unknown> };
+    const originalGet = bucket.get.bind(bucket);
+    bucket.get = async (key: string, options?: unknown) => {
+      if (key !== path) return originalGet(key, options);
+      const total = payload.length;
+      return {
+        etag: 'artifact', size: total, httpMetadata: { contentType: 'application/octet-stream' },
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (pulled >= total) {
+              controller.close();
+              return;
+            }
+            const size = Math.min(1024, total - pulled);
+            controller.enqueue(new TextEncoder().encode(payload.slice(pulled, pulled + size)));
+            pulled += size;
+          },
+        }, { highWaterMark: 0 }),
+      };
+    };
+    accounts.ops = 0;
+    const full = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`);
+    expect(pulled).toBeLessThanOrEqual(RELEASE_CHUNK_BYTES);
+    expect(full.status).toBe(200);
+    expect(await full.text()).toBe(payload);
+    expect(accounts.ops).toBeLessThanOrEqual(4);
+    bucket.get = originalGet;
+    heads.length = 0;
+    gets.length = 0;
+    const head = await protectedCall(enrolled.body!.token, 'HEAD', `/d/${path}`);
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(gets.filter((key) => key === path)).toEqual([]);
+    expect(heads).toContain(path);
+    const ranged = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { range: 'bytes=0-3' });
+    expect(ranged.status).toBe(206);
+    expect(await ranged.text()).toBe('BBBB');
+    gets.length = 0;
+    const cached = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': 'artifact' });
+    expect(cached.status).toBe(304);
+    expect(gets.filter((key) => key === path)).toEqual([]);
+    const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+    const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string }> };
+    const other = await googleEnroll('gate-other@example.com', 'gate-other');
+    const otherPath = `v/${version}/profiles/${other.body!.profile.name}/passes.json`;
+    records.set('manifest.json', { body: JSON.stringify({
+      version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
+      artifacts: { profiles: {
+        [name]: { passes: { path, sha256: 'aa', bytes: payload.length } },
+        [other.body!.profile.name]: { passes: { path: otherPath, sha256: 'bb', bytes: 5 } },
+      } },
+    }), etag: 'manifest-2' });
+    records.set(otherPath, { body: 'OTHER', etag: 'other' });
+    const open = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`);
+    const reader = open.body!.getReader();
+    expect((await reader.read()).value?.byteLength).toBe(RELEASE_CHUNK_BYTES);
+    expect((await call(`/api/owner/devices/${listed.devices[0]!.device_id}/revoke`, {
+      'cf-access-jwt-assertion': ownerJwt, origin,
+    }, '{}', 'POST')).status).toBe(200);
+    const unrelated = await protectedCall(other.body!.token, 'GET', `/d/${otherPath}`);
+    expect(unrelated.status).toBe(200);
+    expect(await unrelated.text()).toBe('OTHER');
+    await expect(reader.read()).rejects.toThrow('authorization_closed');
+    const conditional = await call(`/d/${path}`, { authorization: `Bearer ${enrolled.body!.token}`, 'if-none-match': 'artifact' });
+    expect(conditional.status).toBe(401);
+    expect(conditional.status).not.toBe(304);
   });
 });

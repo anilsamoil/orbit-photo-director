@@ -1,0 +1,642 @@
+import type { DeviceEnv } from './device-auth';
+
+export const RELEASE_CHUNK_BYTES = 64 * 1024;
+
+export interface AccountProfile { name: string; displayName: string }
+export interface AccountTarget { id: string; name: string; lat: number; lon: number }
+export interface AccountGrant extends AccountProfile { ownerAccountId: string | null }
+
+export interface AccountInstallation {
+  device_id: string;
+  account_id: string;
+  public_key: string;
+  counter: number;
+  revoked: boolean;
+  provider_revoked: boolean;
+  realm: 'production' | 'fixture';
+  build: string | null;
+  token_hash: string;
+  issued_at: number;
+}
+
+export interface AccountView {
+  account_id: string;
+  generation: number;
+  provider: 'google' | 'apple';
+  issuer: string;
+  subject_hash: string;
+  profile: AccountProfile;
+  grants: AccountProfile[];
+  deleted: boolean;
+  deletion_verifier: string;
+  spare_verifier: string;
+  installation_count: number;
+  log_count: number;
+  targets_by_profile: Record<string, AccountTarget[]>;
+  credential_issued_at: number;
+  realm: 'production' | 'fixture';
+  epoch: number;
+  apple_deleted: boolean;
+  target_revision: number;
+}
+
+interface ReaderRow { accountId: string; revoked: boolean; providerRevoked: boolean }
+
+interface AccountState {
+  view: AccountView;
+  installations: Record<string, AccountInstallation>;
+  readers: Record<string, ReaderRow>;
+  grantsHeld: AccountGrant[];
+  grantsGiven: string[];
+  accessOwners: string[];
+}
+
+interface SyncStore {
+  get<T>(key: string): T | undefined;
+  put<T>(key: string, value: T): void;
+  transactionSync<T>(run: () => T): T;
+}
+
+interface GateHooks {
+  pauseCommit: (() => Promise<void> | null) | null;
+  noteOp: () => void;
+  failOn: () => string | null;
+}
+
+const EMPTY_HOOKS: GateHooks = { pauseCommit: null, noteOp: () => {}, failOn: () => null };
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export class AccountGate {
+  epoch = 0;
+  private readonly hooks: GateHooks;
+
+  constructor(private readonly store: SyncStore, private readonly env: DeviceEnv, hooks: GateHooks = EMPTY_HOOKS) {
+    this.hooks = hooks;
+  }
+
+  private transition<T>(run: () => T): T {
+    this.hooks.noteOp();
+    return this.store.transactionSync(() => {
+      const result = run();
+      const state = this.store.get<AccountState>('account');
+      if (state) this.epoch = state.view.epoch;
+      return result;
+    });
+  }
+
+  private state(): AccountState | undefined {
+    return this.store.get<AccountState>('account');
+  }
+
+  private save(state: AccountState): void {
+    this.store.put('subject', state.view.subject_hash);
+    this.store.put('profile-owner', state.view.profile.name);
+    this.store.put('account', state);
+    this.epoch = state.view.epoch;
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const body = await request.json() as { op: string } & Record<string, unknown>;
+    if (body.op === 'release') return this.release(body);
+    return Response.json(await this.dispatch(body));
+  }
+
+  private async dispatch(body: { op: string } & Record<string, unknown>): Promise<unknown> {
+    switch (body.op) {
+      case 'create': return this.create(body);
+      case 'read': return this.read(body.realm as string);
+      case 'issue': return this.issue(body);
+      case 'load': return this.load(String(body.deviceId), String(body.realm));
+      case 'advance': return this.advance(body);
+      case 'revoke': return this.revoke(String(body.deviceId));
+      case 'provider': return this.provider();
+      case 'retire': return this.retire(Boolean(body.appleDeleted));
+      case 'drop-grant': return this.dropGrant(String(body.profile));
+      case 'add-grant': return this.addGrant(body.grant as AccountGrant);
+      case 'grant-reader': return this.grantReader(body);
+      case 'forget-reader': return this.forgetReader(String(body.deviceId));
+      case 'mark-reader': return this.markReader(String(body.deviceId), body);
+      case 'targets': return await this.targets(body);
+      case 'log': return this.log(String(body.deviceId), Number(body.count));
+      case 'epoch': return { epoch: this.epochOf(String(body.realm)) };
+      default: return { error: 'rejected' };
+    }
+  }
+
+  private live(state: AccountState, realm: string): boolean {
+    return state.view.realm === realm && !state.view.deleted;
+  }
+
+  private create(body: Record<string, unknown>): unknown {
+    const realm = String(body.realm);
+    try {
+      return this.transition(() => {
+        const existing = this.state();
+        if (existing) return { ok: false as const, reason: 'exists' as const, account: this.viewOf(existing) };
+        const view = body.view as AccountView;
+        if (view.realm !== realm) return { ok: false as const, reason: 'realm' as const };
+        const state: AccountState = { view, installations: {}, readers: {}, grantsHeld: [], grantsGiven: [], accessOwners: [] };
+        this.save(state);
+        return { ok: true as const, account: this.viewOf(state) };
+      });
+    } catch {
+      return { ok: false as const, reason: 'failed' as const };
+    }
+  }
+
+  private viewOf(state: AccountState): AccountView {
+    const view = clone(state.view);
+    view.grants = state.grantsHeld.map((grant) => ({ name: grant.name, displayName: grant.displayName }));
+    view.targets_by_profile = { [view.profile.name]: clone(state.view.targets_by_profile[view.profile.name] ?? []) };
+    return view;
+  }
+
+  private read(realm: string): unknown {
+    const state = this.state();
+    if (!state || state.view.realm !== realm) return { ok: false as const };
+    return {
+      ok: true as const, account: this.viewOf(state), grantsHeld: clone(state.grantsHeld),
+      grantsGiven: [...state.grantsGiven], installations: clone(state.installations),
+    };
+  }
+
+  private issue(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const realm = String(body.realm);
+      if (!state || !this.live(state, realm)) return { ok: false as const, reason: 'deleted' as const };
+      if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
+      const installation = body.installation as AccountInstallation;
+      if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
+      state.installations[installation.device_id] = installation;
+      state.readers[installation.device_id] = { accountId: state.view.account_id, revoked: false, providerRevoked: false };
+      state.view.installation_count += 1;
+      state.view.credential_issued_at = installation.issued_at;
+      this.save(state);
+      return { ok: true as const, account: this.viewOf(state), accessOwners: [...state.accessOwners] };
+    });
+  }
+
+  private load(deviceId: string, realm: string): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state || state.view.realm !== realm) return { kind: 'none' as const };
+      const installation = state.installations[deviceId];
+      if (!installation || installation.realm !== realm) return { kind: 'none' as const };
+      if (state.view.deleted || installation.revoked) return { kind: 'deleted' as const, account: this.viewOf(state), installation: clone(installation) };
+      if (installation.provider_revoked) return { kind: 'provider' as const, account: this.viewOf(state), installation: clone(installation) };
+      return { kind: 'live' as const, account: this.viewOf(state), installation: clone(installation) };
+    });
+  }
+
+  private advance(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const realm = String(body.realm);
+      const deviceId = String(body.deviceId);
+      if (!state || state.view.realm !== realm) return { kind: 'none' as const };
+      const installation = state.installations[deviceId];
+      if (!installation || installation.revoked || installation.realm !== realm) {
+        return state?.view.deleted ? { kind: 'deleted' as const } : { kind: 'none' as const };
+      }
+      if (state.view.deleted) return { kind: 'deleted' as const, account: this.viewOf(state), installation: clone(installation) };
+      const counter = Number(body.counter);
+      if (!Number.isSafeInteger(counter) || counter <= installation.counter || counter > installation.counter + 10_000) {
+        return { kind: 'reject' as const };
+      }
+      if (installation.provider_revoked) return { kind: 'provider' as const, account: this.viewOf(state), installation: clone(installation) };
+      installation.counter = counter;
+      if (typeof body.build === 'string') installation.build = body.build;
+      this.save(state);
+      return { kind: 'live' as const, account: this.viewOf(state), installation: clone(installation) };
+    });
+  }
+
+  private revoke(deviceId: string): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const installation = state?.installations[deviceId];
+      if (!state || !installation) return { ok: false as const };
+      installation.revoked = true;
+      const reader = state.readers[deviceId];
+      if (reader) reader.revoked = true;
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const, accessOwners: [...state.accessOwners], accountId: state.view.account_id };
+    });
+  }
+
+  private provider(): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state) return { ok: false as const, deviceIds: [] as string[], accessOwners: [] as string[] };
+      const deviceIds = Object.keys(state.installations);
+      for (const installation of Object.values(state.installations)) installation.provider_revoked = true;
+      for (const reader of Object.values(state.readers)) {
+        if (reader.accountId === state.view.account_id) reader.providerRevoked = true;
+      }
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const, deviceIds, accessOwners: [...state.accessOwners] };
+    });
+  }
+
+  private retire(appleDeleted: boolean): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state) return { ok: false as const };
+      state.view.deleted = true;
+      state.view.apple_deleted = state.view.apple_deleted || appleDeleted;
+      state.view.grants = [];
+      state.grantsHeld = [];
+      state.view.epoch += 1;
+      for (const installation of Object.values(state.installations)) installation.revoked = true;
+      for (const reader of Object.values(state.readers)) reader.revoked = true;
+      this.save(state);
+      return { ok: true as const, grantees: [...state.grantsGiven], profile: state.view.profile.name, generation: state.view.generation, subjectHash: state.view.subject_hash, appleDeleted: state.view.apple_deleted };
+    });
+  }
+
+  private dropGrant(profile: string): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state) return { ok: false as const };
+      state.grantsHeld = state.grantsHeld.filter((grant) => grant.name !== profile);
+      state.accessOwners = state.grantsHeld.flatMap((grant) => grant.ownerAccountId ? [grant.ownerAccountId] : []);
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const };
+    });
+  }
+
+  private addGrant(grant: AccountGrant): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state || state.view.deleted) return { ok: false as const };
+      state.grantsHeld = state.grantsHeld.filter((item) => item.name !== grant.name);
+      state.grantsHeld.push(grant);
+      if (grant.ownerAccountId && !state.accessOwners.includes(grant.ownerAccountId)) state.accessOwners.push(grant.ownerAccountId);
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const, installations: clone(state.installations) };
+    });
+  }
+
+  private grantReader(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state || state.view.deleted || state.view.profile.name !== body.profile) return { ok: false as const };
+      const accountId = String(body.accountId);
+      if (!state.grantsGiven.includes(accountId)) state.grantsGiven.push(accountId);
+      const deviceIds = body.deviceIds as string[];
+      for (const deviceId of deviceIds) {
+        state.readers[deviceId] = { accountId, revoked: false, providerRevoked: Boolean(body.providerRevoked) };
+      }
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const };
+    });
+  }
+
+  private forgetReader(deviceId: string): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state || !state.readers[deviceId]) return { ok: false as const };
+      const accountId = state.readers[deviceId].accountId;
+      delete state.readers[deviceId];
+      if (!Object.values(state.readers).some((reader) => reader.accountId === accountId)) {
+        state.grantsGiven = state.grantsGiven.filter((id) => id !== accountId);
+      }
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const };
+    });
+  }
+
+  private markReader(deviceId: string, body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const reader = state?.readers[deviceId];
+      if (!state || !reader) return { ok: false as const };
+      if (body.revoked === true) reader.revoked = true;
+      if (body.providerRevoked === true) reader.providerRevoked = true;
+      state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const };
+    });
+  }
+
+  private async targets(body: Record<string, unknown>): Promise<unknown> {
+    const realm = String(body.realm);
+    const deviceId = String(body.deviceId);
+    const name = String(body.profile);
+    if (body.method === 'GET') {
+      return this.transition(() => this.readTargets(realm, deviceId, name));
+    }
+    const previous = this.transition(() => {
+      const state = this.state();
+      if (!state || state.view.realm !== realm) return null;
+      return clone(state.view.targets_by_profile[state.view.profile.name] ?? []);
+    });
+    if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
+    const saved = this.transition(() => this.writeTargets(realm, deviceId, name, body.targets as AccountTarget[], body.revision));
+    if (!saved.ok) return { ...saved, previous };
+    return saved;
+  }
+
+  private readTargets(realm: string, deviceId: string, name: string): unknown {
+    const state = this.state();
+    if (!state || !this.allows(state, realm, deviceId, name)) return { ok: false as const };
+    return { ok: true as const, targets: clone(state.view.targets_by_profile[name] ?? []), revision: state.view.target_revision };
+  }
+
+  private writeTargets(realm: string, deviceId: string, name: string, targets: AccountTarget[], revision: unknown): { ok: true; targets: AccountTarget[] } | { ok: false; conflict?: boolean; previous?: AccountTarget[] } {
+    const state = this.state();
+    if (!state || !this.allows(state, realm, deviceId, name)) return { ok: false };
+    if (typeof revision === 'number' && revision !== state.view.target_revision) return { ok: false, conflict: true };
+    const next = { ...state.view.targets_by_profile, [name]: targets };
+    const total = Object.values(next).reduce((sum, rows) => sum + rows.length, 0);
+    if (total > 200) return { ok: false };
+    state.view.targets_by_profile = next;
+    state.view.target_revision += 1;
+    state.view.epoch += 1;
+    this.save(state);
+    return { ok: true, targets };
+  }
+
+  private allows(state: AccountState, realm: string, deviceId: string, name: string): boolean {
+    if (!this.live(state, realm) || state.view.profile.name !== name) return false;
+    const reader = state.readers[deviceId];
+    if (!reader || reader.revoked || reader.providerRevoked) return false;
+    if (reader.accountId === state.view.account_id) return true;
+    return state.grantsGiven.includes(reader.accountId);
+  }
+
+  private log(deviceId: string, count: number): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const installation = state?.installations[deviceId];
+      if (!state || !installation || installation.revoked || installation.provider_revoked || state.view.deleted) return { ok: false as const, reason: 'reject' as const };
+      if (state.view.log_count + count > 500) return { ok: false as const, reason: 'quota' as const };
+      state.view.log_count += count;
+      this.save(state);
+      return { ok: true as const };
+    });
+  }
+
+  private epochOf(realm: string): number {
+    const state = this.state();
+    if (!state || state.view.realm !== realm) return -1;
+    return state.view.epoch;
+  }
+
+  private async release(body: Record<string, unknown>): Promise<Response> {
+    const realm = String(body.realm);
+    const deviceId = String(body.deviceId);
+    const profile = body.profile === null ? null : String(body.profile);
+    const admitted = this.transition(() => this.admitRelease(realm, deviceId, profile));
+    if (admitted === null) return new Response(null, { status: 404, headers: { 'cache-control': 'private, no-store' } });
+    return this.streamFrom(body, admitted);
+  }
+
+  private admitRelease(realm: string, deviceId: string, profile: string | null): number | null {
+    const state = this.state();
+    if (!state || state.view.realm !== realm || state.view.deleted) return null;
+    if (profile === null) {
+      const installation = state.installations[deviceId];
+      if (!installation || installation.revoked || installation.provider_revoked) return null;
+      return state.view.epoch;
+    }
+    if (profile === state.view.profile.name) return this.allows(state, realm, deviceId, profile) ? state.view.epoch : null;
+    const held = state.grantsHeld.some((grant) => grant.name === profile);
+    const installation = state.installations[deviceId];
+    if (!held || !installation || installation.revoked || installation.provider_revoked) return null;
+    return state.view.epoch;
+  }
+
+  private async streamFrom(body: Record<string, unknown>, snapshot: number): Promise<Response> {
+    const key = String(body.key);
+    const head = Boolean(body.head);
+    const headers = new Headers({ 'cache-control': 'private, no-store' });
+    let described: { etag: string; size: number; httpMetadata?: { contentType?: string } } | null = null;
+    try {
+      described = await this.env.SITE.head(key);
+    } catch {
+      return new Response(null, { status: 503, headers });
+    }
+    if (!described) return new Response(null, { status: 404, headers });
+    headers.set('content-type', described.httpMetadata?.contentType ?? 'application/octet-stream');
+    headers.set('etag', described.etag);
+    const inbound = new Headers(body.headers as HeadersInit);
+    if (this.epoch !== snapshot) return new Response(null, { status: 404, headers });
+    if (head) return new Response(null, { status: 200, headers });
+    const offered = inbound.get('if-none-match');
+    if (offered && offered === described.etag) return new Response(null, { status: 304, headers });
+    const range = byteRange(inbound.get('range'), described.size);
+    if (inbound.get('range') && !range) return new Response(null, { status: 416, headers });
+    let object: R2ObjectBody | null;
+    try {
+      object = await this.env.SITE.get(key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
+    } catch {
+      return new Response(null, { status: 503, headers });
+    }
+    if (!object) return new Response(null, { status: 404, headers });
+    const reader = readerFrom(object).getReader();
+    let carry: Uint8Array | null = null;
+    const first = await takeChunk(reader, carry);
+    carry = first.rest;
+    if (this.epoch !== snapshot) {
+      await reader.cancel();
+      return new Response(null, { status: 404, headers });
+    }
+    let pending = first.chunk;
+    const stream = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        if (pending) {
+          const handing = pending;
+          pending = null;
+          if (this.epoch !== snapshot) {
+            controller.error(new Error('authorization_closed'));
+            return;
+          }
+          controller.enqueue(handing);
+          return;
+        }
+        const next = await takeChunk(reader, carry);
+        carry = next.rest;
+        if (this.epoch !== snapshot) {
+          controller.error(new Error('authorization_closed'));
+          return;
+        }
+        if (!next.chunk) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(next.chunk);
+      },
+    }, { highWaterMark: 0 });
+    if (range) {
+      headers.set('content-range', `bytes ${range.offset}-${range.offset + range.length - 1}/${described.size}`);
+      return new Response(stream, { status: 206, headers });
+    }
+    return new Response(stream, { status: 200, headers });
+  }
+}
+
+function concat(parts: Uint8Array[]): Uint8Array {
+  const size = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const merged = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    merged.set(part, offset);
+    offset += part.byteLength;
+  }
+  return merged;
+}
+
+async function takeChunk(reader: ReadableStreamDefaultReader<Uint8Array>, carry: Uint8Array | null): Promise<{ chunk: Uint8Array | null; rest: Uint8Array | null }> {
+  const parts: Uint8Array[] = [];
+  if (carry && carry.byteLength > 0) parts.push(carry);
+  let total = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  if (total >= RELEASE_CHUNK_BYTES) {
+    const merged = concat(parts);
+    return { chunk: merged.subarray(0, RELEASE_CHUNK_BYTES), rest: merged.subarray(RELEASE_CHUNK_BYTES) };
+  }
+  while (total < RELEASE_CHUNK_BYTES) {
+    const next = await reader.read();
+    if (next.done) break;
+    parts.push(next.value);
+    total += next.value.byteLength;
+  }
+  if (parts.length === 0 || total === 0) return { chunk: null, rest: null };
+  const merged = concat(parts);
+  const size = Math.min(RELEASE_CHUNK_BYTES, merged.byteLength);
+  return { chunk: merged.subarray(0, size), rest: merged.byteLength > size ? merged.subarray(size) : null };
+}
+
+function readerFrom(object: { body?: unknown; text?: () => Promise<string> }): ReadableStream<Uint8Array> {
+  if (object.body instanceof ReadableStream) return object.body as ReadableStream<Uint8Array>;
+  const encoded = typeof object.body === 'string' ? new TextEncoder().encode(object.body) : new Uint8Array();
+  let offset = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= encoded.byteLength) {
+        controller.close();
+        return;
+      }
+      const end = Math.min(offset + RELEASE_CHUNK_BYTES, encoded.byteLength);
+      controller.enqueue(encoded.subarray(offset, end));
+      offset = end;
+    },
+  }, { highWaterMark: 0 });
+}
+
+function byteRange(header: string | null, size: number): { offset: number; length: number } | null {
+  if (!header) return null;
+  const match = /^bytes=(\d+)-(\d+)$/.exec(header);
+  if (!match?.[1] || !match[2]) return null;
+  const offset = Number(match[1]);
+  const end = Number(match[2]);
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(end) || offset > end || offset >= size) return null;
+  return { offset, length: Math.min(end, size - 1) - offset + 1 };
+}
+
+class MemoryStore implements SyncStore {
+  private map = new Map<string, unknown>();
+  constructor(private readonly directory: AccountDirectory) {}
+
+  get<T>(key: string): T | undefined {
+    const value = this.map.get(key);
+    return value === undefined ? undefined : clone(value as T);
+  }
+
+  put<T>(key: string, value: T): void {
+    if (this.directory.failOn === key) throw new Error('commit failed');
+    this.map.set(key, clone(value));
+  }
+
+  transactionSync<T>(run: () => T): T {
+    const snapshot = new Map(this.map);
+    try {
+      return run();
+    } catch (error) {
+      this.map = snapshot;
+      throw error;
+    }
+  }
+
+  dump(): Map<string, unknown> {
+    return new Map(this.map);
+  }
+}
+
+class DoStore implements SyncStore {
+  constructor(private readonly storage: DurableObjectStorage) {}
+
+  get<T>(key: string): T | undefined {
+    return this.storage.kv.get<T>(key);
+  }
+
+  put<T>(key: string, value: T): void {
+    this.storage.kv.put(key, value);
+  }
+
+  transactionSync<T>(run: () => T): T {
+    return this.storage.transactionSync(run);
+  }
+}
+
+export class AccountDirectory {
+  ops = 0;
+  failOn: string | null = null;
+  pauseCommit: (() => Promise<void>) | null = null;
+  private readonly objects = new Map<string, { gate: AccountGate; store: MemoryStore }>();
+
+  constructor(private readonly env: DeviceEnv) {}
+
+  namespace(): DurableObjectNamespace {
+    return {
+      idFromName: (name: string) => name as unknown as DurableObjectId,
+      get: (id: DurableObjectId) => {
+        const name = String(id);
+        return { fetch: (input: RequestInfo | URL, init?: RequestInit) => this.fetch(name, input, init) };
+      },
+    } as unknown as DurableObjectNamespace;
+  }
+
+  dumps(): Map<string, unknown>[] {
+    return [...this.objects.values()].map((entry) => entry.store.dump());
+  }
+
+  private object(name: string): AccountGate {
+    const found = this.objects.get(name);
+    if (found) return found.gate;
+    const store = new MemoryStore(this);
+    const gate = new AccountGate(store, this.env, {
+      pauseCommit: () => this.pauseCommit?.() ?? null,
+      noteOp: () => { this.ops += 1; },
+      failOn: () => this.failOn,
+    });
+    this.objects.set(name, { gate, store });
+    return gate;
+  }
+
+  private fetch(name: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    return this.object(name).fetch(new Request(input, init));
+  }
+}
+
+export class DeviceAccount implements DurableObject {
+  private readonly gate: AccountGate;
+
+  constructor(state: DurableObjectState, env: DeviceEnv) {
+    this.gate = new AccountGate(new DoStore(state.storage), env);
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return this.gate.fetch(request);
+  }
+}

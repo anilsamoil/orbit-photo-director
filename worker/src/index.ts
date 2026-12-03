@@ -24,6 +24,7 @@ import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
 import { handleDeviceRequest, handleOwnerDeviceRequest, isOwnerDevicePath, isUngatedDevicePath } from './device-auth';
+export { DeviceAccount } from './device-account';
 
 export interface Env {
   SITE: R2Bucket;
@@ -36,6 +37,7 @@ export interface Env {
   ACCESS_SERVICE_TOKEN_CLIENT_IDS?: string;
   ACCESS_ALLOWED_EMAILS?: string;
   ACCESS_OWNER_SUBJECTS?: string;
+  DEVICE_ACCOUNTS?: DurableObjectNamespace;
   DEVICE_ENROLL_AUD?: string;
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
