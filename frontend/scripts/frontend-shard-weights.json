@@ -42,6 +42,7 @@
   "test/forecast-frame.test.ts": 0.618,
   "test/freeze-date.test.ts": 0.497,
   "test/frontend-shards.test.ts": 0.472,
+  "test/geo-ir-tiles.test.ts": 0.004,
   "test/geojson-properties.test.ts": 0.428,
   "test/help.test.ts": 0.737,
   "test/host-urls.test.ts": 0.366,
