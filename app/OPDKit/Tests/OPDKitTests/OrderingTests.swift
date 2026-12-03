@@ -76,7 +76,7 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   let pointer = opened.url.appendingPathComponent(AccountLayout.currentPointer(first))
   try Data(#"{"slots":[]}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: first) == nil)
+  #expect(try await reopened.installedPlan(for: first)?.version == planA.version)
   #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
   #expect(try generationVersions(url: opened.url, account: first) == [planA.version.rawValue])
   #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
@@ -128,7 +128,10 @@ func crashesAroundThePointerKeepAVerifiedPlan() async throws {
   let middle = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
   await transport.prepare(middle, account: account, profile: profile)
   _ = try await engine.sync(.foreground)
-  let newest = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["pier"]))
+  let third = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["pier"]))
+  await transport.prepare(third, account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let newest = try publishedPlan(version: "20261203T120300Z", profile: profileBody(["bay"]))
   await transport.prepare(newest, account: account, profile: profile)
   opened.root.probe.set { event in
     if case .beforeRemove(let path) = event, path.contains("/generations/") { throw InstallInterruption() }

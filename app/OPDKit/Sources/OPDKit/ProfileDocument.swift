@@ -17,13 +17,13 @@ public struct ValidatedProfileDocument: Sendable, Equatable {
 
 enum ProfileDocumentParser {
   static func parse(_ data: Data, profile: ProfileID) throws -> ValidatedProfileDocument {
-    let value: JSONValue
+    let value: Any
     do {
-      value = try JSONValue.parse(data)
+      value = try JSON.value(from: data)
     } catch {
       throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
     }
-    guard let object = value.objectValue, let targets = object["targets"]?.arrayValue else {
+    guard let object = JSON.object(value), let targets = JSON.array(object["targets"] ?? NSNull()) else {
       throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
     }
     guard object["removedCuratedIds"] != nil, object["removedCuratedUpdatedAt"] != nil else {
@@ -72,20 +72,20 @@ enum ProfileDocumentParser {
     return (1...days(in: month, year: year)).contains(day)
   }
 
-  private static func validateTarget(_ value: JSONValue, profile: ProfileID) throws {
-    guard let fields = value.objectValue,
-      let id = fields["id"]?.stringValue,
+  private static func validateTarget(_ value: Any, profile: ProfileID) throws {
+    guard let fields = JSON.object(value),
+      let id = JSON.string(fields["id"] ?? NSNull()),
       personalID(id, profile: profile.rawValue),
-      let name = fields["name"]?.stringValue,
+      let name = JSON.string(fields["name"] ?? NSNull()),
       !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-      name.count <= 200,
-      let lat = fields["lat"]?.finiteDouble,
+      name.utf16.count <= 200,
+      let lat = JSON.number(fields["lat"] ?? NSNull()),
       (-90...90).contains(lat),
-      let lon = fields["lon"]?.finiteDouble,
+      let lon = JSON.number(fields["lon"] ?? NSNull()),
       (-180...180).contains(lon),
-      let priority = JSONIntegers.exact(fields["priority"]),
+      let priority = JSON.integer(fields["priority"] ?? NSNull()),
       (1...10).contains(priority),
-      let createdAt = fields["createdAt"]?.stringValue,
+      let createdAt = JSON.string(fields["createdAt"] ?? NSNull()),
       validTimestamp(createdAt)
     else {
       throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
@@ -114,16 +114,16 @@ enum ProfileDocumentParser {
     }
   }
 
-  private static func removedPair(_ object: [String: JSONValue]) throws -> (ids: [String]?, updatedAt: String?) {
-    let idsValue = object["removedCuratedIds"] ?? .null
-    let timeValue = object["removedCuratedUpdatedAt"] ?? .null
-    if case .null = idsValue, case .null = timeValue { return (nil, nil) }
-    guard let rawIDs = idsValue.arrayValue, let updatedAt = timeValue.stringValue, validTimestamp(updatedAt) else {
+  private static func removedPair(_ object: [String: Any]) throws -> (ids: [String]?, updatedAt: String?) {
+    let idsValue = object["removedCuratedIds"] ?? NSNull()
+    let timeValue = object["removedCuratedUpdatedAt"] ?? NSNull()
+    if JSON.isNull(idsValue), JSON.isNull(timeValue) { return (nil, nil) }
+    guard let rawIDs = JSON.array(idsValue), let updatedAt = JSON.string(timeValue), validTimestamp(updatedAt) else {
       throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
     }
     var ids: [String] = []
     for id in rawIDs {
-      guard let text = id.stringValue, removedID(text) else {
+      guard let text = JSON.string(id), removedID(text) else {
         throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
       }
       ids.append(text)

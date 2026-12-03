@@ -218,7 +218,7 @@ func retentionKeepsCarriedProfilesAndTheOutbox() async throws {
     _ = try await engine.sync(.foreground)
   }
   #expect(try generationVersions(url: opened.url, account: account) == [
-    "20261203T120000Z", "20261203T120200Z", "20261203T120300Z",
+    "20261203T120100Z", "20261203T120200Z", "20261203T120300Z",
   ])
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == body)

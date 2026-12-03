@@ -65,14 +65,11 @@ func pointerRenameFailureDoesNotServeThePreparedGeneration() async throws {
   let pointerURL = opened.url.appendingPathComponent(AccountLayout.currentPointer(account))
   let during = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: pointerURL)) as? [String: Any])
   #expect(during["version"] as? String == older.version.rawValue)
-  let pending = opened.url.appendingPathComponent(AccountLayout.pointerNext(account))
-  #expect(FileManager.default.fileExists(atPath: pending.path))
+  #expect(try await opened.store.versionFloor(for: account) == older.version)
   opened.root.probe.set(nil)
-  #expect(try await opened.store.installedPlan(for: account)?.version == newer.version)
-  #expect(!FileManager.default.fileExists(atPath: pending.path))
-  let repaired = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: pointerURL)) as? [String: Any])
-  #expect((repaired["generation"] as? String)?.contains("-") == true)
-  #expect(repaired["version"] as? String == newer.version.rawValue)
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  #expect(try await reopened.installedPlan(for: account)?.version == older.version)
+  #expect(try await reopened.versionFloor(for: account) == older.version)
 }
 
 @Test("reopening the store does not reuse the attempt counter as a generation name")
@@ -301,8 +298,8 @@ func protectionPrecedesBytes() throws {
   #expect(protect < bytes)
 }
 
-@Test("a root reached through an ancestor symlink is refused")
-func ancestorSymlinkIsRefused() throws {
+@Test("a root under a symlinked ancestor can be opened")
+func ancestorSymlinkStillOpensTheRealDirectory() throws {
   let base = FileManager.default.temporaryDirectory.appendingPathComponent("opd-ancestor-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: base) }
   let real = base.appendingPathComponent("real")
@@ -310,8 +307,284 @@ func ancestorSymlinkIsRefused() throws {
   let link = base.appendingPathComponent("link")
   try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
   let root = DirectoryFileRoot(root: link.appendingPathComponent("store"), availability: StorageGate(true))
-  #expect(throws: StoreFailure.self) {
-    try root.write(Data("pwned".utf8), to: "note")
+  try root.write(Data("kept".utf8), to: "note")
+  #expect(try Data(contentsOf: real.appendingPathComponent("store/note")) == Data("kept".utf8))
+}
+
+@Test("a rocket-emoji launch label does not block sync")
+func rocketEmojiArtifactDoesNotBlockSync() async throws {
+  let passes = Data(#"[{"target_name":"\ud83d\ude80 Falcon"}]"#.utf8)
+  try PlanManifestParser.validate(key: "passes", data: passes)
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  var fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let path = "v/\(fixture.version.rawValue)/passes.json"
+  fixture.artifacts[path] = passes
+  var object = try #require(try JSONSerialization.jsonObject(with: fixture.manifest) as? [String: Any])
+  var artifacts = try #require(object["artifacts"] as? [String: Any])
+  var entry = try #require(artifacts["passes"] as? [String: Any])
+  entry["bytes"] = passes.count
+  entry["sha256"] = SHA256.hex(of: passes)
+  artifacts["passes"] = entry
+  object["artifacts"] = artifacts
+  fixture.manifest = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 1))
+  let stored = try await opened.store.artifactBytes(account: account, named: "passes")
+  let parsed = try #require(try JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
+  #expect(parsed.first?["target_name"] as? String == "🚀 Falcon")
+}
+
+@Test("personal target names use the worker UTF-16 limit")
+func personalTargetNameUsesUTF16Units() throws {
+  let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  let fixture = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("fixtures/name-utf16.json")))
+  let object = try #require(fixture as? [String: Any])
+  let accepted = try #require(object["accepted"] as? String)
+  let rejected = try #require(object["rejected"] as? String)
+  #expect(accepted.utf16.count == 200)
+  #expect(rejected.utf16.count == 202)
+  let alpha = try requireProfile("alpha")
+  let within = profileBodyNamed(accepted)
+  #expect(try ProfileDocumentParser.parse(within, profile: alpha).targetCount == 1)
+  #expect(throws: PlanRejection.self) {
+    try ProfileDocumentParser.parse(profileBodyNamed(rejected), profile: alpha)
   }
-  #expect(!FileManager.default.fileExists(atPath: real.appendingPathComponent("store/note").path))
+}
+
+@Test("a slash in a nested profile artifact does not skip the grant check")
+func nestedProfileArtifactStillRequiresAGrant() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let current = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(current, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let personal = Data("[]".utf8)
+  var object = try #require(try JSONSerialization.jsonObject(with: current.manifest) as? [String: Any])
+  var artifacts = try #require(object["artifacts"] as? [String: Any])
+  artifacts["profiles"] = [
+    "alpha": [
+      "nested/name": [
+        "bytes": personal.count,
+        "path": "v/\(current.version.rawValue)/personal.json",
+        "sha256": SHA256.hex(of: personal),
+      ],
+    ],
+  ]
+  object["artifacts"] = artifacts
+  object["version"] = "20261203T120100Z"
+  let version = try #require(PlanVersion("20261203T120100Z"))
+  var bodies = current.artifacts
+  for (path, body) in current.artifacts {
+    let renamed = path.replacingOccurrences(of: current.version.rawValue, with: version.rawValue)
+    bodies[renamed] = body
+  }
+  bodies["v/\(version.rawValue)/personal.json"] = personal
+  let manifestText = String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
+    .replacingOccurrences(of: current.version.rawValue, with: version.rawValue)
+  let incoming = PublishedFixture(
+    version: version,
+    manifest: Data(manifestText.utf8),
+    artifacts: bodies,
+    paths: bodies.keys.sorted(),
+    profile: current.profile
+  )
+  await transport.prepare(incoming, account: account, profile: profile, grants: [])
+  let rejected = try await engine.sync(.timer)
+  #expect(rejected == .rejected(reason: "ungranted-artifact:profiles/alpha/nested/name", updateNeeded: false, activation: 1))
+  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+}
+
+@Test("duplicate manifest keys do not crash and do not replace the plan")
+func duplicateManifestKeysLeaveTheVerifiedPlan() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let current = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(current, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let text = String(decoding: current.manifest, as: UTF8.self)
+  let duplicated = text.replacingOccurrences(of: "\"passes\":", with: "\"passes\":{},\"passes\":")
+  let incoming = PublishedFixture(
+    version: current.version,
+    manifest: Data(duplicated.utf8),
+    artifacts: current.artifacts,
+    paths: current.paths,
+    profile: current.profile
+  )
+  await transport.prepare(incoming, account: account, profile: profile)
+  let rejected = try await engine.sync(.timer)
+  #expect(rejected == .rejected(reason: "duplicate-key", updateNeeded: true, activation: 1))
+  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+}
+
+@Test("a wrong pointer leaves the verified generation in place")
+func wrongPointerDoesNotDeleteTheVerifiedGeneration() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let pointer = opened.url.appendingPathComponent(AccountLayout.currentPointer(account))
+  try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
+  #expect(try generationVersions(url: opened.url, account: account) == [fixture.version.rawValue])
+}
+
+@Test("a failed sign-out does not leave the activation live")
+func failedSignOutClearsTheLiveActivation() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  opened.root.probe.set { event in
+    if case .beforeRename(let path) = event, path == AccountLayout.session { throw StoreFailure.io("session") }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.clearActiveSession()
+  }
+  #expect(try await opened.store.activation().accountID == nil)
+  let transport = FixtureTransport()
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  #expect(try await engine.sync(.foreground) == .noActiveSession)
+}
+
+@Test("a locked session read is not cached as signed out")
+func lockedSessionReadIsNotCached() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  opened.gate.set(false)
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  await #expect(throws: StoreFailure.storageUnavailable) {
+    _ = try await reopened.activation()
+  }
+  opened.gate.set(true)
+  #expect(try await reopened.activation().accountID == account)
+}
+
+@Test("a grant revision advance does not serve the previous profile bytes")
+func revisionAdvanceDropsStaleProfileBytes() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let original = profileBody(["reef"])
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: original)
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile, revision: "1")
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let newer = try publishedPlan(version: "20261203T120100Z", profile: original)
+  await transport.prepare(newer, account: account, profile: profile, revision: "2")
+  await transport.failManifest(.unavailable)
+  _ = try await engine.sync(.foreground)
+  #expect(try await opened.store.profile(account: account, profile: profile) == .notInstalled)
+  let generations = opened.url.appendingPathComponent(AccountLayout.generations(account))
+  let names = try FileManager.default.contentsOfDirectory(atPath: generations.path)
+  for name in names {
+    let file = generations.appendingPathComponent(name).appendingPathComponent("profile/\(AccountLayout.encode(profile.rawValue)).json")
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+  }
+}
+
+@Test("switching away and back still serves the first account after its pointer is wrong")
+func switchBackKeepsTheVerifiedPlan() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let first = try requireAccount("acct")
+  let second = try requireAccount("other")
+  let alpha = try requireProfile("alpha")
+  let beta = try requireProfile("beta")
+  let planA = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"], profile: "alpha"))
+  let planB = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"], profile: "beta"))
+  let transport = FixtureTransport()
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: first, profile: alpha)
+  await transport.prepare(planA, account: first, profile: alpha)
+  _ = try await engine.sync(.foreground)
+  try await opened.store.setActiveSession(account: second, profile: beta)
+  await transport.prepare(planB, account: second, profile: beta)
+  _ = try await engine.sync(.foreground)
+  try await opened.store.setActiveSession(account: first, profile: alpha)
+  let pointer = opened.url.appendingPathComponent(AccountLayout.currentPointer(first))
+  try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  #expect(try await reopened.installedPlan(for: first)?.version == planA.version)
+  #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
+}
+
+@Test("a corrupt pointed generation is published again instead of treated as unchanged")
+func corruptPointedGenerationIsRepublished() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  corruptTrack(in: opened.url, account: account, version: fixture.version.rawValue)
+  #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: 1))
+  #expect(try await opened.store.artifactBytes(account: account, named: "track") == knownTrack)
+}
+
+@Test("a leftover pointer.next does not become the current plan")
+func pointerNextIsNotReplayed() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let pointer = opened.url.appendingPathComponent(AccountLayout.currentPointer(account))
+  let original = try Data(contentsOf: pointer)
+  let next = opened.url.appendingPathComponent(AccountLayout.accountDirectory(account)).appendingPathComponent("pointer.next")
+  try Data(#"{"generation":"abcdefabcdefabcd","version":"20261203T130000Z"}"#.utf8).write(to: next)
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  _ = try await reopened.installedPlan(for: account)
+  #expect(try Data(contentsOf: pointer) == original)
+  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
+}
+
+private func profileBodyNamed(_ name: String) -> Data {
+  let escaped = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+  let body = """
+  {"removedCuratedIds":[],"removedCuratedUpdatedAt":"2026-12-03T00:00:00.123Z","targets":[{"createdAt":"2026-12-03T00:00:00.123Z","id":"personal:alpha:reef","lat":12.5,"lon":40.25,"name":"\(escaped)","priority":5}]}
+  """
+  return Data(body.utf8)
 }

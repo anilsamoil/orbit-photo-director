@@ -248,15 +248,10 @@ private enum FileIO {
   }
 
   private static func openDirectory(root: URL, parts: ArraySlice<String>, create: Bool) throws -> Int32 {
-    try refuseAncestorSymlinks(root.path)
-    if !directoryExists(root.path) {
-      guard create else { throw StoreFailure.io("missing root") }
-      if mkdir(root.path, S_IRWXU) != 0, errno != EEXIST { throw StoreFailure.io("root") }
-    }
-    var fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if fd < 0 { throw StoreFailure.io("root") }
+    var fd = try openRoot(root.path, create: create)
     for part in parts {
       var next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      if next < 0, errno == ELOOP || isSymlink(fd, part) { throw StoreFailure.io("symlink") }
       if next < 0, create, errno == ENOENT {
         if mkdirat(fd, part, S_IRWXU) == 0 {
           next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -269,15 +264,34 @@ private enum FileIO {
     return fd
   }
 
-  private static func refuseAncestorSymlinks(_ path: String) throws {
-    guard path.hasPrefix("/") else { throw StoreFailure.io("path") }
-    var current = ""
-    for part in path.split(separator: "/") {
-      current += "/\(part)"
-      var info = stat()
-      if lstat(current, &info) != 0 { return }
-      if (info.st_mode & S_IFMT) == S_IFLNK { throw StoreFailure.io("symlink") }
+  private static func openRoot(_ path: String, create: Bool) throws -> Int32 {
+    if let fd = openResolved(path) { return fd }
+    guard create else { throw StoreFailure.io("missing root") }
+    let parent = (path as NSString).deletingLastPathComponent
+    let name = (path as NSString).lastPathComponent
+    guard parent != path, !name.isEmpty, name != "/" else { throw StoreFailure.io("root") }
+    let parentFD = try openRoot(parent, create: true)
+    if mkdirat(parentFD, name, S_IRWXU) != 0, errno != EEXIST {
+      _ = close(parentFD)
+      throw StoreFailure.io("root")
     }
+    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    _ = close(parentFD)
+    if fd < 0 { throw StoreFailure.io("symlink") }
+    return fd
+  }
+
+  private static func openResolved(_ path: String) -> Int32? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    defer { free(resolved) }
+    let fd = open(resolved, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    return fd >= 0 ? fd : nil
+  }
+
+  private static func isSymlink(_ parent: Int32, _ name: String) -> Bool {
+    var info = stat()
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+    return (info.st_mode & S_IFMT) == S_IFLNK
   }
 
   private static func exists(_ parent: Int32, _ name: String) -> Bool {

@@ -1,60 +1,23 @@
 import CoreFoundation
 import Foundation
 
-enum JSONParseError: Error {
-  case invalid
-}
-
-enum JSONValue: Equatable {
-  case object([String: JSONValue])
-  case array([JSONValue])
-  case string(String)
-  case int(Int)
-  case double(Double)
-  case bool(Bool)
-  case null
-
-  var objectValue: [String: JSONValue]? {
-    if case .object(let value) = self { return value }
-    return nil
+enum JSONScan {
+  struct Result {
+    var duplicateKeys: Bool
+    var bytesByPath: [String: Int]
   }
 
-  var arrayValue: [JSONValue]? {
-    if case .array(let value) = self { return value }
-    return nil
-  }
-
-  var stringValue: String? {
-    if case .string(let value) = self { return value }
-    return nil
-  }
-
-  var boolValue: Bool? {
-    if case .bool(let value) = self { return value }
-    return nil
-  }
-
-  var finiteDouble: Double? {
-    switch self {
-    case .double(let value):
-      return value.isFinite ? value : nil
-    case .int(let value):
-      return Double(value)
-    default:
-      return nil
-    }
-  }
-
-  static func parse(_ data: Data) throws -> JSONValue {
-    var parser = JSONParser(bytes: Array(data))
-    return try parser.parse()
+  static func scan(_ data: Data) -> Result {
+    var scanner = Scanner(bytes: Array(data))
+    let found = (try? scanner.scanDocument()) ?? Result(duplicateKeys: false, bytesByPath: [:])
+    return found
   }
 }
 
 enum JSONIntegers {
-  static func exact(_ value: JSONValue?) -> Int? {
-    guard let value, case .int(let number) = value, number >= 0 else { return nil }
-    return number
+  static func exact(_ value: Any?) -> Int? {
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    return Int(exactly: number.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
   }
 }
 
@@ -89,8 +52,7 @@ enum JSON {
   }
 
   static func integer(_ value: Any) -> Int? {
-    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
-    return Int(exactly: number.doubleValue).flatMap { $0 >= 0 ? $0 : nil }
+    JSONIntegers.exact(value)
   }
 
   static func number(_ value: Any) -> Double? {
@@ -101,122 +63,188 @@ enum JSON {
   }
 }
 
-private struct JSONParser {
+private struct Scanner {
   var bytes: [UInt8]
   var index = 0
 
-  mutating func parse() throws -> JSONValue {
-    let value = try parseValue(depth: 0)
+  mutating func scanDocument() throws -> JSONScan.Result {
+    var result = JSONScan.Result(duplicateKeys: false, bytesByPath: [:])
+    try parseValue(into: &result)
     skip()
-    guard index == bytes.count else { throw JSONParseError.invalid }
-    return value
+    return result
   }
 
-  private mutating func parseValue(depth: Int) throws -> JSONValue {
-    guard depth < 32 else { throw JSONParseError.invalid }
+  private mutating func parseValue(into result: inout JSONScan.Result) throws {
     skip()
-    guard index < bytes.count else { throw JSONParseError.invalid }
+    guard index < bytes.count else { throw ScanError.invalid }
     switch bytes[index] {
     case UInt8(ascii: "n"):
       try literal("null")
-      return .null
     case UInt8(ascii: "t"):
       try literal("true")
-      return .bool(true)
     case UInt8(ascii: "f"):
       try literal("false")
-      return .bool(false)
     case UInt8(ascii: "\""):
-      return .string(try parseString())
+      _ = try parseString()
     case UInt8(ascii: "{"):
-      return .object(try parseObject(depth: depth))
+      try parseObject(into: &result)
     case UInt8(ascii: "["):
-      return .array(try parseArray(depth: depth))
+      try parseArray(into: &result)
     case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"):
-      return try parseNumber()
+      _ = try parseNumber()
     default:
-      throw JSONParseError.invalid
+      throw ScanError.invalid
     }
   }
 
-  private mutating func parseObject(depth: Int) throws -> [String: JSONValue] {
+  private mutating func parseObject(into result: inout JSONScan.Result) throws {
     index += 1
     skip()
-    var object: [String: JSONValue] = [:]
-    if take(UInt8(ascii: "}")) { return object }
+    var keys: Set<String> = []
+    var path: String?
+    var byteCount: Int?
+    if take(UInt8(ascii: "}")) {
+      record(path: path, bytes: byteCount, into: &result)
+      return
+    }
     while true {
       let key = try parseString()
+      if !keys.insert(key).inserted { result.duplicateKeys = true }
       skip()
-      guard take(UInt8(ascii: ":")) else { throw JSONParseError.invalid }
-      guard object[key] == nil else { throw JSONParseError.invalid }
-      object[key] = try parseValue(depth: depth + 1)
+      guard take(UInt8(ascii: ":")) else { throw ScanError.invalid }
+      if key == "path" {
+        skip()
+        if index < bytes.count, bytes[index] == UInt8(ascii: "\"") {
+          path = try parseString()
+        } else {
+          try parseValue(into: &result)
+        }
+      } else if key == "bytes" {
+        skip()
+        if let integer = try parseIntegerLiteral() {
+          byteCount = integer
+        } else {
+          try parseValue(into: &result)
+        }
+      } else {
+        try parseValue(into: &result)
+      }
       skip()
-      if take(UInt8(ascii: "}")) { return object }
-      guard take(UInt8(ascii: ",")) else { throw JSONParseError.invalid }
+      if take(UInt8(ascii: "}")) {
+        record(path: path, bytes: byteCount, into: &result)
+        return
+      }
+      guard take(UInt8(ascii: ",")) else { throw ScanError.invalid }
       skip()
     }
   }
 
-  private mutating func parseArray(depth: Int) throws -> [JSONValue] {
+  private mutating func parseArray(into result: inout JSONScan.Result) throws {
     index += 1
     skip()
-    var values: [JSONValue] = []
-    if take(UInt8(ascii: "]")) { return values }
+    if take(UInt8(ascii: "]")) { return }
     while true {
-      values.append(try parseValue(depth: depth + 1))
+      try parseValue(into: &result)
       skip()
-      if take(UInt8(ascii: "]")) { return values }
-      guard take(UInt8(ascii: ",")) else { throw JSONParseError.invalid }
+      if take(UInt8(ascii: "]")) { return }
+      guard take(UInt8(ascii: ",")) else { throw ScanError.invalid }
       skip()
     }
+  }
+
+  private func record(path: String?, bytes: Int?, into result: inout JSONScan.Result) {
+    guard let path, let bytes else { return }
+    result.bytesByPath[path] = bytes
   }
 
   private mutating func parseString() throws -> String {
-    guard take(UInt8(ascii: "\"")) else { throw JSONParseError.invalid }
-    var decoded: [UInt8] = []
+    guard take(UInt8(ascii: "\"")) else { throw ScanError.invalid }
+    var units: [UInt16] = []
     while index < bytes.count {
       let byte = bytes[index]
       index += 1
-      if byte == UInt8(ascii: "\"") {
-        guard let text = String(bytes: decoded, encoding: .utf8) else { throw JSONParseError.invalid }
-        return text
-      }
+      if byte == UInt8(ascii: "\"") { return String(utf16CodeUnits: units, count: units.count) }
       if byte == UInt8(ascii: "\\") {
-        guard index < bytes.count else { throw JSONParseError.invalid }
+        guard index < bytes.count else { throw ScanError.invalid }
         let escaped = bytes[index]
         index += 1
         switch escaped {
         case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"):
-          decoded.append(escaped)
+          units.append(UInt16(escaped))
         case UInt8(ascii: "b"):
-          decoded.append(0x08)
+          units.append(0x08)
         case UInt8(ascii: "f"):
-          decoded.append(0x0C)
+          units.append(0x0C)
         case UInt8(ascii: "n"):
-          decoded.append(0x0A)
+          units.append(0x0A)
         case UInt8(ascii: "r"):
-          decoded.append(0x0D)
+          units.append(0x0D)
         case UInt8(ascii: "t"):
-          decoded.append(0x09)
+          units.append(0x09)
         case UInt8(ascii: "u"):
-          let scalar = try unicodeEscape()
-          var buffer: [UInt8] = []
-          buffer.append(contentsOf: String(scalar).utf8)
-          decoded.append(contentsOf: buffer)
+          let code = try unicodeUnit()
+          units.append(code)
+          if (0xD800...0xDBFF).contains(code) {
+            guard index + 1 < bytes.count, bytes[index] == UInt8(ascii: "\\"), bytes[index + 1] == UInt8(ascii: "u") else {
+              throw ScanError.invalid
+            }
+            index += 2
+            units.append(try unicodeUnit())
+          }
         default:
-          throw JSONParseError.invalid
+          throw ScanError.invalid
         }
       } else if byte < 0x20 {
-        throw JSONParseError.invalid
+        throw ScanError.invalid
       } else {
-        decoded.append(byte)
+        let text = String(decoding: [byte], as: UTF8.self)
+        if byte < 0x80 {
+          units.append(UInt16(byte))
+        } else {
+          index -= 1
+          let scalar = try utf8Scalar()
+          var pair: [UInt16] = []
+          pair.reserveCapacity(2)
+          scalar.utf16.forEach { pair.append($0) }
+          units.append(contentsOf: pair)
+        }
+        _ = text
       }
     }
-    throw JSONParseError.invalid
+    throw ScanError.invalid
   }
 
-  private mutating func unicodeEscape() throws -> Unicode.Scalar {
-    guard index + 4 <= bytes.count else { throw JSONParseError.invalid }
+  private mutating func utf8Scalar() throws -> Unicode.Scalar {
+    guard index < bytes.count else { throw ScanError.invalid }
+    let first = bytes[index]
+    let width: Int
+    let bits: UInt32
+    if first & 0xE0 == 0xC0 {
+      width = 2
+      bits = UInt32(first & 0x1F)
+    } else if first & 0xF0 == 0xE0 {
+      width = 3
+      bits = UInt32(first & 0x0F)
+    } else if first & 0xF8 == 0xF0 {
+      width = 4
+      bits = UInt32(first & 0x07)
+    } else {
+      throw ScanError.invalid
+    }
+    guard index + width <= bytes.count else { throw ScanError.invalid }
+    var value = bits
+    for offset in 1..<width {
+      let next = bytes[index + offset]
+      guard next & 0xC0 == 0x80 else { throw ScanError.invalid }
+      value = (value << 6) | UInt32(next & 0x3F)
+    }
+    index += width
+    guard let scalar = Unicode.Scalar(value) else { throw ScanError.invalid }
+    return scalar
+  }
+
+  private mutating func unicodeUnit() throws -> UInt16 {
+    guard index + 4 <= bytes.count else { throw ScanError.invalid }
     var code = 0
     for _ in 0..<4 {
       let byte = bytes[index]
@@ -230,54 +258,68 @@ private struct JSONParser {
       case UInt8(ascii: "A")...UInt8(ascii: "F"):
         code += Int(byte - UInt8(ascii: "A")) + 10
       default:
-        throw JSONParseError.invalid
+        throw ScanError.invalid
       }
     }
-    guard let scalar = Unicode.Scalar(code), code < 0xD800 || code > 0xDFFF else { throw JSONParseError.invalid }
-    return scalar
+    return UInt16(code)
   }
 
-  private mutating func parseNumber() throws -> JSONValue {
+  private mutating func parseIntegerLiteral() throws -> Int? {
+    guard index < bytes.count else { return nil }
     let start = index
-    if take(UInt8(ascii: "-")) && index >= bytes.count { throw JSONParseError.invalid }
-    guard index < bytes.count, isDigit(bytes[index]) else { throw JSONParseError.invalid }
+    if bytes[index] == UInt8(ascii: "-") { return nil }
+    if bytes[index] == UInt8(ascii: "0") {
+      index += 1
+    } else if (UInt8(ascii: "1")...UInt8(ascii: "9")).contains(bytes[index]) {
+      while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) { index += 1 }
+    } else {
+      return nil
+    }
+    if index < bytes.count, bytes[index] == UInt8(ascii: ".") || bytes[index] == UInt8(ascii: "e") || bytes[index] == UInt8(ascii: "E") {
+      index = start
+      return nil
+    }
+    let literal = String(decoding: bytes[start..<index], as: UTF8.self)
+    return Int(literal)
+  }
+
+  private mutating func parseNumber() throws {
+    if take(UInt8(ascii: "-")) && index >= bytes.count { throw ScanError.invalid }
+    guard index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) else { throw ScanError.invalid }
     if bytes[index] == UInt8(ascii: "0") {
       index += 1
     } else {
-      while index < bytes.count, isDigit(bytes[index]) { index += 1 }
+      while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) { index += 1 }
     }
-    var fraction = false
     if index < bytes.count, bytes[index] == UInt8(ascii: ".") {
-      fraction = true
       index += 1
-      guard index < bytes.count, isDigit(bytes[index]) else { throw JSONParseError.invalid }
-      while index < bytes.count, isDigit(bytes[index]) { index += 1 }
+      guard index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) else { throw ScanError.invalid }
+      while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) { index += 1 }
     }
     if index < bytes.count, bytes[index] == UInt8(ascii: "e") || bytes[index] == UInt8(ascii: "E") {
-      fraction = true
       index += 1
       if index < bytes.count, bytes[index] == UInt8(ascii: "+") || bytes[index] == UInt8(ascii: "-") { index += 1 }
-      guard index < bytes.count, isDigit(bytes[index]) else { throw JSONParseError.invalid }
-      while index < bytes.count, isDigit(bytes[index]) { index += 1 }
+      guard index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) else { throw ScanError.invalid }
+      while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) { index += 1 }
     }
-    let literal = try text(start, index)
-    if fraction {
-      guard let value = Double(literal), value.isFinite else { throw JSONParseError.invalid }
-      return .double(value)
-    }
-    guard let value = Int(literal) else { throw JSONParseError.invalid }
-    return .int(value)
   }
 
   private mutating func literal(_ text: String) throws {
     for byte in text.utf8 {
-      guard index < bytes.count, bytes[index] == byte else { throw JSONParseError.invalid }
+      guard index < bytes.count, bytes[index] == byte else { throw ScanError.invalid }
       index += 1
     }
   }
 
   private mutating func skip() {
-    while index < bytes.count, isSpace(bytes[index]) { index += 1 }
+    while index < bytes.count {
+      let byte = bytes[index]
+      if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+        index += 1
+      } else {
+        break
+      }
+    }
   }
 
   private mutating func take(_ byte: UInt8) -> Bool {
@@ -285,17 +327,8 @@ private struct JSONParser {
     index += 1
     return true
   }
+}
 
-  private func text(_ start: Int, _ end: Int) throws -> String {
-    guard let value = String(bytes: bytes[start..<end], encoding: .utf8) else { throw JSONParseError.invalid }
-    return value
-  }
-
-  private func isDigit(_ byte: UInt8) -> Bool {
-    (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
-  }
-
-  private func isSpace(_ byte: UInt8) -> Bool {
-    byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D
-  }
+private enum ScanError: Error {
+  case invalid
 }

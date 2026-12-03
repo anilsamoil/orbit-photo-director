@@ -31,31 +31,47 @@ struct PlanManifest: Equatable, Sendable {
   func artifact(at path: String) -> ArtifactRef? {
     artifacts.first { $0.path == path }
   }
+
+  func served(granting profileIDs: Set<String>) -> PlanManifest {
+    let artifacts = artifacts.filter { artifact in
+      guard let owner = PlanManifestParser.profileOwner(artifact.key) else { return true }
+      return profileIDs.contains(owner)
+    }
+    return PlanManifest(
+      version: version,
+      generatedAt: generatedAt,
+      tleEpoch: tleEpoch,
+      artifacts: artifacts,
+      bytes: PlanManifestParser.omittingRevoked(bytes, granting: profileIDs)
+    )
+  }
 }
 
 enum PlanManifestParser {
   static let requiredKeys = ["passes", "top5", "top_24h", "track", "status", "targets", "tracked"]
 
   static func parse(_ data: Data) throws -> PlanManifest {
-    let root: JSONValue
+    let scanned = JSONScan.scan(data)
+    if scanned.duplicateKeys { throw PlanRejection.unreadable("duplicate-key") }
+    let value: Any
     do {
-      root = try JSONValue.parse(data)
+      value = try JSON.value(from: data)
     } catch {
       throw PlanRejection.unreadable("unreadable-manifest")
     }
-    guard let object = root.objectValue else { throw PlanRejection.unreadable("unreadable-manifest") }
-    guard let versionText = object["version"]?.stringValue else { throw PlanRejection.missing("version") }
+    guard let object = JSON.object(value) else { throw PlanRejection.unreadable("unreadable-manifest") }
+    guard let versionText = JSON.string(object["version"] ?? NSNull()) else { throw PlanRejection.missing("version") }
     guard let version = PlanVersion(versionText) else {
       throw PlanRejection(reason: "bad-version", updateNeeded: true, backsOff: true)
     }
     guard let generatedAt = nonEmpty(object["generated_at"]) else { throw PlanRejection.missing("generated_at") }
     guard let tleEpoch = nonEmpty(object["tle_epoch"]) else { throw PlanRejection.missing("tle_epoch") }
-    guard let freshness = object["freshness"]?.objectValue else { throw PlanRejection.missing("freshness") }
-    guard freshness["tle_hours"]?.finiteDouble != nil else { throw PlanRejection.missing("freshness.tle_hours") }
-    guard freshness["cloud_hours"]?.finiteDouble != nil else { throw PlanRejection.missing("freshness.cloud_hours") }
-    guard freshness["ok"]?.boolValue != nil else { throw PlanRejection.missing("freshness.ok") }
-    guard let artifactsObject = object["artifacts"]?.objectValue else { throw PlanRejection.missing("artifacts") }
-    let artifacts = try artifactRefs(artifactsObject, version: version)
+    guard let freshness = JSON.object(object["freshness"] ?? NSNull()) else { throw PlanRejection.missing("freshness") }
+    guard JSON.number(freshness["tle_hours"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.tle_hours") }
+    guard JSON.number(freshness["cloud_hours"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.cloud_hours") }
+    guard JSON.boolean(freshness["ok"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.ok") }
+    guard let artifactsObject = JSON.object(object["artifacts"] ?? NSNull()) else { throw PlanRejection.missing("artifacts") }
+    let artifacts = try artifactRefs(artifactsObject, version: version, bytesByPath: scanned.bytesByPath)
     for key in requiredKeys where !artifacts.contains(where: { $0.key == key }) {
       throw PlanRejection.missing("artifacts.\(key)")
     }
@@ -69,60 +85,88 @@ enum PlanManifestParser {
   }
 
   static func validate(key: String, data: Data) throws {
-    let value: JSONValue
+    let value: Any
     do {
-      value = try JSONValue.parse(data)
+      value = try JSON.value(from: data)
     } catch {
       throw PlanRejection.unreadable("unreadable-artifact:\(key)")
     }
     switch key {
     case "passes", "top5", "top_24h", "targets":
-      guard value.arrayValue != nil else { throw PlanRejection.unreadable("unreadable-artifact:\(key)") }
+      guard JSON.array(value) != nil else { throw PlanRejection.unreadable("unreadable-artifact:\(key)") }
     case "status", "tracked":
-      guard value.objectValue != nil else { throw PlanRejection.unreadable("unreadable-artifact:\(key)") }
+      guard JSON.object(value) != nil else { throw PlanRejection.unreadable("unreadable-artifact:\(key)") }
     case "track":
-      guard let track = value.objectValue, nonEmpty(track["tle_epoch"]) != nil else {
+      guard let track = JSON.object(value), nonEmpty(track["tle_epoch"]) != nil else {
         throw PlanRejection.missing("track.tle_epoch")
       }
-      guard let tle = track["tle"]?.objectValue, nonEmpty(tle["line1"]) != nil, nonEmpty(tle["line2"]) != nil else {
+      guard let tle = JSON.object(track["tle"] ?? NSNull()), nonEmpty(tle["line1"]) != nil, nonEmpty(tle["line2"]) != nil else {
         throw PlanRejection.missing("track.tle")
       }
     default:
-      break
+      if profileOwner(key) != nil, JSON.array(value) == nil, JSON.object(value) == nil {
+        throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+      }
     }
   }
 
   static func profileOwner(_ key: String) -> String? {
-    let parts = key.split(separator: "/")
-    guard parts.count == 3, parts[0] == "profiles" else { return nil }
-    return String(parts[1])
+    let parts = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    guard parts.count >= 2, parts[0] == "profiles", !parts[1].isEmpty, !parts[1].contains("/") else { return nil }
+    return parts[1]
   }
 
-  private static func artifactRefs(_ object: [String: JSONValue], version: PlanVersion) throws -> [ArtifactRef] {
+  static func omittingRevoked(_ data: Data, granting profileIDs: Set<String>) -> Data {
+    guard var object = try? JSON.object(JSON.value(from: data)),
+      var artifacts = JSON.object(object["artifacts"] ?? NSNull())
+    else { return data }
+    if var profiles = JSON.object(artifacts["profiles"] ?? NSNull()) {
+      for name in profiles.keys where !profileIDs.contains(name) {
+        profiles.removeValue(forKey: name)
+      }
+      if profiles.isEmpty {
+        artifacts.removeValue(forKey: "profiles")
+      } else {
+        artifacts["profiles"] = profiles
+      }
+    }
+    object["artifacts"] = artifacts
+    return (try? JSON.data(from: object)) ?? data
+  }
+
+  private static func artifactRefs(
+    _ object: [String: Any],
+    version: PlanVersion,
+    bytesByPath: [String: Int]
+  ) throws -> [ArtifactRef] {
     var refs: [ArtifactRef] = []
+    var seen: Set<String> = []
     for key in object.keys.sorted() {
       if key == "profiles" {
-        guard let profiles = object[key]?.objectValue else { throw PlanRejection.unreadable("unreadable-manifest") }
+        guard let profiles = JSON.object(object[key] ?? NSNull()) else { throw PlanRejection.unreadable("unreadable-manifest") }
         for profile in profiles.keys.sorted() {
-          guard ProfileID(profile) != nil, let block = profiles[profile]?.objectValue else {
+          guard ProfileID(profile) != nil, let block = JSON.object(profiles[profile] ?? NSNull()) else {
             throw PlanRejection.unreadable("unreadable-manifest")
           }
           for logical in block.keys.sorted() {
-            refs.append(try ref(key: "profiles/\(profile)/\(logical)", value: block[logical] ?? .null, version: version))
+            let flat = "profiles/\(profile)/\(logical)"
+            guard seen.insert(flat).inserted else { throw PlanRejection.unreadable("duplicate-key") }
+            refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, bytesByPath: bytesByPath))
           }
         }
       } else {
-        refs.append(try ref(key: key, value: object[key] ?? .null, version: version))
+        guard seen.insert(key).inserted else { throw PlanRejection.unreadable("duplicate-key") }
+        refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, bytesByPath: bytesByPath))
       }
     }
     return refs.sorted { $0.path < $1.path }
   }
 
-  private static func ref(key: String, value: JSONValue, version: PlanVersion) throws -> ArtifactRef {
-    guard let entry = value.objectValue,
-      let path = entry["path"]?.stringValue,
-      let sha = entry["sha256"]?.stringValue,
-      let byteCount = JSONIntegers.exact(entry["bytes"])
+  private static func ref(key: String, value: Any, version: PlanVersion, bytesByPath: [String: Int]) throws -> ArtifactRef {
+    guard let entry = JSON.object(value),
+      let path = JSON.string(entry["path"] ?? NSNull()),
+      let sha = JSON.string(entry["sha256"] ?? NSNull()),
+      let byteCount = bytesByPath[path]
     else {
       throw PlanRejection.missing("artifacts.\(key)")
     }
@@ -141,8 +185,8 @@ enum PlanManifestParser {
     return ArtifactRef(key: key, path: path, sha256: sha, byteCount: byteCount)
   }
 
-  private static func nonEmpty(_ value: JSONValue?) -> String? {
-    guard let text = value?.stringValue, !text.isEmpty else { return nil }
+  private static func nonEmpty(_ value: Any?) -> String? {
+    guard let value, let text = JSON.string(value), !text.isEmpty else { return nil }
     return text
   }
 }

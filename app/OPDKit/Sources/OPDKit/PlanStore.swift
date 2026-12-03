@@ -4,6 +4,7 @@ import Foundation
 public actor PlanStore {
   private let files: DirectoryFileRoot
   private let clock: any OPDClock
+  private let keptGenerations = 3
   private var session = Activation.signedOut
   private var sessionLoaded = false
   private var recovered = false
@@ -62,9 +63,17 @@ public actor PlanStore {
     try loadSession()
     let token = nextToken()
     let activation = Activation(token: token, accountID: nil, profileID: nil)
-    try writeJSON(["token": Int(token), "account": NSNull(), "profile": NSNull()], AccountLayout.session)
+    do {
+      try writeJSON(["token": Int(token), "account": NSNull(), "profile": NSNull()], AccountLayout.session)
+    } catch {
+      session = Activation.signedOut
+      sessionLoaded = true
+      live.removeAll()
+      throw error
+    }
     session = activation
     sessionLoaded = true
+    live.removeAll()
     return session
   }
 
@@ -75,45 +84,41 @@ public actor PlanStore {
 
   public func installedPlan(for account: AccountID) throws -> InstalledPlan? {
     try recoverIfNeeded()
-    guard let record = readPointer(account), let generation = servedGeneration(account, record) else { return nil }
-    let manifestBytes = try files.read(manifestPath(account, generation))
-    let manifest = try PlanManifestParser.parse(manifestBytes)
+    let authorization = try readAuthorization(account)
+    guard let verified = selectGeneration(account, authorization) else { return nil }
+    let served = verified.manifest.served(granting: Set(authorization.grants.keys))
+    var hashes: [String: String] = [:]
+    for artifact in served.artifacts { hashes[artifact.key] = artifact.sha256 }
     return InstalledPlan(
-      version: manifest.version,
-      generatedAt: manifest.generatedAt,
-      tleEpoch: manifest.tleEpoch,
-      artifactSHA256: Dictionary(uniqueKeysWithValues: manifest.artifacts.map { ($0.key, $0.sha256) }),
-      manifestBytes: manifestBytes
+      version: served.version,
+      generatedAt: served.generatedAt,
+      tleEpoch: served.tleEpoch,
+      artifactSHA256: hashes,
+      manifestBytes: served.bytes
     )
   }
 
   public func retainedVersions(for account: AccountID) throws -> [PlanVersion] {
     try recoverIfNeeded()
-    guard let record = readPointer(account) else { return [] }
-    var seen: Set<String> = []
-    var versions: [PlanVersion] = []
-    for id in referencedGenerations(record) where seen.insert(id).inserted {
-      if let version = generationVersion(account, id) { versions.append(version) }
-    }
-    return versions.sorted(by: >)
+    let authorization = try readAuthorization(account)
+    return verifiedGenerations(account, authorization).map(\.version).sorted(by: >)
   }
 
   public func profile(account: AccountID, profile: ProfileID) throws -> ProfileAvailability {
     try recoverIfNeeded()
     let authorization = try readAuthorization(account)
-    if !files.exists(AccountLayout.authorization(account)) && readPointer(account) == nil { return .notInstalled }
+    if !files.exists(AccountLayout.authorization(account)) && verifiedGenerations(account, authorization).isEmpty {
+      return .notInstalled
+    }
     guard confirmed(profile.rawValue, authorization) else { return .removed }
-    guard let record = readPointer(account) else { return .notInstalled }
-    if let ref = record.profiles[profile.rawValue], generationReady(account, ref.generation, expectedSHA: nil) {
-      return try document(account: account, profile: profile, ref: ref)
-    }
-    if let previous = record.previous, generationReady(account, previous, expectedSHA: nil) {
-      let path = AccountLayout.profileFile(generationID: previous, account: account, profile: profile.rawValue)
-      if let data = try? files.read(path), let parsed = try? ProfileDocumentParser.parse(data, profile: profile) {
-        return .document(parsed)
-      }
-    }
-    return .notInstalled
+    guard let verified = selectGeneration(account, authorization),
+      let seal = verified.profiles[profile.rawValue],
+      revisionCurrent(profile.rawValue, seal.revision, authorization)
+    else { return .notInstalled }
+    let path = AccountLayout.profileFile(generationID: verified.id, account: account, profile: profile.rawValue)
+    let data = try files.read(path)
+    guard SHA256.hex(of: data) == seal.sha256 else { throw StoreFailure.corrupt }
+    return .document(try ProfileDocumentParser.parse(data, profile: profile))
   }
 
   public func servingSnapshot() throws -> ServingSnapshot? {
@@ -135,12 +140,10 @@ public actor PlanStore {
     if let owner = PlanManifestParser.profileOwner(key), !confirmed(owner, authorization) {
       throw StoreFailure.missingArtifact
     }
-    guard let record = readPointer(account), let generation = servedGeneration(account, record) else {
-      throw StoreFailure.noPlan
-    }
-    let manifest = try PlanManifestParser.parse(try files.read(manifestPath(account, generation)))
-    guard let artifact = manifest.artifacts.first(where: { $0.key == key }) else { throw StoreFailure.missingArtifact }
-    let data = try files.read("\(AccountLayout.generation(account, generation))/files/\(artifact.path)")
+    guard let verified = selectGeneration(account, authorization) else { throw StoreFailure.noPlan }
+    let served = verified.manifest.served(granting: Set(authorization.grants.keys))
+    guard let artifact = served.artifacts.first(where: { $0.key == key }) else { throw StoreFailure.missingArtifact }
+    let data = try files.read("\(AccountLayout.generation(account, verified.id))/files/\(artifact.path)")
     guard data.count == artifact.byteCount, SHA256.hex(of: data) == artifact.sha256 else { throw StoreFailure.corrupt }
     return data
   }
@@ -188,6 +191,7 @@ public actor PlanStore {
     }
     stored.grants = grants
     try writeAuthorization(stored, account)
+    try scrubProfiles(account, stored)
     return .applied
   }
 
@@ -231,11 +235,11 @@ public actor PlanStore {
         return .rejected(PlanRejection(reason: "ungranted-artifact:\(artifact.key)", updateNeeded: false, backsOff: false))
       }
     }
-    let current = readPointer(account)
-    var bindings: [String: DocumentRef] = [:]
-    if let current {
-      for (id, ref) in current.profiles where id != profile.rawValue && confirmed(id, authorization) && generationReady(account, ref.generation, expectedSHA: nil) {
-        bindings[id] = ref
+    let carried = selectGeneration(account, authorization)
+    var bindings: [String: (sha: String, revision: String)] = [:]
+    if let carried {
+      for (id, seal) in carried.profiles where id != profile.rawValue && revisionCurrent(id, seal.revision, authorization) {
+        bindings[id] = (seal.sha256, seal.revision)
       }
     }
     let granted = confirmed(profile.rawValue, authorization)
@@ -251,20 +255,20 @@ public actor PlanStore {
     if case .body(let body) = download, granted {
       let parsed = try ProfileDocumentParser.parse(body, profile: profile)
       let digest = SHA256.hex(of: parsed.bytes)
-      if samePublication(current: current, manifest: manifestBytes, version: manifest.version, profile: profile.rawValue, digest: digest) {
+      if samePublication(verified: carried, manifest: manifestBytes, version: manifest.version, profile: profile.rawValue, digest: digest, authorization: authorization) {
         return try unchanged(account, attempt, manifest.version, staging)
       }
-      if let existing = current?.profiles[profile.rawValue], existing.sha256 == digest, generationReady(account, existing.generation, expectedSHA: nil) {
-        bindings[profile.rawValue] = existing
+      if let existing = carried?.profiles[profile.rawValue], existing.sha256 == digest, revisionCurrent(profile.rawValue, existing.revision, authorization) {
+        bindings[profile.rawValue] = (existing.sha256, existing.revision)
       } else {
-        guard let ref = bindDownload(previous: current, profile: profile.rawValue, generation: generation, sha: digest) else {
+        guard bindDownload(previous: carried, profile: profile.rawValue, generation: generation, sha: digest) != nil else {
           return .rejected(PlanRejection(reason: "removed-regrant", updateNeeded: false, backsOff: false))
         }
         profileBytes = parsed.bytes
-        bindings[profile.rawValue] = ref
+        bindings[profile.rawValue] = (digest, authorization.grants[profile.rawValue] ?? authorization.revision)
       }
     } else if !granted,
-      samePublication(current: current, manifest: manifestBytes, version: manifest.version, profile: profile.rawValue, digest: nil)
+      samePublication(verified: carried, manifest: manifestBytes, version: manifest.version, profile: profile.rawValue, digest: nil, authorization: authorization)
     {
       return try unchanged(account, attempt, manifest.version, staging)
     }
@@ -274,38 +278,58 @@ public actor PlanStore {
     if let profileBytes {
       try files.write(profileBytes, to: "\(staging)/profile/\(AccountLayout.encode(profile.rawValue)).json")
     }
+    if let carried {
+      for id in bindings.keys where id != profile.rawValue || profileBytes == nil {
+        let source = AccountLayout.profileFile(generationID: carried.id, account: account, profile: id)
+        let data = try files.read(source)
+        try files.write(data, to: "\(staging)/profile/\(AccountLayout.encode(id)).json")
+      }
+    }
     try files.write(manifestBytes, to: "\(staging)/manifest.json")
     guard admit(account, attempt, activation) else {
       try? files.remove(staging)
       return .staleActivation
     }
-    try audit(account: account, manifest: manifest, manifestBytes: manifestBytes, directory: staging, bindings: bindings, generation: generation)
-    try writeJSON(["generation": generation, "version": manifest.version.rawValue], "\(staging)/sealed.json")
+    try audit(manifest: manifest, manifestBytes: manifestBytes, directory: staging, bindings: bindings)
+    var sealedProfiles: [String: Any] = [:]
+    for (id, seal) in bindings {
+      sealedProfiles[id] = ["revision": seal.revision, "sha256": seal.sha]
+    }
+    try writeJSON(
+      [
+        "generation": generation,
+        "manifestSHA256": SHA256.hex(of: manifestBytes),
+        "profiles": sealedProfiles,
+        "version": manifest.version.rawValue,
+      ],
+      "\(staging)/sealed.json"
+    )
     afterSeal?(staging)
-    try audit(account: account, manifest: manifest, manifestBytes: manifestBytes, directory: staging, bindings: bindings, generation: generation)
+    try audit(manifest: manifest, manifestBytes: manifestBytes, directory: staging, bindings: bindings)
     let destination = AccountLayout.generation(account, generation)
     try files.rename(staging, to: destination)
     guard admit(account, attempt, activation) else { return .staleActivation }
+    guard verifyGeneration(account, generation, authorization) != nil else {
+      return .rejected(PlanRejection.unreadable("unreadable-manifest"))
+    }
+    try writeJSON(
+      [
+        "generation": generation,
+        "manifestSHA256": SHA256.hex(of: manifestBytes),
+        "version": manifest.version.rawValue,
+      ],
+      AccountLayout.currentPointer(account)
+    )
     if authorization.versionFloor == nil || manifest.version > authorization.versionFloor! {
       var raised = authorization
       raised.versionFloor = manifest.version
       try writeAuthorization(raised, account)
     }
-    let record = PublishedRecord(
-      generation: generation,
-      previous: current?.generation,
-      manifestSHA256: SHA256.hex(of: manifestBytes),
-      version: manifest.version,
-      profiles: bindings
-    )
-    try writeJSON(encode(record), AccountLayout.pointerNext(account))
-    try files.renameOver(AccountLayout.pointerNext(account), onto: AccountLayout.currentPointer(account))
-    guard admit(account, attempt, activation) else { return .staleActivation }
     try? files.remove(AccountLayout.diagnostic(account))
     try? files.remove(AccountLayout.backoff(account))
     try? files.remove(AccountLayout.pause(account))
     finishAttempt(account, attempt)
-    try collect(account)
+    try collect(account, authorization)
     return .installed(manifest.version)
   }
 
@@ -346,9 +370,14 @@ public actor PlanStore {
     authorization.grants[profile] != nil
   }
 
-  private func bindDownload(previous: PublishedRecord?, profile: String, generation: String, sha: String) -> DocumentRef? {
+  private func revisionCurrent(_ profile: String, _ revision: String, _ authorization: StoredAuthorization) -> Bool {
+    authorization.grants[profile] == revision
+  }
+
+  private func bindDownload(previous: VerifiedGeneration?, profile: String, generation: String, sha: String) -> DocumentRef? {
     _ = previous
     _ = profile
+    _ = generation
     return DocumentRef(generation: generation, sha256: sha)
   }
 
@@ -361,26 +390,30 @@ public actor PlanStore {
   }
 
   private func samePublication(
-    current: PublishedRecord?,
+    verified: VerifiedGeneration?,
     manifest: Data,
     version: PlanVersion,
     profile: String,
-    digest: String?
+    digest: String?,
+    authorization: StoredAuthorization
   ) -> Bool {
-    guard let current, current.version == version, current.manifestSHA256 == SHA256.hex(of: manifest) else { return false }
-    if let digest { return current.profiles[profile]?.sha256 == digest }
-    return current.profiles[profile] == nil
+    guard let verified, verified.version == version, verified.manifestSHA256 == SHA256.hex(of: manifest) else { return false }
+    if let digest {
+      return verified.profiles[profile]?.sha256 == digest && revisionCurrent(profile, verified.profiles[profile]?.revision ?? "", authorization)
+    }
+    return verified.profiles[profile] == nil
   }
 
   private func audit(
-    account: AccountID,
     manifest: PlanManifest,
     manifestBytes: Data,
     directory: String,
-    bindings: [String: DocumentRef],
-    generation: String
+    bindings: [String: (sha: String, revision: String)]
   ) throws {
-    guard SHA256.hex(of: try files.read("\(directory)/manifest.json")) == SHA256.hex(of: manifestBytes) else {
+    let manifestOnDisk = try files.read("\(directory)/manifest.json")
+    guard SHA256.hex(of: manifestOnDisk) == SHA256.hex(of: manifestBytes),
+      (try? PlanManifestParser.parse(manifestOnDisk)) != nil
+    else {
       throw PlanRejection.unreadable("unreadable-manifest")
     }
     for artifact in manifest.artifacts {
@@ -390,109 +423,111 @@ public actor PlanStore {
       }
       try PlanManifestParser.validate(key: artifact.key, data: data)
     }
-    for (id, ref) in bindings where ref.generation == generation {
+    for (id, seal) in bindings {
       guard let profile = ProfileID(id) else {
         throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
       }
       let data = try files.read("\(directory)/profile/\(AccountLayout.encode(id)).json")
-      guard SHA256.hex(of: data) == ref.sha256 else {
+      guard SHA256.hex(of: data) == seal.sha else {
         throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
       }
       _ = try ProfileDocumentParser.parse(data, profile: profile)
     }
-    for ref in bindings.values where ref.generation != generation {
-      guard generationReady(account, ref.generation, expectedSHA: nil) else {
-        throw PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
-      }
+  }
+
+  private func selectGeneration(_ account: AccountID, _ authorization: StoredAuthorization) -> VerifiedGeneration? {
+    let verified = verifiedGenerations(account, authorization)
+    if let hint = pointerHint(account),
+      let pointed = verified.first(where: { $0.id == hint }),
+      authorization.versionFloor == nil || pointed.version >= authorization.versionFloor!
+    {
+      return pointed
     }
+    let eligible = verified.filter { authorization.versionFloor == nil || $0.version >= authorization.versionFloor! }
+    if let best = eligible.max(by: { $0.version < $1.version }) { return best }
+    return verified.max(by: { $0.version < $1.version })
   }
 
-  private func servedGeneration(_ account: AccountID, _ record: PublishedRecord) -> String? {
-    if generationReady(account, record.generation, expectedSHA: record.manifestSHA256) { return record.generation }
-    if let previous = record.previous, generationReady(account, previous, expectedSHA: nil) { return previous }
-    return nil
+  private func verifiedGenerations(_ account: AccountID, _ authorization: StoredAuthorization) -> [VerifiedGeneration] {
+    let names = (try? files.children(AccountLayout.generations(account))) ?? []
+    return names.compactMap { verifyGeneration(account, $0, authorization) }
   }
 
-  private func generationReady(_ account: AccountID, _ id: String, expectedSHA: String?) -> Bool {
-    guard AccountLayout.safeGeneration(id) else { return false }
+  private func verifyGeneration(_ account: AccountID, _ id: String, _ authorization: StoredAuthorization) -> VerifiedGeneration? {
+    guard AccountLayout.safeGeneration(id) else { return nil }
     let directory = AccountLayout.generation(account, id)
-    guard files.exists("\(directory)/sealed.json"),
+    guard let seal = readSeal("\(directory)/sealed.json"),
+      seal.generation == id,
       let manifestBytes = try? files.read("\(directory)/manifest.json"),
-      expectedSHA == nil || SHA256.hex(of: manifestBytes) == expectedSHA,
-      let manifest = try? PlanManifestParser.parse(manifestBytes)
-    else { return false }
+      SHA256.hex(of: manifestBytes) == seal.manifestSHA256,
+      let manifest = try? PlanManifestParser.parse(manifestBytes),
+      manifest.version == seal.version
+    else { return nil }
     for artifact in manifest.artifacts {
+      if let owner = PlanManifestParser.profileOwner(artifact.key), !confirmed(owner, authorization) { continue }
       guard let data = try? files.read("\(directory)/files/\(artifact.path)"),
         data.count == artifact.byteCount,
         SHA256.hex(of: data) == artifact.sha256,
         (try? PlanManifestParser.validate(key: artifact.key, data: data)) != nil
-      else { return false }
+      else { return nil }
     }
-    return true
+    for (profile, entry) in seal.profiles where revisionCurrent(profile, entry.revision, authorization) {
+      guard let data = try? files.read("\(directory)/profile/\(AccountLayout.encode(profile)).json"),
+        SHA256.hex(of: data) == entry.sha256,
+        let profileID = ProfileID(profile),
+        (try? ProfileDocumentParser.parse(data, profile: profileID)) != nil
+      else { return nil }
+    }
+    return VerifiedGeneration(
+      id: id,
+      version: manifest.version,
+      manifestSHA256: seal.manifestSHA256,
+      manifest: manifest,
+      manifestBytes: manifestBytes,
+      profiles: seal.profiles
+    )
   }
 
-  private func document(account: AccountID, profile: ProfileID, ref: DocumentRef) throws -> ProfileAvailability {
-    let path = AccountLayout.profileFile(generationID: ref.generation, account: account, profile: profile.rawValue)
-    let data = try files.read(path)
-    guard SHA256.hex(of: data) == ref.sha256 else { throw StoreFailure.corrupt }
-    return .document(try ProfileDocumentParser.parse(data, profile: profile))
-  }
-
-  private func collect(_ account: AccountID) throws {
-    guard let record = readPointer(account) else { return }
-    let keep = Set(referencedGenerations(record))
+  private func collect(_ account: AccountID, _ authorization: StoredAuthorization) throws {
+    let verified = verifiedGenerations(account, authorization).sorted { $0.version > $1.version }
+    var keep = Set(verified.prefix(keptGenerations).map(\.id))
+    if let served = selectGeneration(account, authorization) { keep.insert(served.id) }
+    if let hint = pointerHint(account) { keep.insert(hint) }
     let names = (try? files.children(AccountLayout.generations(account))) ?? []
     for name in names where !keep.contains(name) {
       try files.remove(AccountLayout.generation(account, name))
     }
   }
 
-  private func referencedGenerations(_ record: PublishedRecord) -> [String] {
-    var ids = [record.generation]
-    if let previous = record.previous { ids.append(previous) }
-    ids.append(contentsOf: record.profiles.values.map(\.generation))
-    return ids
+  private func scrubProfiles(_ account: AccountID, _ authorization: StoredAuthorization) throws {
+    let names = (try? files.children(AccountLayout.generations(account))) ?? []
+    for id in names {
+      let directory = AccountLayout.generation(account, id)
+      guard let seal = readSeal("\(directory)/sealed.json") else { continue }
+      for (profile, entry) in seal.profiles where !revisionCurrent(profile, entry.revision, authorization) {
+        try? files.remove("\(directory)/profile/\(AccountLayout.encode(profile)).json")
+      }
+      if let manifest = try? PlanManifestParser.parse(try files.read("\(directory)/manifest.json")) {
+        for artifact in manifest.artifacts {
+          guard let owner = PlanManifestParser.profileOwner(artifact.key), !confirmed(owner, authorization) else { continue }
+          try? files.remove("\(directory)/files/\(artifact.path)")
+        }
+      }
+    }
   }
 
   private func recoverIfNeeded() throws {
     if recovered || !files.protectedStorageAvailable() { return }
-    let names = (try? files.children(AccountLayout.accounts)) ?? []
-    for name in names { try repairAccount(name) }
     recovered = true
+    let names = (try? files.children(AccountLayout.accounts)) ?? []
     for name in names {
-      try collectEncoded(name)
       try? files.remove("accounts/\(name)/staging")
     }
   }
 
-  private func repairAccount(_ encoded: String) throws {
-    let pending = "accounts/\(encoded)/pointer.next"
-    guard files.exists(pending), let record = readPointer(at: pending), generationReady(encoded, record) else { return }
-    try files.renameOver(pending, onto: "accounts/\(encoded)/current.json")
-  }
-
-  private func collectEncoded(_ encoded: String) throws {
-    guard let record = readPointer(at: "accounts/\(encoded)/current.json") else { return }
-    let keep = Set(referencedGenerations(record))
-    let names = (try? files.children("accounts/\(encoded)/generations")) ?? []
-    for name in names where !keep.contains(name) {
-      try files.remove("accounts/\(encoded)/generations/\(name)")
-    }
-  }
-
-  private func generationReady(_ encoded: String, _ record: PublishedRecord) -> Bool {
-    guard AccountLayout.safeGeneration(record.generation) else { return false }
-    let directory = "accounts/\(encoded)/generations/\(record.generation)"
-    guard files.exists("\(directory)/sealed.json"),
-      let manifestBytes = try? files.read("\(directory)/manifest.json"),
-      SHA256.hex(of: manifestBytes) == record.manifestSHA256,
-      (try? PlanManifestParser.parse(manifestBytes)) != nil
-    else { return false }
-    return true
-  }
-
   private func loadSession() throws {
     if sessionLoaded { return }
+    guard files.protectedStorageAvailable() else { throw StoreFailure.storageUnavailable }
     if files.exists(AccountLayout.session) {
       let object = try jsonObject(AccountLayout.session)
       guard let token = JSON.integer(object["token"] ?? NSNull()), token > 0 else { throw StoreFailure.corrupt }
@@ -515,6 +550,34 @@ public actor PlanStore {
       let millis = JSON.integer(object["nextAttemptAt"] ?? NSNull())
     else { return nil }
     return Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
+  }
+
+  private func pointerHint(_ account: AccountID) -> String? {
+    guard let object = try? jsonObject(AccountLayout.currentPointer(account)),
+      let generation = JSON.string(object["generation"] ?? NSNull()),
+      AccountLayout.safeGeneration(generation)
+    else { return nil }
+    return generation
+  }
+
+  private func readSeal(_ relative: String) -> SealDocument? {
+    guard let object = try? jsonObject(relative),
+      let generation = JSON.string(object["generation"] ?? NSNull()),
+      let digest = JSON.string(object["manifestSHA256"] ?? NSNull()),
+      let versionText = JSON.string(object["version"] ?? NSNull()),
+      let version = PlanVersion(versionText)
+    else { return nil }
+    var profiles: [String: ProfileSeal] = [:]
+    if object.keys.contains("profiles"), let raw = JSON.object(object["profiles"] ?? NSNull()) {
+      for (id, value) in raw {
+        guard let entry = JSON.object(value),
+          let sha = JSON.string(entry["sha256"] ?? NSNull()),
+          let revision = JSON.string(entry["revision"] ?? NSNull())
+        else { return nil }
+        profiles[id] = ProfileSeal(sha256: sha, revision: revision)
+      }
+    }
+    return SealDocument(generation: generation, manifestSHA256: digest, version: version, profiles: profiles)
   }
 
   private func readPointer(_ account: AccountID) -> PublishedRecord? {
@@ -635,4 +698,25 @@ public actor PlanStore {
   private func writeJSON(_ object: Any, _ relative: String) throws {
     try files.write(try JSON.data(from: object), to: relative)
   }
+}
+
+private struct ProfileSeal {
+  var sha256: String
+  var revision: String
+}
+
+private struct SealDocument {
+  var generation: String
+  var manifestSHA256: String
+  var version: PlanVersion
+  var profiles: [String: ProfileSeal]
+}
+
+private struct VerifiedGeneration {
+  var id: String
+  var version: PlanVersion
+  var manifestSHA256: String
+  var manifest: PlanManifest
+  var manifestBytes: Data
+  var profiles: [String: ProfileSeal]
 }
