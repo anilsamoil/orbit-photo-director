@@ -57,6 +57,15 @@ describe('geoIRWinBounds', () => {
     ]);
     expect(geoIRSourcesCovering({ west: -10, south: 80, east: 10, north: 85 })).toEqual([]);
   });
+  it('splits an unwrapped view that crosses the dateline before choosing sources', () => {
+    expect(geoIRSourcesCovering({ west: 170, south: -10, east: 190, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+      'himawari',
+    ]);
+    expect(geoIRSourcesCovering({ west: 185, south: -10, east: 200, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+    ]);
+  });
 });
 
 describe('geoIRTileUrl (source-aware)', () => {

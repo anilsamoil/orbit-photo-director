@@ -204,6 +204,31 @@ function lonIntervals(west: number, east: number): Array<readonly [number, numbe
   return [[west, 180], [-180, east]];
 }
 
+/** MapLibre can hand back an unwrapped copy, such as [170, 190] or [185, 200],
+ *  with west still less than or equal to east. Fold that span into [-180, 180)
+ *  and split it at the dateline before comparing it with a win band. */
+function viewLonPieces(west: number, east: number): Array<readonly [number, number]> {
+  let span = east - west;
+  if (span < 0) span += 360;
+  if (span >= 360) return [[-180, 180]];
+  const start = wrapLon(west);
+  if (span === 0) return [[start, start]];
+  const pieces: Array<readonly [number, number]> = [];
+  let cursor = start;
+  let remaining = span;
+  while (remaining > 0) {
+    const room = 180 - cursor;
+    if (remaining <= room) {
+      pieces.push([cursor, cursor + remaining]);
+      break;
+    }
+    pieces.push([cursor, 180]);
+    remaining -= room;
+    cursor = -180;
+  }
+  return pieces;
+}
+
 function intervalsOverlap(a: readonly [number, number], b: readonly [number, number]): boolean {
   return a[0] <= b[1] && b[0] <= a[1];
 }
@@ -227,7 +252,7 @@ export function geoIRSourcesCovering(view: GeoIRView, sources: readonly GeoIRSou
   if (!Number.isFinite(view.west) || !Number.isFinite(view.east) || !Number.isFinite(view.south) || !Number.isFinite(view.north)) {
     return [];
   }
-  const viewLons = lonIntervals(view.west, view.east);
+  const viewLons = viewLonPieces(view.west, view.east);
   return sortedSources(sources).filter((source) => {
     const [west, south, east, north] = geoIRWinBounds(source, sources);
     if (view.north < south || view.south > north) return false;
