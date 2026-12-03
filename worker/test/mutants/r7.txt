@@ -1,90 +1,412 @@
-W-20 r7 mutant run. Base HEAD 0588f4c0be77e6337029f6fdf55fb97a379d090f. Each entry was applied on that tree, the command was run from worker/, and the source was restored. The tree hash is git write-tree of that base plus the mutated worker sources.
+W-20 r8 mutant run. Each patch was applied, the command went red, the source was restored, and the same command went green.
 
 ## unfenced tombstone ignores the reserved generation
+blob: a07574b7acd664753ea4346ceca65424e5a98a37 (worker/src/device-auth.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=dot
-tree: ae1f0a2b36bd2dd10d848f4ecdeb28ecedd530cb
-exit: 1 (RED)
-    1506|     expect(second.response.status).toBe(503);
-       |                                    ^
-    1507|     expect(second.body).toBeNull();
-    1508|     expect((accounts.dumps()[0]?.get('account') as { view: { installat…
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 444ee9e..a07574b 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -503,7 +503,6 @@ async function createAccount(
+         const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+           if (current?.apple_deleted) return stop('lost');
+           if (current?.account_id && current.account_id !== resumed) return stop('lost');
+-          if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
+           if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
+           return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
+         });
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > refuses an unfenced tombstone at the reserved generation
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## revoke does not cancel the R2 reader
+blob: 03bd4ee9aba503bd9e643732c93981e0f8385ce1 (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'cancels a later device-route chunk after revoke' --reporter=dot
-tree: cc9af70347f8afadaebfe76cf82a4144880e069c
-exit: 1 (RED)
-    1281|     expect(canceled).toBe(true);
-       |                      ^
-    1282|     bucket.get = originalGet;
-    1283|   });
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..03bd4ee 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -512,14 +512,12 @@ export class AccountGate {
+       pull: async (controller) => {
+         if (closed()) {
+           controller.error(new Error('authorization_closed'));
+-          await reader.cancel();
+           return;
+         }
+         const next = await takeChunk(reader, carry);
+         carry = next.rest;
+         if (closed()) {
+           controller.error(new Error('authorization_closed'));
+-          await reader.cancel();
+           return;
+         }
+         if (!next.chunk) {
+@@ -687,6 +685,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +748,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > cancels a later device-route chunk after revoke
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## artifact get runs before admission
+blob: 5da7dd4f9a3dd8aa971cb0885773a485f98cb6be (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'denies artifact headers when the installation is revoked during the storage read' --reporter=dot
-tree: c129793fe97e9bc446f26af9d956a3e8beec78a0
-exit: 1 (RED)
-    620|     expect(admitted.status).toBe(200);
-       |                             ^
-    621|     expect(admitted.headers.get('etag')).toBe('"artifact"');
-    622|     await expect(admitted.text()).rejects.toThrow('authorization_close…
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..5da7dd4 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -345,6 +345,7 @@ export class AccountGate {
+     const realm = String(body.realm);
+     const deviceId = String(body.deviceId);
+     const profile = body.profile === null || body.profile === undefined ? null : String(body.profile);
++    if (typeof body.key === 'string' && body.head !== true) await this.env.SITE.get(String(body.key)).catch(() => null);
+     const admitted = this.transition(() => this.admitRelease(realm, deviceId, profile));
+     if (!admitted) return this.denial(404);
+     if (typeof body.key === 'string') {
+@@ -687,6 +688,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +751,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > denies artifact headers when the installation is revoked during the storage read
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## first issuance does not bind the verifiers
+blob: e66667d147b10afedeede10af3be7697682ad44c (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'keeps the spare verifier from the first issuance that commits' --reporter=dot
-tree: b8c375c1f824a5327ec293619df19e15713796c8
-exit: 1 (RED)
-    1415|     expect(view.spare_verifier).toBe(winner.keys.spare_verifier);
-       |                                 ^
-    1416|     expect(view.deletion_verifier).toBe(winner.keys.deletion_verifier);
-    1417|     expect(view.spare_verifier).not.toBe(loser.keys.spare_verifier);
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..e66667d 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -172,11 +172,6 @@ export class AccountGate {
+       if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
+       const installation = body.installation as AccountInstallation;
+       if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
+-      if (state.view.installation_count === 0) {
+-        if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
+-        state.view.deletion_verifier = body.primary;
+-        state.view.spare_verifier = body.spare;
+-      }
+       state.installations[installation.device_id] = installation;
+       state.view.installation_count += 1;
+       state.view.credential_issued_at = installation.issued_at;
+@@ -687,6 +682,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +745,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > keeps the spare verifier from the first issuance that commits
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+## issuance binds the verifiers in a separate transaction
+blob: 7f93107155cb30cdf188ab231dc9f7ef7aabfdc0 (worker/src/device-account.ts)
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'keeps the spare verifier from the first issuance that commits' --reporter=dot
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..7f93107 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -164,6 +164,15 @@ export class AccountGate {
+   }
+ 
+   private async issue(body: Record<string, unknown>): Promise<unknown> {
++    this.transition(() => {
++      const state = this.state();
++      const realm = String(body.realm);
++      if (!state || !this.live(state, realm) || state.view.installation_count !== 0) return;
++      if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return;
++      state.view.deletion_verifier = body.primary;
++      state.view.spare_verifier = body.spare;
++      this.save(state);
++    });
+     if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
+     return this.transition(() => {
+       const state = this.state();
+@@ -172,11 +181,6 @@ export class AccountGate {
+       if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
+       const installation = body.installation as AccountInstallation;
+       if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
+-      if (state.view.installation_count === 0) {
+-        if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
+-        state.view.deletion_verifier = body.primary;
+-        state.view.spare_verifier = body.spare;
+-      }
+       state.installations[installation.device_id] = installation;
+       state.view.installation_count += 1;
+       state.view.credential_issued_at = installation.issued_at;
+@@ -687,6 +691,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +754,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > keeps the spare verifier from the first issuance that commits
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## delayed settlement overwrites a newer tombstone
+blob: 22199214886bb0cf1a6911bacf332980046030a4 (worker/src/device-auth.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone in place' --reporter=dot
-tree: 7d017aa10965008a7a27595becbcb862870e0eba
-exit: 1 (RED)
-    1446|     expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombsto…
-       |                                                        ^
-    1447|   });
-    1448| 
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 444ee9e..2219921 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -843,12 +843,8 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
+   });
+   if (!retired.ok) return reply({ error: 'rejected' }, 401);
+   const generation = retired.generation ?? device.account.generation;
+-  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
+-    if (current?.account_id === device.account.account_id && current.generation === generation) {
+-      const apple = current.apple_deleted === true || retired.appleDeleted === true;
+-      return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+-    }
+-    return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
++  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, () => {
++    return store({ account_id: null, generation, apple_deleted: false }, 'ok');
+   });
+   if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
+   return reply({ ok: true, status: 'pending' }, 202);
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > leaves a newer unbound tombstone in place when a retirement settlement arrives late
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## commas inside quotes split the etag list
+blob: 344148fa8c5ef11a0293a9ca4d93735aa98f9d74 (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=dot
-tree: 90153364e6f9faa771857fa8b3b3f61f377b8a69
-exit: 1 (RED)
-    1151|     expect(comma.status).toBe(304);
-       |                          ^
-    1152|     const starInList = await protectedCall(enrolled.body!.token, 'GET'…
-    1153|     expect(starInList.status).toBe(200);
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..344148f 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -687,6 +687,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -700,7 +703,7 @@ function oneStrongQuoted(header: string, current: string): boolean {
+ }
+ 
+ function weakMatch(header: string, current: string): boolean {
+-  const tags = splitEtags(header);
++  const tags = header.split(',').map((part) => part.trim()).filter((part) => part.length > 0);
+   if (!tags) return false;
+   if (tags.length === 1 && tags[0] === '*') return true;
+   const stored = etagValue(current);
+@@ -747,9 +750,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > requires If-Match and compares validators at HTTP strength
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
-
-## rfc850 uses a fixed 1950 pivot
+## rfc850 starts from the current century
+blob: cfad331827d0113756e1b5b31f736068ec23eed1 (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=dot
-tree: c0576ff64277ca33e2b0fad38224979c07580c72
-exit: 1 (RED)
-    1166|     expect(rolled.status).toBe(304);
-       |                           ^
-    1167|     const asctime = await protectedCall(enrolled.body!.token, 'GET', `…
-    1168|     expect(asctime.status).toBe(304);
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..cfad331 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -687,6 +687,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +750,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(now.getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > requires If-Match and compares validators at HTTP strength
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 
 ## a 304 leaves the R2 body open
+blob: 9d9a0cbe8fbe01817eb9cd4df47bc6a4ae618050 (worker/src/device-account.ts)
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'bounds authorization work and gates HEAD' --reporter=dot
-tree: 0784c20ba9bd12b6de321c6c235649913c06313d
-exit: 1 (RED)
-    1035|     expect(canceled).toBe(true);
-       |                      ^
-    1036|     const dated = await protectedCall(enrolled.body!.token, 'GET', `/d…
-    1037|     expect(dated.status).toBe(304);
-
-⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index 88cdca2..9d9a0cb 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -493,7 +493,6 @@ export class AccountGate {
+     const offered = inbound.get('if-none-match');
+     if (offered !== null) {
+       if (offered.length > 0 && weakMatch(offered, described.httpEtag)) {
+-        await cancelBody(object);
+         return new Response(null, { status: 304, headers });
+       }
+     } else if (notModifiedSince(inbound.get('if-modified-since'), described.uploaded)) {
+@@ -687,6 +686,9 @@ function splitEtags(header: string): string[] | null {
+     if (index >= source.length) break;
+     if (source[index] !== ',') return null;
+     index += 1;
++    let ahead = index;
++    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
++    if (ahead >= source.length) return null;
+   }
+   return tags.length > 0 ? tags : null;
+ }
+@@ -747,9 +749,10 @@ function httpDateMs(header: string): number | null {
+ 
+ function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+   const now = new Date();
+-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
++  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
++  const year = century + yy;
++  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+   return candidate > horizon ? year - 100 : year;
+ }
+red: exit 1
+ Test Files  1 failed (1)
+      Tests  1 failed | 45 skipped (46)
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  test/device-auth.test.ts > device access > bounds authorization work and gates HEAD, range, and conditional reads
+green: exit 0
+ Test Files  1 passed (1)
+      Tests  1 passed | 45 skipped (46)
 

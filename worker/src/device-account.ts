@@ -687,6 +687,9 @@ function splitEtags(header: string): string[] | null {
     if (index >= source.length) break;
     if (source[index] !== ',') return null;
     index += 1;
+    let ahead = index;
+    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
+    if (ahead >= source.length) return null;
   }
   return tags.length > 0 ? tags : null;
 }
@@ -747,9 +750,10 @@ function httpDateMs(header: string): number | null {
 
 function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
   const now = new Date();
-  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
-  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
   const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
+  const century = Math.floor(new Date(horizon).getUTCFullYear() / 100) * 100;
+  const year = century + yy;
+  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
   return candidate > horizon ? year - 100 : year;
 }
 
