@@ -658,14 +658,29 @@ function etagValue(token: string): { weak: boolean; tag: string } | null {
   return { weak, tag };
 }
 
+const EMPTY_LIST_LIMIT = 8;
+
 function splitEtags(header: string): string[] | null {
   const source = header.trim();
   if (source === '*') return ['*'];
   const tags: string[] = [];
   let index = 0;
-  while (index < source.length) {
+  let empties = 0;
+  let needSeparator = false;
+  const skip = () => {
     while (source[index] === ' ' || source[index] === '\t') index += 1;
+  };
+  while (index < source.length) {
+    skip();
     if (index >= source.length) break;
+    if (source[index] === ',') {
+      empties += 1;
+      if (empties > EMPTY_LIST_LIMIT) return null;
+      index += 1;
+      needSeparator = false;
+      continue;
+    }
+    if (needSeparator) return null;
     let weak = false;
     if (source.startsWith('W/', index)) {
       weak = true;
@@ -683,21 +698,13 @@ function splitEtags(header: string): string[] | null {
     if (source[index] !== '"') return null;
     index += 1;
     tags.push(`${weak ? 'W/' : ''}"${tag}"`);
-    while (source[index] === ' ' || source[index] === '\t') index += 1;
-    if (index >= source.length) break;
-    if (source[index] !== ',') return null;
-    index += 1;
-    let ahead = index;
-    while (source[ahead] === ' ' || source[ahead] === '\t') ahead += 1;
-    if (ahead >= source.length) return null;
+    needSeparator = true;
   }
   return tags.length > 0 ? tags : null;
 }
 
 function oneStrongQuoted(header: string, current: string): boolean {
-  const tags = splitEtags(header);
-  if (!tags || tags.length !== 1 || tags[0] === '*') return false;
-  const offered = etagValue(tags[0] ?? '');
+  const offered = etagValue(header);
   const stored = etagValue(current);
   return Boolean(offered && stored && !offered.weak && offered.tag === stored.tag);
 }

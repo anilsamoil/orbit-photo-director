@@ -1140,6 +1140,10 @@ describe('device access', () => {
     expect(emptyMatch.status).toBe(200);
     const list = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '"nope", W/"artifact"' });
     expect(list.status).toBe(304);
+    const trailingMatch = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '"artifact",' });
+    expect(trailingMatch.status).toBe(304);
+    const emptyMembers = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '"artifact", ,' });
+    expect(emptyMembers.status).toBe(304);
     const star = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '*' });
     expect(star.status).toBe(304);
     const embedded = env.SITE as unknown as { get: (key: string, options?: unknown) => Promise<Record<string, unknown> | null> };
