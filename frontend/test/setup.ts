@@ -1,5 +1,8 @@
 import '../src/host/install-browser';
+import { installHostRuntimeGuard } from './host-runtime-guard';
 import { afterEach } from 'vitest';
+
+installHostRuntimeGuard();
 
 const pending = new Set<number>();
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);

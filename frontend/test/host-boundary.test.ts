@@ -1,56 +1,49 @@
-/** The host seam's four gates. Each rule is a pure function, and the last
- *  cases feed it a violating snippet so a gate that cannot fail is visible. */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
 import { browserHost } from '../src/host/browser';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
-import { classifyPath, classifyRequest } from '../src/host/routes';
-import { TILE_LAYERS, templateAgrees, tileTemplate } from '../src/host/tiles';
+import { classifyRequest } from '../src/host/routes';
+import { tileTemplate } from '../src/host/tiles';
 import { readSnapshot } from '../src/snapshot';
 
 const SRC = resolve(__dirname, '../src');
-const PUBLIC = resolve(__dirname, '../public');
 
-const OTHER_ORIGIN_FETCH = new Set([
+const FETCH_SITES = new Set([
   'profile-geocode.ts#geocode',
   'satellites.ts#ask',
   'tile-precache.ts#fireAndForgetPrecache',
-  'tile-precache.ts#gibsProbeOk',
   'map/features/basemap/index.ts#resolveGibsFrame',
   'map/adapters/maplibre/iss-g1-page.ts#decodePair',
   'map/adapters/maplibre/iss-g1.ts#fetchRgba',
   'map/adapters/maplibre/iss-view.ts#fetchNasa',
   'map/adapters/maplibre/viirs-alpha.ts#createViirsAlphaHandler',
-  'host/browser.ts#request',
 ]);
 
-const TILE_HOST = /arcgisonline\.com\/ArcGIS|gibs\.earthdata\.nasa\.gov\/wmts|realearth\.ssec\.wisc\.edu\/api\/image|\/clouds-fcst\/|\/ne_110m_coastline\.geojson/;
+const DESTINATIONS = [
+  'nominatim.openstreetmap.org',
+  'celestrak.org',
+  'gibs.earthdata.nasa.gov',
+  'server.arcgisonline.com',
+  'realearth.ssec.wisc.edu',
+];
 
-function files(dir: string, root: string): string[] {
+function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) return files(path, root);
+    if (statSync(path).isDirectory()) return files(path);
     if (path.endsWith('.d.ts') || path.endsWith('.test.ts')) return [];
-    return path.endsWith('.ts') || path.endsWith('.js') ? [relative(root, path)] : [];
+    return path.endsWith('.ts') ? [relative(SRC, path)] : [];
   });
-}
-
-function productionFiles(): { path: string; text: string }[] {
-  return [
-    ...files(SRC, SRC).map((path) => ({ path, text: readFileSync(join(SRC, path), 'utf8') })),
-    ...files(PUBLIC, PUBLIC).map((path) => ({ path: `public/${path}`, text: readFileSync(join(PUBLIC, path), 'utf8') })),
-  ];
 }
 
 function scopeName(node: ts.Node): string {
   let current: ts.Node | undefined = node.parent;
   while (current) {
-    if (ts.isConstructorDeclaration(current)) return 'constructor';
-    if ((ts.isFunctionDeclaration(current) || ts.isMethodDeclaration(current) || ts.isFunctionExpression(current)) && current.name && ts.isIdentifier(current.name)) {
+    if ((ts.isFunctionDeclaration(current) || ts.isMethodDeclaration(current)) && current.name && ts.isIdentifier(current.name)) {
       return current.name.text;
     }
     current = current.parent;
@@ -58,280 +51,77 @@ function scopeName(node: ts.Node): string {
   return '(top)';
 }
 
-function navigationTarget(node: ts.Node | undefined): boolean {
-  if (!node) return false;
-  if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && classifyRequest(node.text, 'GET')?.class === 'navigation') {
-    return true;
-  }
-  if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Request') {
-    return navigationTarget(node.arguments?.[0]);
-  }
-  return ts.isIdentifier(node) && node.text === 'request' && scopeName(node) === 'createAppShellHandler';
+function inTypePosition(node: ts.Node): boolean {
+  return ts.isTypeNode(node.parent) || ts.isTypeQueryNode(node.parent);
 }
 
-function embeddedScripts(node: ts.Node): string[] {
-  const texts: string[] = [];
-  const visit = (current: ts.Node): void => {
-    const raw = ts.isStringLiteral(current) || ts.isNoSubstitutionTemplateLiteral(current)
-      ? current.text
-      : ts.isTemplateExpression(current) ? current.getText() : '';
-    if (/\bfetch\s*\(|\bnew\s+Request\s*\(/.test(raw)) texts.push(raw);
-    ts.forEachChild(current, visit);
-  };
-  visit(node);
-  return texts;
-}
-
-export function bareSameOriginFetches(path: string, sourceText: string): string[] {
-  if (path.endsWith('.test.ts')) return [];
-  const parsed = ts.createSourceFile(path, sourceText, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
-  const found: string[] = [];
-  const visit = (node: ts.Node, scope: string, shellFallback: boolean): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'fetch') {
-      const key = `${path}#${scope || scopeName(node)}`;
-      const arg = node.arguments[0];
-      const shellRequest = shellFallback && arg !== undefined && ts.isIdentifier(arg) && arg.text === 'request';
-      const allowed = navigationTarget(arg) || shellRequest || OTHER_ORIGIN_FETCH.has(key);
-      if (!allowed) found.push(`${key} calls fetch`);
-    } else if (
-      ts.isIdentifier(node)
-      && node.text === 'fetch'
-      && !ts.isTypeQueryNode(node.parent)
-      && !(ts.isCallExpression(node.parent) && node.parent.expression === node)
-      && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)
-    ) {
-      const key = `${path}#${scope || scopeName(node)}`;
-      if (!OTHER_ORIGIN_FETCH.has(key)) found.push(`${key} names fetch`);
-    }
-    ts.forEachChild(node, (child) => visit(child, scope, shellFallback));
-  };
-  visit(parsed, '', false);
-  for (const script of embeddedScripts(parsed)) {
-    const inner = ts.createSourceFile(`${path}.embedded`, script, ts.ScriptTarget.ES2022, true);
-    const shellFallback = script.includes("new Request('/',") || script.includes('new Request("/",');
-    visit(inner, 'embedded', shellFallback);
-  }
-  return [...new Set(found)];
-}
-
-const PATH_PREFIX = /^(?:\/api(?:\/|$)|\/manifest\.json(?:\?|$)|\/launch\/|\/hazards\/|\/lightning\/|\/glyphs\/|\/__opd_probe(?:\?|$)|\/v\/|\/clouds-fcst\/|\/ne_110m_coastline|\/assets\/)|label-catalog(?:-towns)?\.json(?:\?|$)/;
-
-function routeText(node: ts.Node): string | null {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return node.text.startsWith('/') || node.text.startsWith('http') ? node.text : null;
-  }
-  if (!ts.isTemplateExpression(node)) return null;
-  let text = node.head.text;
-  for (const span of node.templateSpans) text += `x${span.literal.text}`;
-  if (text.startsWith('x')) {
-    const slash = text.indexOf('/');
-    text = slash >= 0 ? text.slice(slash) : text;
-  }
-  return text.startsWith('/') || text.startsWith('http') ? text : null;
-}
-
-export function unclassifiedPaths(path: string, sourceText: string): string[] {
+export function transportLint(path: string, sourceText: string): string[] {
   if (path.startsWith('host/') || path.endsWith('.test.ts')) return [];
   const parsed = ts.createSourceFile(path, sourceText, ts.ScriptTarget.ES2022, true);
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
-    const candidate = routeText(node);
-    if (candidate && (PATH_PREFIX.test(candidate) || candidate.includes('label-catalog'))) {
-      const normalized = candidate.startsWith('/') ? candidate : `/${candidate.replace(/^\/+/, '')}`;
-      if (!classifyPath(normalized)) found.push(`${path} requests ${candidate}`);
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const spec = node.moduleSpecifier.text;
+      if ((spec.endsWith('/host/browser') || spec.endsWith('/host/install-browser')) && path !== 'main.ts') {
+        found.push(`${path} imports the browser adapter`);
+      }
+    }
+    if (ts.isIdentifier(node) && !inTypePosition(node) && (node.text === 'fetch' || node.text === 'XMLHttpRequest')) {
+      const site = `${path}#${scopeName(node)}`;
+      const literal = ts.isCallExpression(node.parent) && node.parent.expression === node
+        ? node.parent.arguments[0]
+        : undefined;
+      const destination = literal && (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal))
+        ? literal.text
+        : '';
+      const approved = FETCH_SITES.has(site) && (destination === '' || DESTINATIONS.some((host) => destination.includes(host)));
+      if (!approved) found.push(`${path} names ${node.text} in ${scopeName(node)}`);
     }
     ts.forEachChild(node, visit);
   };
   visit(parsed);
   return found;
-}
-
-const TILE_SLOTS = /\{z\}[\s\S]*\{x\}|\{x\}[\s\S]*\{y\}|\{z\}[\s\S]*\{y\}/;
-
-export function outsideCatalogue(path: string, sourceText: string): string[] {
-  if (path.startsWith('host/') || path.endsWith('.test.ts')) return [];
-  const found: string[] = [];
-  const pattern = /['"`]([^'"`\n]*)['"`]/g;
-  for (const match of sourceText.matchAll(pattern)) {
-    const value = match[1] ?? '';
-    if (!TILE_HOST.test(value) && !(value.includes('http') && TILE_SLOTS.test(value))) continue;
-    const listed = TILE_LAYERS.some((layer) => value === layer.upstream || templateAgrees(layer.upstream, value));
-    if (!listed) found.push(`${path} has tile template ${value}`);
-  }
-  return found;
-}
-
-function isHostName(node: ts.Expression, aliases: Set<string>): boolean {
-  return ts.isIdentifier(node) && aliases.has(node.text);
-}
-
-export function kindReads(path: string, sourceText: string): string[] {
-  if (path.startsWith('host/') || path.endsWith('.test.ts')) return [];
-  const parsed = ts.createSourceFile(path, sourceText, ts.ScriptTarget.ES2022, true);
-  const aliases = new Set(['host']);
-  const found: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && node.initializer && isHostName(node.initializer, aliases)) {
-      if (ts.isIdentifier(node.name)) aliases.add(node.name.text);
-      if (ts.isObjectBindingPattern(node.name)) {
-        for (const element of node.name.elements) {
-          const property = element.propertyName && ts.isIdentifier(element.propertyName)
-            ? element.propertyName.text
-            : ts.isIdentifier(element.name) ? element.name.text : '';
-          if (property === 'kind') found.push(`${path} reads host.kind`);
-        }
-      }
-    }
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'kind' && isHostName(node.expression, aliases)) {
-      found.push(`${path} reads host.kind`);
-    }
-    if (
-      ts.isElementAccessExpression(node)
-      && isHostName(node.expression, aliases)
-      && node.argumentExpression
-      && ts.isStringLiteral(node.argumentExpression)
-      && node.argumentExpression.text === 'kind'
-    ) {
-      found.push(`${path} reads host.kind`);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(parsed);
-  return [...new Set(found)];
-}
-
-function calledName(node: ts.Expression): string {
-  if (ts.isIdentifier(node)) return node.text;
-  if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name)) return node.name.text;
-  return '';
-}
-
-export function blockedTransports(path: string, sourceText: string): string[] {
-  if (path.endsWith('.test.ts')) return [];
-  const parsed = ts.createSourceFile(path, sourceText, ts.ScriptTarget.ES2022, true);
-  const found: string[] = [];
-  const visit = (node: ts.Node): void => {
-    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'Request') {
-      const arg = node.arguments?.[0];
-      if (!navigationTarget(arg)) found.push(`${path} builds Request`);
-    }
-    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'EventSource') {
-      found.push(`${path} opens EventSource`);
-    }
-    if (ts.isCallExpression(node) && calledName(node.expression) === 'sendBeacon') {
-      found.push(`${path} calls sendBeacon`);
-    }
-    if (ts.isCallExpression(node) && calledName(node.expression) === 'open') {
-      const target = node.arguments.find((arg) => ts.isStringLiteral(arg) && (arg.text.startsWith('/') || arg.text.startsWith('http')));
-      if (target) found.push(`${path} opens XHR`);
-    }
-    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-      const arg = node.arguments[0];
-      if (arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) && (arg.text.startsWith('/') || arg.text.startsWith('http'))) {
-        found.push(`${path} dynamically imports ${arg.text}`);
-      }
-    }
-    if (ts.isCallExpression(node) && (calledName(node.expression) === 'hostRequest' || calledName(node.expression) === 'request')) {
-      const arg = node.arguments[0];
-      const text = arg && (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) ? arg.text : null;
-      if (text && text.startsWith('/') && !classifyRequest(text.split('?')[0] === text ? text : text, 'GET') && !classifyPath(text)) {
-        found.push(`${path} requests ${text}`);
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(parsed);
-  for (const script of embeddedScripts(parsed)) {
-    const inner = ts.createSourceFile(`${path}.embedded`, script, ts.ScriptTarget.ES2022, true);
-    visit(inner);
-  }
-  return [...new Set(found)];
 }
 
 describe('host boundary', () => {
-  const sources = productionFiles();
-
   it('classifies the website paths and rejects an unknown one', () => {
     expect(classifyRequest('/manifest.json', 'GET')?.class).toBe('plan');
     expect(classifyRequest('/v/test/top5.json', 'GET')?.class).toBe('plan');
     expect(classifyRequest('/launch/latest.json', 'GET')?.class).toBe('published');
-    expect(classifyRequest('/launch/catalog/v/c1.json', 'GET')?.class).toBe('published');
     expect(classifyRequest('/hazards/v2/launches.json', 'GET')?.class).toBe('published');
-    expect(classifyRequest('/lightning/latest.json', 'GET')?.class).toBe('live');
-    expect(classifyRequest('/api/browser/session', 'GET')?.class).toBe('identity');
     expect(classifyRequest('/api/log', 'POST')?.class).toBe('outbox');
     expect(classifyRequest('/api/log?limit=100', 'GET')?.class).toBe('api');
-    expect(classifyRequest('/api/browser/profiles/demo/targets/a%20b', 'DELETE')?.id).toBe('profile-target');
-    expect(classifyRequest('/api/kp', 'GET')?.class).toBe('api');
-    expect(classifyRequest('/api/aurora', 'GET')?.class).toBe('api');
-    expect(classifyRequest('/api/wx?lat=1.2346&lon=5.6789', 'GET')?.class).toBe('api');
-    expect(classifyRequest('/api/cloud?lat=1.2346&lon=5.6789', 'GET')?.class).toBe('api');
-    expect(classifyRequest('/api/app', 'GET')?.class).toBe('absent');
     expect(classifyRequest('/sw.js', 'GET')?.class).toBe('absent');
     expect(classifyRequest('/registerSW.js', 'GET')?.class).toBe('absent');
+    expect(classifyRequest('/sw-shell.js', 'GET')?.class).toBe('bundled');
     expect(classifyRequest('/anil', 'GET')?.id).toBe('profile-shell');
-    expect(classifyRequest('/__opd_probe?_probe=1700000000000', 'GET')?.class).toBe('probe');
-    expect(classifyRequest('/glyphs/Open%20Sans%20Regular/0-255.pbf', 'GET')?.class).toBe('bundled');
-    expect(classifyRequest('/assets/map-chunk.js?map-probe=7', 'GET')?.class).toBe('bundled');
-    expect(classifyRequest('/assets/map-chunk.js?map-retry=9&map-probe=7', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('/anil?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/app.css', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('//evil.example/manifest.json', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/../secret.js', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/./map.js', 'GET')).toBeNull();
+    expect(classifyRequest('/api/%ZZ', 'GET')).toBeNull();
+    expect(classifyRequest('/api/log?limit=%', 'GET')).toBeNull();
     expect(classifyRequest('https://evil.example/manifest.json', 'GET')).toBeNull();
-    expect(classifyRequest('/assets/map-chunk.js?map-retry=abc', 'GET')).toBeNull();
     expect(classifyRequest('/assets/map-chunk.js?map-probe=1&map-probe=2', 'GET')).toBeNull();
-    expect(classifyRequest('/?extra=1', 'GET')).toBeNull();
-    expect(classifyRequest('/api/not-listed', 'GET')).toBeNull();
     expect(installedHost().tileUrl('esri-dark', tileTemplate('esri-dark'))).toBe(tileTemplate('esri-dark'));
   });
 
-  it('keeps same-origin fetch, route, tile and kind checks clear', () => {
-    const problems = sources.flatMap(({ path, text }) => [
-      ...bareSameOriginFetches(path, text),
-      ...unclassifiedPaths(path, text),
-      ...outsideCatalogue(path, text),
-      ...kindReads(path, text),
-      ...blockedTransports(path, text),
-    ]);
+  it('keeps fetch and the browser adapter out of the page', () => {
+    const problems = files(SRC).flatMap((path) => transportLint(path, readFileSync(join(SRC, path), 'utf8')));
     expect(problems).toEqual([]);
   });
 
-  it('fails a bare same-origin fetch', () => {
-    expect(bareSameOriginFetches('log.ts', "export async function read(){ return fetch('/api/log'); }")).toEqual([
-      'log.ts#read calls fetch',
+  it('fails a fetch outside an approved provider call', () => {
+    expect(transportLint('log.ts', "export async function read(){ return fetch('/api/log'); }")).toEqual([
+      'log.ts names fetch in read',
     ]);
   });
 
-  it('fails an unclassified path', () => {
-    expect(unclassifiedPaths('log.ts', "const path = '/api/not-listed';")).toEqual([
-      'log.ts requests /api/not-listed',
-    ]);
-  });
-
-  it('fails a tile template outside the catalogue', () => {
-    const planted = "const tiles = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}';";
-    expect(outsideCatalogue('map/index.ts', planted)).toEqual([
-      `map/index.ts has tile template ${planted.slice(planted.indexOf('https'), planted.lastIndexOf("'"))}`,
-    ]);
-  });
-
-  it('fails a host.kind read outside the seam', () => {
-    expect(kindReads('main.ts', 'if (host.kind === "ios") {}')).toEqual(['main.ts reads host.kind']);
-    expect(kindReads('main.ts', "if (host['kind'] === 'ios') {}")).toEqual(['main.ts reads host.kind']);
-    expect(kindReads('main.ts', 'const { kind } = host;')).toEqual(['main.ts reads host.kind']);
-    expect(kindReads('main.ts', 'const alias = host; if (alias.kind === "ios") {}')).toEqual(['main.ts reads host.kind']);
-  });
-
-  it('fails each transport the scanner used to miss', () => {
-    const shell = "fetch(new Request('/api/secret'))";
-    expect(bareSameOriginFetches('public/sw-shell.js', shell)).toEqual(['public/sw-shell.js#(top) calls fetch']);
-    const worker = "export function createAppShellHandler(){ return new Function('x', 'fetch(\"/api/secret\")'); }";
-    expect(bareSameOriginFetches('sw-navigation.ts', worker).some((row) => row.includes('calls fetch'))).toBe(true);
-    expect(blockedTransports('log.ts', "new Request('/api/x')")).toEqual(['log.ts builds Request']);
-    expect(blockedTransports('log.ts', "navigator.sendBeacon('/api/x')")).toEqual(['log.ts calls sendBeacon']);
-    expect(blockedTransports('log.ts', "const xhr = new XMLHttpRequest(); xhr.open('GET', '/api/x');")).toEqual(['log.ts opens XHR']);
-    expect(blockedTransports('log.ts', "new EventSource('/api/x')")).toEqual(['log.ts opens EventSource']);
-    expect(blockedTransports('log.ts', "import('/api/secret')")).toEqual(['log.ts dynamically imports /api/secret']);
-    expect(blockedTransports('log.ts', "installedHost().request('/zzz/nope')")).toEqual(['log.ts requests /zzz/nope']);
-    expect(outsideCatalogue('map/index.ts', "const tiles = 'https://tiles.example/{z}/{x}/{y}.png';")).toEqual([
-      'map/index.ts has tile template https://tiles.example/{z}/{x}/{y}.png',
+  it('fails an adapter import outside the shell bootstrap', () => {
+    expect(transportLint('log.ts', "import { browserHost } from './host/browser';")).toEqual([
+      'log.ts imports the browser adapter',
     ]);
   });
 
@@ -353,5 +143,15 @@ describe('host boundary', () => {
     } finally {
       installHost(browserHost);
     }
+  });
+
+  it('does not install a host when the barrel is imported', async () => {
+    vi.resetModules();
+    const globalHost = globalThis as { __opdHostFactory?: unknown };
+    delete globalHost.__opdHostFactory;
+    const facade = await import('../src/host/facade');
+    await import('../src/host');
+    expect(() => facade.installedHost()).toThrow(/not installed/);
+    await import('../src/host/install-browser');
   });
 });

@@ -78,6 +78,7 @@ type Seen = {
 };
 
 const seen: Seen[] = [];
+const signals: AbortSignal[] = [];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -88,6 +89,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function installFetch(): void {
   seen.length = 0;
+  signals.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const request = typeof input === 'string' || input instanceof URL ? null : input;
@@ -106,6 +108,8 @@ function installFetch(): void {
       redirect: init?.redirect ?? null,
       signal: Boolean(init?.signal ?? request?.signal),
     });
+    const signal = init?.signal ?? request?.signal;
+    if (signal) signals.push(signal);
     if (url === '/launch/latest.json') {
       return jsonResponse({
         schema_version: 2,
@@ -129,9 +133,9 @@ function installFetch(): void {
     if (url.startsWith('/lightning/')) return jsonResponse({ schema: 1, sectors: [] }, 404);
     if (url.startsWith('/glyphs/')) return new Response(new Uint8Array(0), { status: 200 });
     if (url.includes('label-catalog')) return jsonResponse([]);
-    if (url.includes('/assets/shell.js')) return new Response('import "./dep.js";\n', { status: 200 });
-    if (url.includes('/assets/dep.js')) return new Response('export const dep = 1;\n', { status: 200 });
-    if (url.includes('/assets/map.js')) return new Response('export const map = 1;\n', { status: 200 });
+    if (url.includes('/assets/shell.js')) return new Response('import "./map.js";\n', { status: 200 });
+    if (url.includes('/assets/map.js')) return new Response('export const MAP_LAYER = "carto-dark";\n', { status: 200 });
+    if (url.includes('/assets/fresh.js')) return new Response('import "./map.js";\nexport const ready = true;\n', { status: 200 });
     if (url.includes('/assets/')) return new Response('export {}\n', { status: 200 });
     return jsonResponse({ ok: true, entries: [], targets: [], count: 0 });
   }));
@@ -435,13 +439,13 @@ describe('same-origin request contract', () => {
       method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null, signal: false,
     });
     const catalogs = seen.filter((row) => row.url.includes('label-catalog'));
-    expect(catalogs.map((row) => row.url)).toEqual([
-      catalogs[0]?.url,
-      catalogs[1]?.url,
+    const catalogRecord = (url: string): Seen => ({
+      url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: false,
+    });
+    expect(catalogs).toEqual([
+      catalogRecord(`${location.origin}/src/iss-view/label-catalog.json`),
+      catalogRecord(`${location.origin}/src/iss-view/label-catalog-towns.json`),
     ]);
-    expect(catalogs.every((row) => row.signal === false && row.cache === 'no-store' && row.method === 'GET')).toBe(true);
-    expect(catalogs[0]?.url.endsWith('/label-catalog.json')).toBe(true);
-    expect(catalogs[1]?.url.endsWith('/label-catalog-towns.json')).toBe(true);
     const beforeRecovery = seen.length;
     const chunk = new URL('/assets/map-chunk.js', location.origin).href;
     const retryQualified = `${chunk}?map-retry=9`;
@@ -450,10 +454,14 @@ describe('same-origin request contract', () => {
     const recovery = seen.slice(beforeRecovery);
     const probe = new URL(retryQualified);
     probe.searchParams.set('map-probe', '7');
-    expect(recovery.map((row) => ({ url: row.url, signal: row.signal, cache: row.cache, method: row.method }))).toEqual([
-      { url: probe.href, signal: true, cache: 'no-store', method: 'GET' },
-      { url: chunk, signal: true, cache: 'no-store', method: 'GET' },
+    const recoveryRecord = (url: string): Seen => ({
+      url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
+    });
+    expect(recovery).toEqual([
+      recoveryRecord(probe.href),
+      recoveryRecord(chunk),
     ]);
+    expect(signals.at(-1)?.aborted).toBe(true);
     expect([...probe.searchParams.keys()]).toEqual(['map-retry', 'map-probe']);
     expectTrace([
       'GET /glyphs/Open%20Sans%20Regular/0-255.pbf cache=null signal=false',
@@ -469,17 +477,22 @@ describe('same-origin request contract', () => {
   it('records the shell graph and the retry read in order', async () => {
     installFetch();
     const shell = new URL('/assets/shell.js', location.origin).href;
-    const dep = new URL('/assets/dep.js', location.origin).href;
-    const entry = new URL('/assets/map.js', location.origin).href;
+    const mapModule = new URL('/assets/map.js', location.origin).href;
+    const entry = new URL('/assets/fresh.js', location.origin).href;
+    const before = signals.length;
     await loadFreshMapModule(entry, '11', shell).catch((error: unknown) => {
       expect(String(error)).toContain('blob:');
     });
     const retry = new URL(entry);
     retry.searchParams.set('map-retry', '11');
-    expect(seen.map((row) => ({ url: row.url, signal: row.signal, cache: row.cache, method: row.method }))).toEqual([
-      { url: shell, signal: true, cache: 'no-store', method: 'GET' },
-      { url: dep, signal: true, cache: 'no-store', method: 'GET' },
-      { url: retry.href, signal: true, cache: 'no-store', method: 'GET' },
+    const record = (url: string): Seen => ({
+      url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
+    });
+    expect(seen).toEqual([
+      record(shell),
+      record(mapModule),
+      record(retry.href),
     ]);
+    expect(signals.slice(before).map((signal) => signal.aborted)).toEqual([true, true, true]);
   });
 });
