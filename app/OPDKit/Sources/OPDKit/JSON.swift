@@ -2,6 +2,10 @@ import CoreFoundation
 import Foundation
 
 enum JSONScan {
+  struct Key: Hashable {
+    var keys: [String]
+  }
+
   struct Count {
     var keys: [String]
     var bytes: Int
@@ -9,6 +13,7 @@ enum JSONScan {
 
   struct Result {
     var duplicateKeys: Bool
+    var seen: Set<Key>
     var counts: [Count]
   }
 
@@ -74,7 +79,7 @@ private struct Scanner {
   var index = 0
 
   mutating func scanDocument() throws -> JSONScan.Result {
-    var result = JSONScan.Result(duplicateKeys: false, counts: [])
+    var result = JSONScan.Result(duplicateKeys: false, seen: [], counts: [])
     try parseValue(into: &result, depth: 0, keys: [])
     skip()
     return result
@@ -156,7 +161,7 @@ private struct Scanner {
 
   private func record(keys: [String], bytes: Int?, into result: inout JSONScan.Result) {
     guard let bytes, !keys.isEmpty else { return }
-    if result.counts.contains(where: { $0.keys == keys }) { result.duplicateKeys = true }
+    if !result.seen.insert(JSONScan.Key(keys: keys)).inserted { result.duplicateKeys = true }
     result.counts.append(JSONScan.Count(keys: keys, bytes: bytes))
   }
 

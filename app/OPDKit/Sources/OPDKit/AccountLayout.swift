@@ -1,8 +1,8 @@
 /// Paths under the injected file root. Account and profile ids are hex-encoded so case variants cannot alias.
 public enum AccountLayout {
-  /// Directory reserved for W-31. Plan installation does not create, read, or delete it.
+  /// Directory reserved for W-31. It sits outside the account plan folder, so sign-out never trashes it.
   public static func outboxDirectory(account: AccountID) -> String {
-    "\(accountDirectory(account))/outbox"
+    "outbox/\(encode(account.rawValue))"
   }
 
   static func encode(_ raw: String) -> String {
@@ -13,45 +13,18 @@ public enum AccountLayout {
     "accounts/\(encode(account.rawValue))"
   }
 
-  static func stagingRoot(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/staging"
+  static func planFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/plan.bin"
   }
 
-  static func staging(_ account: AccountID, _ generation: String) -> String {
-    "\(stagingRoot(account))/\(generation)"
-  }
-
-  static func generations(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/generations"
-  }
-
-  static func generation(_ account: AccountID, _ id: String) -> String {
-    "\(generations(account))/\(id)"
-  }
-
-  static func commitFile(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/commit.json"
-  }
-
-  static func sessionFile(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/session.json"
+  static func planTemp(_ account: AccountID, attempt: UInt64) -> String {
+    "\(accountDirectory(account))/plan.\(attempt).tmp"
   }
 
   static let trashDirectory = "trash"
 
-  static func trashedAccount(_ account: AccountID) -> String {
-    "trash/\(encode(account.rawValue))"
-  }
-
-  static let active = "active.json"
-  static let retryFile = "retry.txt"
-
-  static func currentPointer(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/current.json"
-  }
-
-  static func pointerNext(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/pointer.next"
+  static func trashEntry(_ name: String) -> String {
+    "trash/\(name)"
   }
 
   static func diagnostic(_ account: AccountID) -> String {
@@ -64,10 +37,6 @@ public enum AccountLayout {
 
   static func pause(_ account: AccountID) -> String {
     "\(accountDirectory(account))/pause.json"
-  }
-
-  static func profileFile(generationID: String, account: AccountID, profile: String) -> String {
-    "\(generation(account, generationID))/profile/\(encode(profile)).json"
   }
 
   static func padded(_ value: UInt64) -> String {
@@ -87,6 +56,9 @@ public enum AccountLayout {
     }
   }
 
-  static let session = "active.json"
   static let accounts = "accounts"
+
+  static func containsNUL(_ text: String) -> Bool {
+    text.utf8.contains(0)
+  }
 }

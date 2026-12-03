@@ -15,7 +15,7 @@ func revokedProfileIsNotReadable() async throws {
   let transport = FixtureTransport()
   await transport.prepare(original, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.prepare(removed, account: account, profile: profile, grants: [])
   #expect(try await engine.sync(.foreground) == .installed(removed.version, activation: 1))
@@ -42,7 +42,7 @@ func overlappingAttemptsKeepTheLaterProfile() async throws {
   let transport = FixtureTransport()
   await transport.prepare(fixture, account: account, profile: profile, body: profileBody(["old"]))
   let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await transport.armProfileHold()
   let first = Task { try await engine.sync(.foreground) }
   while await !transport.isProfileHeld() { await Task.yield() }
@@ -70,28 +70,29 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   let planB = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
   let transport = FixtureTransport()
   let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: first, profile: profile)
+  try await opened.store.setActiveSession(account: first, profile: profile, revision: "1")
   await transport.prepare(planA, account: first, profile: profile)
   _ = try await engine.sync(.foreground)
-  try await opened.store.setActiveSession(account: second, profile: profile)
+  try await opened.store.setActiveSession(account: second, profile: profile, revision: "1")
   await transport.prepare(planB, account: second, profile: profile)
   _ = try await engine.sync(.foreground)
-  let pointer = opened.url.appendingPathComponent(AccountLayout.commitFile(first))
+  let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(first))
   try Data(#"{"slots":[]}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.installedPlan(for: first) == nil)
   #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
-  #expect(try generationVersions(url: opened.url, account: first) == [planA.version.rawValue])
+  #expect(try generationVersions(url: opened.url, account: first) == [])
   #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
 }
 
-@Test("a crash after seal, after rename, or during retention keeps a verified plan")
-func crashesAroundThePointerKeepAVerifiedPlan() async throws {
+@Test("a crash at each plan write step leaves one verified plan file")
+func crashAtEachPlanWriteStepLeavesOneVerifiedPlan() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
   let older = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
-  for label in ["sealed", "renamed"] {
+  let steps = ["temp-write", "fsync", "rename", "dir-fsync"]
+  for label in steps {
     let opened = try OpenedStore.make()
     defer {
       opened.root.probe.set(nil)
@@ -100,64 +101,42 @@ func crashesAroundThePointerKeepAVerifiedPlan() async throws {
     let transport = FixtureTransport()
     await transport.prepare(older, account: account, profile: profile)
     let engine = SyncEngine(store: opened.store, transport: transport)
-    try await opened.store.setActiveSession(account: account, profile: profile)
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
     _ = try await engine.sync(.foreground)
     await transport.prepare(newer, account: account, profile: profile)
+    let faultFired = Mutex(false)
     opened.root.probe.set { event in
-      guard case .afterRename(let path) = event else { return }
-      let hit = label == "sealed"
-        ? path.hasSuffix("/sealed.json")
-        : path.contains("/generations/") && !path.contains("/files/") && !path.contains("/profile/") && !path.hasSuffix(".json")
-      if hit { throw InstallInterruption() }
+      let hit: Bool
+      switch (label, event) {
+      case ("temp-write", .bytes(let path)):
+        hit = path.hasSuffix(".tmp") && path.contains("/plan.")
+      case ("fsync", .syncedFile(let path)):
+        hit = path.hasSuffix(".tmp") && path.contains("/plan.")
+      case ("rename", .beforeRename(let path)):
+        hit = path.hasSuffix("/plan.bin")
+      case ("dir-fsync", .beforeDirectorySync(let path)):
+        hit = path.hasSuffix("/plan.bin")
+      default:
+        hit = false
+      }
+      if hit {
+        faultFired.withLock { $0 = true }
+        throw InstallInterruption()
+      }
     }
+    var interrupted = false
     do {
       _ = try await engine.sync(.foreground)
-      Issue.record("publish continued after \(label)")
-    } catch is InstallInterruption {}
+    } catch is InstallInterruption {
+      interrupted = true
+    }
+    #expect(interrupted, "publish continued after \(label)")
+    #expect(faultFired.withLock { $0 }, "fault did not fire for \(label)")
     opened.root.probe.set(nil)
     let reopened = PlanStore(root: opened.root, clock: opened.clock)
-    #expect(try await reopened.installedPlan(for: account)?.version == older.version, "current after \(label)")
+    let expected = label == "dir-fsync" ? newer.version : older.version
+    #expect(try await reopened.installedPlan(for: account)?.version == expected, "current after \(label)")
   }
-  let opened = try OpenedStore.make()
-  defer {
-    opened.root.probe.set(nil)
-    opened.close()
-  }
-  let transport = FixtureTransport()
-  await transport.prepare(older, account: account, profile: profile)
-  let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: account, profile: profile)
-  _ = try await engine.sync(.foreground)
-  let middle = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
-  await transport.prepare(middle, account: account, profile: profile)
-  _ = try await engine.sync(.foreground)
-  let third = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["pier"]))
-  await transport.prepare(third, account: account, profile: profile)
-  _ = try await engine.sync(.foreground)
-  let newest = try publishedPlan(version: "20261203T120300Z", profile: profileBody(["bay"]))
-  await transport.prepare(newest, account: account, profile: profile)
-  let faultFired = Mutex(false)
-  opened.root.probe.set { event in
-    if case .beforeDirectorySync(let path) = event, path.hasSuffix("/commit.json") {
-      faultFired.withLock { $0 = true }
-      throw InstallInterruption()
-    }
-  }
-  var interrupted = false
-  do {
-    _ = try await engine.sync(.foreground)
-  } catch is InstallInterruption {
-    interrupted = true
-  }
-  #expect(interrupted)
-  #expect(faultFired.withLock { $0 })
-  let pointer = try #require(
-    try JSONSerialization.jsonObject(with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.commitFile(account))))
-      as? [String: Any]
-  )
-  #expect(pointer["version"] as? String == newest.version.rawValue)
-  opened.root.probe.set(nil)
-  #expect(try await opened.store.installedPlan(for: account)?.version == newest.version)
 }
 
 @Test("a delayed 401 after switching away and back does not pause the new activation")
@@ -173,14 +152,14 @@ func delayedUnauthorizedAfterSwitchDoesNotPause() async throws {
   await transport.prepare(fixture, account: account, profile: alpha)
   let store = opened.store
   let engine = SyncEngine(store: store, transport: transport)
-  try await store.setActiveSession(account: account, profile: alpha)
+  try await store.setActiveSession(account: account, profile: alpha, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.armManifestHold()
   let attempt = Task { try await engine.sync(.connectivity) }
   while await !transport.isManifestHeld() { await Task.yield() }
   let inFlight = await store.currentAttempt(for: account)
-  try await store.setActiveSession(account: other, profile: beta)
-  try await store.setActiveSession(account: account, profile: alpha)
+  try await store.setActiveSession(account: other, profile: beta, revision: "1")
+  try await store.setActiveSession(account: account, profile: alpha, revision: "1")
   #expect(await store.currentAttempt(for: account)?.raw == inFlight?.raw)
   #expect(await store.currentAttempt(for: account)?.generation == inFlight?.generation)
   #expect(try await store.activation().token != 1)
@@ -205,7 +184,7 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   let transport = FixtureTransport()
   await transport.prepare(older, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.prepare(newer, account: account, profile: profile)
   var interrupted = false
@@ -218,17 +197,17 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(!interrupted)
   #expect(outcome == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: 1))
   #expect(try await opened.store.installedPlan(for: account)?.version == older.version)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let clean = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
   await transport.prepare(clean, account: account, profile: profile)
   let replacement = try tamperedTrack()
   #expect(replacement.count == knownTrack.count)
   await opened.store.setAfterSeal { staging in
-    try? opened.root.write(replacement, to: "\(staging)/files/v/\(clean.version.rawValue)/track.json")
+    try? opened.root.write(replacement, to: staging)
   }
-  #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: 2))
+  #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: 2))
   #expect(try await opened.store.installedPlan(for: account)?.version == older.version)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await opened.store.setAfterSeal(nil)
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
@@ -238,15 +217,16 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   }
   #expect(try await reopened.installedPlan(for: account) == nil)
   #expect(try await reopened.versionFloor(for: account) == clean.version)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   let again = SyncEngine(store: reopened, transport: transport)
   await transport.prepare(clean, account: account, profile: profile)
-  #expect(try await again.sync(.foreground) == .installed(clean.version, activation: 3))
+  #expect(try await again.sync(.foreground) == .installed(clean.version, activation: 1))
   #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
   #expect(try await reopened.installedPlan(for: account)?.version == clean.version)
 }
 
-@Test("an unchanged slug still installs a new removed-curated list and keeps the previous list as fallback")
-func unchangedSlugRefreshesRemovedCurated() async throws {
+@Test("an unchanged slug installs the new removed-curated list")
+func unchangedSlugInstallsTheNewRemovedCuratedList() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
   let account = try requireAccount("acct")
@@ -255,7 +235,7 @@ func unchangedSlugRefreshesRemovedCurated() async throws {
   let transport = FixtureTransport()
   await transport.prepare(fixture, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
-  try await opened.store.setActiveSession(account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   let original = profileBody(["reef"])
   let refreshed = profileBody(["dock"], removed: ["hidden"], updatedAt: "2026-12-03T01:02:03.456Z")
@@ -296,40 +276,17 @@ func symlinkIsNotFollowed() throws {
 }
 
 func corruptManifest(in root: URL, account: AccountID, version: String, newest: Bool = false) {
-  let generations = root.appendingPathComponent(AccountLayout.generations(account))
-  var target: String?
-  if newest {
-    let pointer = root.appendingPathComponent(AccountLayout.commitFile(account))
-    if let data = try? Data(contentsOf: pointer),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    {
-      target = object["generation"] as? String
-    }
-  }
-  guard let names = try? FileManager.default.contentsOfDirectory(atPath: generations.path) else { return }
-  for name in names where target == nil || name == target {
-    let manifestURL = generations.appendingPathComponent(name).appendingPathComponent("manifest.json")
-    guard let data = try? Data(contentsOf: manifestURL),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      object["version"] as? String == version || target != nil
-    else { continue }
-    try? Data("{".utf8).write(to: manifestURL)
-    if target != nil { break }
-  }
+  _ = version
+  _ = newest
+  let plan = root.appendingPathComponent(AccountLayout.planFile(account))
+  try? Data("{".utf8).write(to: plan)
 }
 
 func corruptTrack(in root: URL, account: AccountID, version: String) {
-  let generations = root.appendingPathComponent(AccountLayout.generations(account))
-  guard let names = try? FileManager.default.contentsOfDirectory(atPath: generations.path) else { return }
-  for name in names {
-    let manifestURL = generations.appendingPathComponent(name).appendingPathComponent("manifest.json")
-    guard let data = try? Data(contentsOf: manifestURL),
-      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      object["version"] as? String == version
-    else { continue }
-    let track = generations.appendingPathComponent(name).appendingPathComponent("files/v/\(version)/track.json")
-    if let replacement = try? tamperedTrack() {
-      try? replacement.write(to: track)
-    }
-  }
+  _ = version
+  let plan = root.appendingPathComponent(AccountLayout.planFile(account))
+  guard var data = try? Data(contentsOf: plan), !data.isEmpty else { return }
+  data[data.count - 1] ^= 0xff
+  try? data.write(to: plan)
 }
+

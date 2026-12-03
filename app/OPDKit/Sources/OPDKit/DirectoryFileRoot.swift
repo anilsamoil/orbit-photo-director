@@ -326,6 +326,7 @@ private enum FileIO {
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
       throw StoreFailure.io("rename")
     }
+    try probe.emit(.beforeDirectorySync(to))
     if fsync(sourceParent) != 0 || fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedDirectory(to))
     try probe.emit(.afterRename(to))

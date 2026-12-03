@@ -225,17 +225,11 @@ struct OpenedStore {
 }
 
 func generationVersions(url: URL, account: AccountID) throws -> Set<String> {
-  let directory = url.appendingPathComponent(AccountLayout.generations(account))
-  guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-  var versions: Set<String> = []
-  for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where !name.hasPrefix(".") {
-    let manifest = directory.appendingPathComponent(name).appendingPathComponent("manifest.json")
-    guard FileManager.default.fileExists(atPath: manifest.path) else { continue }
-    let data = try Data(contentsOf: manifest)
-    let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-    versions.insert(try #require(object["version"] as? String))
-  }
-  return versions
+  let file = url.appendingPathComponent(AccountLayout.planFile(account))
+  guard let data = try? Data(contentsOf: file),
+    let snapshot = try? PlanCodec.decode(data, account: account)
+  else { return [] }
+  return [snapshot.manifest.version.rawValue]
 }
 
 func requireAccount(_ raw: String) throws -> AccountID {

@@ -78,7 +78,14 @@ public actor SyncEngine {
     var phase = Phase.manifest
     do {
       try await store.prepareForSync()
-      let revision = try await store.boundRevision(account: account, profile: profile)
+      guard let revision = await store.boundRevision(account: account, profile: profile) else {
+        return try await rejected(
+          PlanRejection(reason: "nil-revision", updateNeeded: true, backsOff: false),
+          attempt: attempt,
+          activation: token,
+          account: account
+        )
+      }
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
@@ -92,35 +99,24 @@ public actor SyncEngine {
           account: account
         )
       }
+      var artifacts: [String: Data] = [:]
       phase = .artifact
       for artifact in manifest.artifacts {
         artifactKey = artifact.key
-        let body = try await transport.artifact(for: account, path: artifact.path)
-        if let rejected = try await store.stage(
-          body,
-          attempt: attempt,
-          activation: token,
-          account: account,
-          profile: profile,
-          path: artifact.path,
-          maximum: artifact.byteCount,
-          revisionAtStart: revision
-        ) {
-          return try await finish(rejected, attempt: attempt, activation: token, account: account)
-        }
+        artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
       }
       phase = .profile
-      let download: ProfileDownload
+      let profileBody: Data
       do {
-        download = .body(try await transport.profileState(for: account, profile: profile))
+        profileBody = try await transport.profileState(for: account, profile: profile)
       } catch PlanTransportError.notFound {
-        download = .notFound
-      }
-      if case .body(let body) = download {
-        if let rejected = try await store.stageProfile(body, attempt: attempt, activation: token, account: account, profile: profile) {
-          return try await finish(rejected, attempt: attempt, activation: token, account: account)
-        }
+        return try await rejected(
+          PlanRejection(reason: "ambiguous-profile", updateNeeded: false, backsOff: true),
+          attempt: attempt,
+          activation: token,
+          account: account
+        )
       }
       if stopAfter == .profile { throw InstallInterruption() }
       let effect = try await store.publish(
@@ -128,9 +124,10 @@ public actor SyncEngine {
         activation: token,
         account: account,
         profile: profile,
+        revision: revision,
         manifestBytes: manifestBytes,
-        download: download,
-        revisionAtStart: revision
+        artifacts: artifacts,
+        profileBody: profileBody
       )
       return try await finish(effect, attempt: attempt, activation: token, account: account)
     } catch is InstallInterruption {
