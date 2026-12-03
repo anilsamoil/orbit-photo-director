@@ -611,12 +611,12 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
-    }
-
     if (isUngatedDevicePath(url.pathname)) {
       return handleDeviceRequest(request, env);
+    }
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
     if (!isMachineProfilePath(url.pathname)) {

@@ -12,7 +12,7 @@ export default {
       body: JSON.stringify({
         op: 'create', realm: 'fixture', view: {
           account_id: 'account', generation: 1, provider: 'google', issuer: 'https://fixture.cloudflareaccess.com',
-          subject_hash: 'subject', profile: { name: 'u-fixture', displayName: 'Your profile' }, grants: [],
+          subject_hash: 'subject', profile: { name: 'u-fixture', displayName: 'Your profile' },
           deleted: false, deletion_verifier: 'a'.repeat(64), spare_verifier: 'b'.repeat(64),
           installation_count: 0, log_count: 0, targets_by_profile: { 'u-fixture': [] },
           credential_issued_at: 1, realm: 'fixture', epoch: 0, apple_deleted: false, target_revision: 0,
