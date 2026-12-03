@@ -412,6 +412,8 @@ describe('device access', () => {
     const closed = await protectedCall(token, 'POST', '/d/api/log', JSON.stringify({ actions: ['shoot'] }));
     expect(closed.status).toBe(503);
     expect(await closed.json()).toEqual({ error: 'log_settlement_closed' });
+    const counted = await protectedCall(token, 'POST', '/d/api/log', JSON.stringify({ actions: Array.from({ length: 500 }, () => 'skip') }));
+    expect(counted.status).toBe(429);
   });
 
   it('rejects a copied assertion, a replay, and an unknown device route', async () => {

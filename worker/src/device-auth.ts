@@ -810,7 +810,13 @@ async function handleLog(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array):
   if (!body || !Array.isArray(body.actions) || Object.keys(body).length !== 1) return reply({ error: 'malformed' }, 400);
   if (body.actions.length < 1) return reply({ error: 'malformed' }, 400);
   if (body.actions.some((action) => action !== 'shoot' && action !== 'skip' && action !== 'rate')) return reply({ error: 'malformed' }, 400);
-  if (device.account.log_count + body.actions.length > MAX_LOGS) return reply({ error: 'quota' }, 429);
+  const admitted = body.actions.length;
+  const saved = await mutate<AccountRow, 'ok' | 'quota' | 'reject'>(env.CALIB, `_device/account/${device.account.account_id}`, (current) => {
+    if (!current || current.deleted) return stop('reject');
+    if (current.log_count + admitted > MAX_LOGS) return stop('quota');
+    return store({ ...current, log_count: current.log_count + admitted }, 'ok');
+  });
+  if (!saved.ok) return reply({ error: saved.reason === 'quota' ? 'quota' : 'rejected' }, saved.reason === 'quota' ? 429 : 401);
   return reply({ error: 'log_settlement_closed' }, 503);
 }
 
