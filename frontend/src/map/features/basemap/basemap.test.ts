@@ -319,6 +319,28 @@ describe('basemap', () => {
     expect(shown(vendor, 'geo-ir-layer')).toBe('none');
   });
 
+  it('rejects a reply that arrives after the deadline before the timer runs', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    let release: ((value: { status: number; body: null }) => void) | null = null;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      release = resolve;
+    })));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    vi.setSystemTime(new Date(Date.parse('2026-12-03T21:00:00Z') + 60_000));
+    release?.({ status: 200, body: null });
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(vendor.tilesSetOn.get('geo-ir')?.length ?? 0).toBe(0);
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
+  });
+
   it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));

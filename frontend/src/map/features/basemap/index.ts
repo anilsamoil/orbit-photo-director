@@ -442,8 +442,12 @@ async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController, star
     if (state.gibsScan?.controller === controller) releaseGibsScan(controller);
     return;
   }
-  if (controller.signal.aborted || generation !== state.irResolveGeneration) return;
   const arrivedAt = mapClock().now();
+  if (arrivedAt - startedAtMs >= GIBS_IR_SCAN_DEADLINE_MS) {
+    releaseGibsScan(controller);
+    return;
+  }
+  if (controller.signal.aborted || generation !== state.irResolveGeneration) return;
   if (gibsHoldExpired(startedAtMs, arrivedAt)) return;
   if (state.gibsScan?.controller === controller) {
     clearTimeout(state.gibsScan.timer);
