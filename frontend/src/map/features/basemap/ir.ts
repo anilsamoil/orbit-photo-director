@@ -3,7 +3,7 @@ import {
   GEO_IR_SOURCES,
   GIBS_IR_SCAN_DEADLINE_MS,
   geoIRSourcesCovering,
-  geoIRTileUrl,
+  geoIROwnedTileUrl,
   geoIRTimeForNow,
   gibsHoldExpired,
   resolveGibsGeoIRFrame,
@@ -149,7 +149,7 @@ function setTiles(source: GeoIRSource, timeIso: string): void {
   const core = ir.core;
   if (!core) return;
   try {
-    core.setRasterTiles(source.sourceId, [geoIRTileUrl(source, timeIso)]);
+    core.setRasterTiles(source.sourceId, [geoIROwnedTileUrl(source, timeIso)]);
   } catch {}
 }
 

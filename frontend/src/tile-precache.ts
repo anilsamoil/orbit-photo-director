@@ -295,6 +295,29 @@ export function geoIRTileUrl(sat: { layer: string; feed: GeoIRFeed }, timeIso: s
     : gibsGeoIRUrl(sat.layer, timeIso);
 }
 
+/** Longitude of a web-mercator tile's center. x may be outside 0..2^z-1. */
+export function geoIRTileCenterLon(z: number, x: number): number {
+  const n = 2 ** z;
+  const wrapped = ((x % n) + n) % n;
+  return (wrapped + 0.5) / n * 360 - 180;
+}
+
+/** The one source allowed to paint this tile. The tile center decides, so a
+ *  tile that straddles a seam is not shared. */
+export function geoIRTileOwner(z: number, x: number, sources: readonly GeoIRSource[] = GEO_IR_SOURCES): GeoIRSource | null {
+  if (!Number.isInteger(z) || z < 0 || !Number.isFinite(x)) return null;
+  return geoIROwner(0, geoIRTileCenterLon(z, x), sources);
+}
+
+export const GEO_IR_TILE_PROTOCOL = 'geo-ir';
+
+/** Painted tiles go through the geo-ir protocol, which serves the upstream
+ *  image only when this source owns the tile center. */
+export function geoIROwnedTileUrl(source: GeoIRSource, timeIso: string): string {
+  const upstream = geoIRTileUrl(source, timeIso);
+  return `${GEO_IR_TILE_PROTOCOL}://${source.id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
+}
+
 export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
 
 export const GIBS_IR_PROBE_QUERY = 'opdProbe=1';

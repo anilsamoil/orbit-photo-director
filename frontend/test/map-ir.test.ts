@@ -49,6 +49,10 @@ function irTiles(source = 'geo-ir-meteosat-0'): string[][] {
   return renderedMap().tilesSetOn(source);
 }
 
+function owned(id: string, upstream: string): string {
+  return `geo-ir://${id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
+}
+
 function panTo(lng: number, lat: number): void {
   renderedMap().center = { lng, lat };
   renderedMap().fire('moveend');
@@ -106,7 +110,7 @@ describe('Feature C, live IR overlay', () => {
     expect(irTiles()).toEqual([]);
     click('toggle-ir');
     expect(map.visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
   });
 
   it('opens with IR on only when opd-map-ir-visible is exactly "1"', async () => {
@@ -177,11 +181,11 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).toBe(DAILY_BADGE);
     click('toggle-ir');
     await settleIr();
-    expect(irTiles('geo-ir-goes-east')).toEqual([[GOES_EAST_1140]]);
+    expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)]]);
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('visible');
     panTo(140, 0);
     await settleIr();
-    expect(irTiles('geo-ir-himawari')).toEqual([[HIMAWARI_1140]]);
+    expect(irTiles('geo-ir-himawari')).toEqual([[owned('himawari', HIMAWARI_1140)]]);
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('none');
     expect(renderedMap().visibilityOf('geo-ir-himawari-layer')).toBe('visible');
     expect(badge()).toBe('IR · Himawari · frame 11:40 UTC · ~30m old · misses low cloud');
@@ -195,13 +199,13 @@ describe('Feature C, live IR overlay', () => {
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     expect(pressed('toggle-ir')).toBe('true');
     expect(badge()).toBe('IR: no geostationary coverage here');
-    expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
     panTo(-75, 0);
     await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('none');
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
-    expect(irTiles('geo-ir-goes-east')).toEqual([[GOES_EAST_1140]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
+    expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)]]);
   });
 
   it('badges a GIBS satellite with its frame age and the low-cloud caveat (R3/R9, Codex #1)', async () => {
@@ -215,7 +219,7 @@ describe('Feature C, live IR overlay', () => {
   it('serves Meteosat from RealEarth and badges it "latest", not a false age', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     click('toggle-ir');
-    expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
     expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
   });
 
@@ -233,7 +237,7 @@ describe('Feature C, live IR overlay', () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     expect(badge()).toBe('IR · Meteosat-11 · latest · frame time unavailable · misses low cloud');
     expect(renderedMap().visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
-    expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
+    expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_LATEST_1140)]]);
   });
 
   it('advances the frame on the 10-min rollover from the ticker, with no pan (Codex #1)', async () => {
@@ -241,14 +245,14 @@ describe('Feature C, live IR overlay', () => {
     renderedMap().center = { lng: -75, lat: 0 };
     click('toggle-ir');
     await settleIr();
-    expect(irTiles('geo-ir-goes-east')).toEqual([[GOES_EAST_1140]]);
+    expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)]]);
     vi.advanceTimersByTime(8 * 60_000);
     await settleIr();
-    expect(irTiles('geo-ir-goes-east')).toEqual([[GOES_EAST_1140]]);
+    expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)]]);
     expect(badge()).toBe('IR · GOES-East · frame 11:40 UTC · ~38m old · misses low cloud');
     vi.advanceTimersByTime(2 * 60_000);
     await settleIr();
-    expect(irTiles('geo-ir-goes-east')).toEqual([[GOES_EAST_1140], [GOES_EAST_1150]]);
+    expect(irTiles('geo-ir-goes-east')).toEqual([[owned('goes-east', GOES_EAST_1140)], [owned('goes-east', GOES_EAST_1150)]]);
     expect(badge()).toBe('IR · GOES-East · frame 11:50 UTC · ~30m old · misses low cloud');
   });
 

@@ -13,6 +13,8 @@ import {
   floorTo10MinIso,
   geoIROwner,
   geoIRSourcesCovering,
+  geoIRTileCenterLon,
+  geoIRTileOwner,
   geoIRTimeForNow,
   geoIRTileUrl,
   geoIRWinBounds,
@@ -65,6 +67,41 @@ describe('geoIRWinBounds', () => {
     expect(geoIRSourcesCovering({ west: 185, south: -10, east: 200, north: 10 }).map((item) => item.id)).toEqual([
       'goes-west',
     ]);
+  });
+});
+
+describe('geoIRTileOwner', () => {
+  const seams = [-106, -37.5, 22.75, 92.75];
+
+  function tileX(z: number, lon: number): number {
+    const n = 2 ** z;
+    const shifted = ((lon + 180) % 360 + 360) % 360;
+    return Math.min(n - 1, Math.floor(shifted / 360 * n));
+  }
+
+  it('gives each overview tile to the source that owns its center, on both sides of every seam', () => {
+    for (const z of [1, 2, 3, 4]) {
+      const n = 2 ** z;
+      for (let x = 0; x < n; x += 1) {
+        expect(geoIRTileOwner(z, x)?.id).toBe(geoIROwner(0, geoIRTileCenterLon(z, x))?.id);
+      }
+      for (const seam of seams) {
+        const westTile = tileX(z, seam - 0.05);
+        const eastTile = tileX(z, seam + 0.05);
+        const westOwner = geoIRTileOwner(z, westTile)?.id;
+        const eastOwner = geoIRTileOwner(z, eastTile)?.id;
+        expect(westOwner).toBe(geoIROwner(0, geoIRTileCenterLon(z, westTile))?.id);
+        expect(eastOwner).toBe(geoIROwner(0, geoIRTileCenterLon(z, eastTile))?.id);
+        if (westTile === eastTile) {
+          expect(westOwner).toBe(eastOwner);
+        } else {
+          expect(westOwner).not.toBe(eastOwner);
+        }
+      }
+    }
+    expect(geoIRTileCenterLon(3, 1)).toBeCloseTo(-112.5, 6);
+    expect(geoIRTileOwner(3, 1)?.id).toBe('goes-west');
+    expect(geoIRTileOwner(3, 2)?.id).toBe('goes-east');
   });
 });
 
