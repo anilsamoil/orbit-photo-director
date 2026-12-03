@@ -2199,6 +2199,7 @@ if (typeof document !== 'undefined' && import.meta.env.MODE !== 'test') {
 }
 
 export {
+  isAccessSessionExpired,
   init,
   refresh,
   rerenderCountdowns,
