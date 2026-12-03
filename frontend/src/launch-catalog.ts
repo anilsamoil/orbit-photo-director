@@ -1,3 +1,4 @@
+import { sameOriginFetch } from './host/request';
 import { parseLaunchCatalogPointer, type LaunchCatalog, type LaunchCatalogPointer } from './launch-schema';
 import { launchStore, validateLaunchBytes } from './launch-store';
 import { shotForecastLabel, tiersAt, type TierCatalog } from './launch-tiers';
@@ -43,7 +44,7 @@ export class LaunchCatalogStore {
   private controller: AbortController | null = null;
   private readKey = '';
 
-  constructor(private fetcher: typeof fetch = (...args) => fetch(...args)) {}
+  constructor(private fetcher: typeof fetch = sameOriginFetch) {}
 
   acceptedPath(): string | null {
     const path = this.held?.pointer.path;

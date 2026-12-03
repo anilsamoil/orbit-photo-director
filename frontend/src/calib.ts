@@ -7,21 +7,20 @@ import type { CalibAction, CalibPayload } from './types';
 import { getCurrentProfile } from './main';
 import { DEFAULT_PROFILE_NAME } from './profile';
 import { getAccountProfile } from './profile-session';
+import { browserRequest } from './host/request';
+import {
+  clearQueue as clearStoredQueue,
+  currentContext,
+  drainOutbox,
+  enqueueIn,
+  inContext,
+  list,
+  readFor,
+  setOutboxDrain,
+  writeFor,
+} from './host/outbox-store';
 
 const TOKEN_KEY = 'opd-calib-token';
-const QUEUE_KEY = 'opd-calib-queue';
-const QUEUE_MAX_ENTRIES = 200; // hard cap so localStorage never balloons
-
-interface QueueContext { key: string; profile?: string; }
-
-function queueContext(): QueueContext {
-  const account = getAccountProfile();
-  return account ? { key: `${QUEUE_KEY}:${account.name}`, profile: account.name } : { key: QUEUE_KEY };
-}
-
-function belongsTo(p: CalibPayload, context: QueueContext): boolean {
-  return !context.profile || p.profile === context.profile;
-}
 
 export function getToken(): string | null {
   try {
@@ -78,12 +77,12 @@ async function sendCalib(
   queueFailures: boolean,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const account = getAccountProfile();
-  const context = queueContext();
+  const context = currentContext();
   // Browser identity must never fall back to an old shared machine token.
   const token = account ? null : getToken();
   const dedupe = payload.dedupe_key ?? makeDedupeKey(payload);
   const body = { ...payload, dedupe_key: dedupe };
-  const keep = () => { if (queueFailures) enqueueFor(body, context); };
+  const keep = () => { if (queueFailures) enqueueIn(body, context); };
   if (account && payload.profile !== account.name) {
     keep();
     return { ok: false, reason: 'profile_mismatch' };
@@ -93,7 +92,7 @@ async function sendCalib(
     return { ok: false, reason: 'sign_in_required' };
   }
   try {
-    const resp = await fetch(`${baseUrl}/api/log`, {
+    const resp = await browserRequest(`${baseUrl}/api/log`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'manual',
@@ -138,36 +137,36 @@ async function sendCalib(
  *  the queue is bounded at QUEUE_MAX_ENTRIES.
  */
 export function queuedCalibCount(): number {
-  const context = queueContext();
-  return readQueueFor(context).filter((entry) => belongsTo(entry, context)).length;
+  const context = currentContext();
+  return readFor(context).filter((entry) => inContext(entry, context)).length;
 }
 
 /** Drain queued calibrations on page load. Returns how many were sent successfully. */
 let drainPromise: Promise<number> | null = null;
 export function drainQueue(baseUrl = ''): Promise<number> {
-  if (!drainPromise) drainPromise = drainQueued(baseUrl).finally(() => { drainPromise = null; });
-  return drainPromise;
+  if (baseUrl !== '') return drainQueued(baseUrl);
+  return drainOutbox();
 }
 
 async function drainQueued(baseUrl: string): Promise<number> {
-  const context = queueContext();
+  const context = currentContext();
   if (getAccountProfile()?.isVerified === false) return 0;
-  const queued = readQueueFor(context).filter((entry) => belongsTo(entry, context));
+  const queued = readFor(context).filter((entry) => inContext(entry, context));
   if (queued.length === 0) return 0;
   let sent = 0;
   for (const p of queued) {
     // A sign-in change during an earlier request must not send the next record
     // under a different session, nor drain that new account's storage.
-    if (queueContext().key !== context.key || getAccountProfile()?.isVerified === false) break;
+    if (currentContext().key !== context.key || getAccountProfile()?.isVerified === false) break;
     const r = await sendCalib(p, baseUrl, false);
     if (r.ok) {
       sent++;
       // Preserve records added while this request was in flight.
-      const latest = readQueueFor(context);
+      const latest = readFor(context);
       const index = latest.findIndex((entry) => JSON.stringify(entry) === JSON.stringify(p));
       if (index >= 0) {
         latest.splice(index, 1);
-        writeQueueFor(latest, context);
+        writeFor(latest, context);
       }
     }
   }
@@ -204,55 +203,22 @@ export function buildPayload(
 // ----- queue helpers (exported for tests) -----
 
 export function enqueue(p: CalibPayload): void {
-  enqueueFor(p, queueContext());
-}
-
-function enqueueFor(p: CalibPayload, context: QueueContext): void {
-  const q = readQueueFor(context);
-  q.push(p);
-  // Bound this account's queue without discarding someone else's legacy items.
-  let excess = q.filter((entry) => belongsTo(entry, context)).length - QUEUE_MAX_ENTRIES;
-  for (let i = 0; excess > 0 && i < q.length;) {
-    if (belongsTo(q[i]!, context)) { q.splice(i, 1); excess--; }
-    else i++;
-  }
-  writeQueueFor(q, context);
+  enqueueIn(p, currentContext());
 }
 
 export function readQueue(): CalibPayload[] {
-  return readQueueFor(queueContext());
-}
-
-function readQueueFor(context: QueueContext): CalibPayload[] {
-  try {
-    let raw = localStorage.getItem(context.key);
-    if (raw === null && context.profile === 'anil') raw = localStorage.getItem(QUEUE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((entry) => entry && typeof entry === 'object') : [];
-  } catch {
-    return [];
-  }
+  return list();
 }
 
 export function writeQueue(q: CalibPayload[]): void {
-  writeQueueFor(q, queueContext());
-}
-
-function writeQueueFor(q: CalibPayload[], context: QueueContext): void {
-  try {
-    localStorage.setItem(context.key, JSON.stringify(q));
-  } catch {
-    /* ignore */
-  }
+  writeFor(q, currentContext());
 }
 
 export function clearQueue(): void {
-  try {
-    const context = queueContext();
-    if (!context.profile) localStorage.removeItem(context.key);
-    else writeQueueFor(readQueueFor(context).filter((entry) => !belongsTo(entry, context)), context);
-  } catch {
-    /* ignore */
-  }
+  clearStoredQueue();
 }
+
+setOutboxDrain((baseUrl) => {
+  if (!drainPromise) drainPromise = drainQueued(baseUrl).finally(() => { drainPromise = null; });
+  return drainPromise;
+});

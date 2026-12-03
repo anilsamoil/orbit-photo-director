@@ -1,4 +1,5 @@
 import type { InsetHandle } from '../insets/host';
+import { catalogueTileUrl, tileTemplate } from '../host/tiles';
 import type { Manifest, PassEntry, Track } from '../types';
 import { fetchArtifact } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
@@ -200,7 +201,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       'carto-dark': {
         type: 'raster',
         tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+          catalogueTileUrl('esri-dark', tileTemplate('esri-dark')),
         ],
         tileSize: 256,
         
@@ -236,7 +237,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       'esri-imagery': {
         type: 'raster',
         tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          catalogueTileUrl('esri-imagery', tileTemplate('esri-imagery')),
         ],
         tileSize: 256,
         maxzoom: 19,
@@ -253,7 +254,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         
         
         type: 'geojson',
-        data: '/ne_110m_coastline.geojson',
+        data: catalogueTileUrl('natural-earth-coastline', tileTemplate('natural-earth-coastline')),
         attribution:
           'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
       },
@@ -304,7 +305,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       'esri-labels-reference': {
         type: 'raster',
         tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+          catalogueTileUrl('esri-labels', tileTemplate('esri-labels')),
         ],
         tileSize: 256,
         maxzoom: 19,

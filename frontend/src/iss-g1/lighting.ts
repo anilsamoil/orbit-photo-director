@@ -4,17 +4,19 @@
  *  Night emission is zero once the sun is up, so a day-side pixel cannot
  *  show city lights. */
 
+import { catalogueTileUrl, tileTemplate } from '../host/tiles';
 import { greatCircleAngleDeg } from '../terminator';
 import { WEB_MERCATOR_MAX_LAT_DEG } from './model';
 
 export const TWILIGHT_DEG = 6;
 export const LIGHTING_BUCKET_MS = 60_000;
 
-export const BLUE_MARBLE_TEMPLATE =
-  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg';
+export const BLUE_MARBLE_TEMPLATE = catalogueTileUrl('gibs-blue-marble', tileTemplate('gibs-blue-marble'));
 
-export const BLACK_MARBLE_2016_TEMPLATE =
-  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png';
+export const BLACK_MARBLE_2016_TEMPLATE = catalogueTileUrl(
+  'gibs-black-marble',
+  tileTemplate('gibs-black-marble').replaceAll('{year}', '2016-01-01'),
+);
 
 export type Rgb = { r: number; g: number; b: number };
 

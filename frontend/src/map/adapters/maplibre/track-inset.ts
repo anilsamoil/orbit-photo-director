@@ -1,4 +1,6 @@
 import { Map, Marker, type LngLat, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
+import { browserRequest } from '../../../host/request';
+import { catalogueTileUrl, tileTemplate } from '../../../host/tiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { insetTrackBounds, type LonLat } from '../../../insets/bounds';
@@ -8,12 +10,12 @@ import { countryLabelCounts, letteringOccluded } from './country-label-size';
 import countryRasterLevels from './country-raster-levels.json' with { type: 'json' };
 
 const ESRI_DARK_TILES = [
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  catalogueTileUrl('esri-dark', tileTemplate('esri-dark')),
 ];
 
 /** Reference raster. Painted tile zooms live in country-raster-levels.json. */
 const ESRI_LABEL_TILES = [
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+  catalogueTileUrl('esri-labels', tileTemplate('esri-labels')),
 ];
 
 type RasterInk = { service: string; box: readonly number[]; ink?: readonly number[] };
@@ -265,7 +267,7 @@ export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement)
   let removed = false;
   let freed = false;
   let openTimer = 0;
-  void fetch(INSET_GLYPH_RANGE)
+  void browserRequest(INSET_GLYPH_RANGE)
     .then(async (response) => {
       if (!response.ok) return;
       const bytes = await response.arrayBuffer();

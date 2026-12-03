@@ -8,6 +8,8 @@
  * targets never share a cloud figure (design review R3). The value is an
  * integer percent 0-100, same scale as the at-pass cloud number.
  */
+import { sameOriginFetch } from './host/request';
+
 const FETCH_TIMEOUT_MS = 4000;
 const CACHE_TTL_MS = 5 * 60_000; // matches the Worker edge TTL (300s)
 
@@ -30,7 +32,7 @@ function key(lat: number, lon: number): string {
 export async function fetchLiveCloud(
   lat: number,
   lon: number,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = sameOriginFetch,
   nowMs: number = Date.now(),
 ): Promise<number | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;

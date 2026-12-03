@@ -7,6 +7,7 @@
  */
 
 import { buildPayload, getToken, postCalib } from './calib';
+import { browserRequest } from './host/request';
 import { formatUtcLabel } from './countdown';
 import type { CalibPayload } from './types';
 import { getAccountProfile } from './profile-session';
@@ -82,7 +83,7 @@ export async function fetchLogResult(
     ? `&profile=${encodeURIComponent(profileName)}`
     : '';
   try {
-    const resp = await fetch(`${baseUrl}/api/log?limit=${limit}${profileQuery}`, {
+    const resp = await browserRequest(`${baseUrl}/api/log?limit=${limit}${profileQuery}`, {
       headers: token ? { 'x-calib-token': token } : {},
       credentials: 'same-origin',
       redirect: 'manual',

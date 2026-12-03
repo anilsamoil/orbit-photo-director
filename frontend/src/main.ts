@@ -213,7 +213,8 @@ function setAuthBanner(state: BannerState): void {
 async function isAccessSessionExpired(): Promise<boolean> {
   accessProbeUnknown = false;
   try {
-    const r = await fetch(ACCESS_REAUTH_PATH, {
+    const { browserRequest } = await import('./host/request');
+    const r = await browserRequest(ACCESS_REAUTH_PATH, {
       method: 'GET',
       redirect: 'manual',
       cache: 'no-store',

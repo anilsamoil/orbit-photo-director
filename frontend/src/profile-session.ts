@@ -1,4 +1,5 @@
 import { rosterProfiles, type RosterProfile } from './crew-roster';
+import { browserRequest } from './host/request';
 import { isOnline } from './network-status';
 import { ROSTER_READ_SCOPE_INVALIDATED } from './profile-events';
 
@@ -221,7 +222,7 @@ async function resolveSessionProfile(urlHref: string, isCurrent: () => boolean):
     if (settled) return new Promise<T>(() => {});
     return Promise.reject(error);
   };
-  const headers = fetch('/api/browser/session', {
+  const headers = browserRequest('/api/browser/session', {
     credentials: 'same-origin', redirect: 'manual', cache: 'no-store',
     signal: controller.signal,
   }).catch((error: unknown) => forgetLate<Response>(error));
