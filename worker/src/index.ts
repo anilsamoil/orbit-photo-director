@@ -36,6 +36,9 @@ export interface Env {
   ACCESS_SERVICE_TOKEN_CLIENT_IDS?: string;
   ACCESS_ALLOWED_EMAILS?: string;
   ACCESS_OWNER_SUBJECTS?: string;
+  APPLE_CLIENT_SECRET_JWK?: string;
+  APPLE_CLIENT_SECRET_KID?: string;
+  APPLE_TEAM_ID?: string;
   DEVICE_ENROLL_AUD?: string;
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
