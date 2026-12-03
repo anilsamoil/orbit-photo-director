@@ -37,7 +37,6 @@ export interface Env {
   ACCESS_ALLOWED_EMAILS?: string;
   ACCESS_OWNER_SUBJECTS?: string;
   DEVICE_ENROLL_AUD?: string;
-  DEVICE_ENROLLMENT_FIXTURES?: string;
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
   STALE_THRESHOLD_SECONDS: string;

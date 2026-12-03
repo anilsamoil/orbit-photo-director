@@ -1,15 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { FIXTURE_ACCESS_ISSUER, FIXTURE_APPLE_AUDIENCE, FIXTURE_ENROLL_AUDIENCE, handleFixtureDeviceRequest } from '../src/device-auth';
 import type { Env } from '../src/index';
 
-const issuer = 'https://test-team.cloudflareaccess.com';
+const issuer = FIXTURE_ACCESS_ISSUER;
 const mapAudience = 'map-audience';
-const enrollAudience = 'enroll-audience';
+const enrollAudience = FIXTURE_ENROLL_AUDIENCE;
 const appId = 'dev.astroanil.snap';
 const appleIss = 'https://appleid.apple.com';
 const origin = 'https://map.astroanil.dev';
-const productionTeam = 'https://anilsamoil.cloudflareaccess.com';
-const productionAud = 'af736f6a51f794ce6f0aefd9c9939168cbed99ba19251cbebe4a6c53dee59710';
 
 let accessKeys: Awaited<ReturnType<typeof generateKeyPair>>;
 let appleKeys: Awaited<ReturnType<typeof generateKeyPair>>;
@@ -78,8 +77,7 @@ beforeEach(() => {
     ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: mapAudience,
     ACCESS_ALLOWED_EMAILS: 'alice@example.com,crew@example.com',
     ACCESS_OWNER_SUBJECTS: 'alice',
-    DEVICE_ENROLL_AUD: enrollAudience, DEVICE_ENROLLMENT_FIXTURES: 'allowed',
-    SNAP_APPLE_AUDIENCE: appId, SNAP_APP_ID: appId,
+    SNAP_APP_ID: appId,
   } as unknown as Env;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -125,11 +123,19 @@ async function accessJwt(audience: string, email = 'new-crew@example.com', sub =
 
 async function appleJwt(claims: Record<string, unknown>) {
   return new SignJWT({
-    iss: appleIss, aud: appId, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, ...claims,
+    iss: appleIss, aud: FIXTURE_APPLE_AUDIENCE, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, ...claims,
   }).setProtectedHeader({ alg: 'RS256', kid: 'apple-key' }).sign(appleKeys.privateKey);
 }
 
 async function call(path: string, headers: Record<string, string> = {}, body?: string, method = 'GET') {
+  return handleFixtureDeviceRequest(new Request(`${origin}${path}`, {
+    method: body === undefined && method === 'GET' ? method : method,
+    headers,
+    ...(body === undefined ? {} : { body }),
+  }), env);
+}
+
+async function web(path: string, headers: Record<string, string> = {}, body?: string, method = 'GET') {
   const worker = (await import('../src/index')).default;
   return worker.fetch(new Request(`${origin}${path}`, {
     method: body === undefined && method === 'GET' ? method : method,
@@ -209,11 +215,11 @@ describe('device access', () => {
     expect(session.status).toBe(200);
     expect(session.headers.get('cache-control')).toBe('private, no-store');
     const deviceSession = await session.json() as { ok: boolean; profile: { name: string; displayName: string }; profiles: unknown[] };
-    const website = await call('/api/browser/session', { 'cf-access-jwt-assertion': await accessJwt(mapAudience, 'alice@example.com', 'alice') });
+    const website = await web('/api/browser/session', { 'cf-access-jwt-assertion': await accessJwt(mapAudience, 'alice@example.com', 'alice') });
     const websiteSession = await website.json() as { ok: boolean; profile: { name: string }; profiles: unknown[] };
     expect(Object.keys(deviceSession).sort()).toEqual(Object.keys(websiteSession).sort());
     expect(deviceSession.profiles).toEqual([deviceSession.profile]);
-    const deniedWebsite = await call('/api/browser/session', { 'cf-access-jwt-assertion': await accessJwt(mapAudience) });
+    const deniedWebsite = await web('/api/browser/session', { 'cf-access-jwt-assertion': await accessJwt(mapAudience) });
     expect(deniedWebsite.status).toBe(403);
     expect(await deniedWebsite.json()).toEqual({ error: 'email_not_allowlisted' });
   });
@@ -260,7 +266,7 @@ describe('device access', () => {
     const bucket = env.CALIB as unknown as { get: (key: string) => Promise<unknown> };
     const original = bucket.get.bind(bucket);
     bucket.get = async (key: string) => {
-      if (key.startsWith('_device/code/')) {
+      if (key.startsWith('_fx/code/')) {
         waiting += 1;
         if (waiting === 2) release();
         else await gate;
@@ -290,7 +296,7 @@ describe('device access', () => {
     const after = await call('/d/challenge', { authorization: `Bearer ${token}` }, '', 'POST');
     expect(after.status).toBe(401);
     expect(await after.text()).toBe('');
-    const human = await call('/api/browser/session', { authorization: `Bearer ${token}` });
+    const human = await web('/api/browser/session', { authorization: `Bearer ${token}` });
     expect(human.status).toBe(401);
     const ownerAsDevice = await call('/api/owner/devices', { authorization: `Bearer ${token}` });
     expect(ownerAsDevice.status).toBe(401);
@@ -333,17 +339,22 @@ describe('device access', () => {
     expect(JSON.stringify(errors)).not.toContain(token);
   });
 
-  it('keeps enrollment closed on the production team and audience, and for a website audience token', async () => {
-    env.ACCESS_TEAM_DOMAIN = productionTeam;
-    const closed = await call('/api/device/enroll?challenge=' + 'a'.repeat(64));
+  it('keeps the production handler off fixture enrollment and fixture records', async () => {
+    const closed = await web(`/api/device/enroll?challenge=${'ab'.repeat(32)}`, { 'cf-access-jwt-assertion': await accessJwt(enrollAudience) });
     expect(closed.status).toBe(503);
     expect(await closed.json()).toEqual({ error: 'enrollment_closed' });
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    env.ACCESS_TEAM_DOMAIN = issuer;
-    env.ACCESS_AUD = productionAud;
-    const closedAud = await call('/d/enroll/apple/session', {}, '', 'POST');
-    expect(closedAud.status).toBe(503);
-    env.ACCESS_AUD = mapAudience;
+    const enrolled = await googleEnroll();
+    gets.length = 0;
+    const onProduction = await web('/d/session', { authorization: `Bearer ${enrolled.body!.token}` });
+    expect(onProduction.status).toBe(401);
+    expect(await onProduction.text()).toBe('');
+    expect(gets.some((key) => key.startsWith('_fx/'))).toBe(false);
+    for (const [key, row] of [...records.entries()]) {
+      if (key.startsWith('_fx/')) records.set(`_device/${key.slice(4)}`, { body: row.body, etag: row.etag });
+    }
+    const mirrored = await web('/d/challenge', { authorization: `Bearer ${enrolled.body!.token}` }, '', 'POST');
+    expect(mirrored.status).toBe(401);
+    expect(await mirrored.text()).toBe('');
     const wrongAudience = await call(`/api/device/enroll?challenge=${'ab'.repeat(32)}`, { 'cf-access-jwt-assertion': await accessJwt(mapAudience, 'alice@example.com', 'alice') });
     expect(wrongAudience.status).toBe(401);
   });
@@ -441,7 +452,7 @@ describe('device access', () => {
     const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: unknown) => Promise<unknown> };
     const original = bucket.put.bind(bucket);
     bucket.put = async (key: string, body: string, options?: unknown) => {
-      if (armed && key === `_device/account/${ownerAccount!.account_id}` && body.includes('personal:raced')) {
+      if (armed && key === `_fx/account/${ownerAccount!.account_id}` && body.includes('personal:raced')) {
         armed = false;
         markEntered();
         await gate;
@@ -451,7 +462,7 @@ describe('device access', () => {
     const pending = protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [{ id: 'personal:raced', name: 'Raced', lat: 0, lon: 0 }] }));
     await entered;
     const installKey = [...records.keys()].find((key) => {
-      if (!key.startsWith('_device/install/')) return false;
+      if (!key.startsWith('_fx/install/')) return false;
       return (JSON.parse(records.get(key)!.body) as { account_id: string }).account_id === ownerAccount!.account_id;
     });
     const stored = records.get(installKey!)!;
@@ -668,7 +679,7 @@ describe('device access', () => {
     const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: unknown) => Promise<unknown> };
     const original = bucket.put.bind(bucket);
     bucket.put = async (key: string, body: string, options?: unknown) => {
-      if (armed && key === `_device/account/${granteeAccount.account_id}`) {
+      if (armed && key === `_fx/account/${granteeAccount.account_id}`) {
         armed = false;
         mark();
         await hold;
@@ -694,10 +705,9 @@ describe('device access', () => {
         if (pulled >= 256 * 1024) controller.close();
       },
     });
-    const worker = (await import('../src/index')).default;
-    const response = await worker.fetch(new Request(`${origin}/d/enroll`, {
+    const response = await handleFixtureDeviceRequest(new Request(`${origin}/d/enroll`, {
       method: 'POST', body: stream, duplex: 'half',
-    } as RequestInit), env, {} as ExecutionContext);
+    } as RequestInit), env);
     expect(response.status).toBe(400);
     expect(pulled).toBeLessThan(128 * 1024);
   });
@@ -731,11 +741,11 @@ describe('device access', () => {
     const fresh = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.9' }, '', 'POST');
     const freshBody = await fresh.json() as { session_id: string; nonce: string };
     const expiredToken = await new SignJWT({
-      iss: appleIss, aud: appId, sub: 'fresh-apple', nonce: freshBody.nonce, iat: 1, exp: 1,
+      iss: appleIss, aud: FIXTURE_APPLE_AUDIENCE, sub: 'fresh-apple', nonce: freshBody.nonce, iat: 1, exp: 1,
     }).setProtectedHeader({ alg: 'RS256', kid: 'apple-key' }).sign(appleKeys.privateKey);
     expect((await submit(freshBody.session_id, freshBody.nonce, expiredToken, 'auth-code-expired-1')).status).toBe(401);
     const omitted = await new SignJWT({
-      iss: appleIss, aud: appId, sub: 'fresh-apple', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
+      iss: appleIss, aud: FIXTURE_APPLE_AUDIENCE, sub: 'fresh-apple', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
     }).setProtectedHeader({ alg: 'RS256', kid: 'apple-key' }).sign(appleKeys.privateKey);
     expect((await submit(freshBody.session_id, freshBody.nonce, omitted, 'auth-code-omitted-1')).status).toBe(401);
 
