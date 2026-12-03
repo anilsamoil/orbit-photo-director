@@ -1,6 +1,6 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import { GEO_IR_TILE_PROTOCOL, geoIRSourceForCoveringTile } from '../../../tile-precache';
+import { GEO_IR_SOURCES, GEO_IR_TILE_PROTOCOL, geoIRSourceForCoveringTile } from '../../../tile-precache';
 
 export function fillGeoIRUpstream(template: string, z: string, x: string, y: string): string {
   return template.replaceAll('{z}', z).replaceAll('{x}', x).replaceAll('{y}', y);
@@ -25,13 +25,19 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
   abortController: AbortController,
 ) => Promise<{ data: ArrayBuffer; cacheControl?: string | null; expires?: string | null }> {
   return async (params, abortController) => {
+    if (abortController.signal.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
     const request = readGeoIRTileRequest(params.url);
     if (!request) throw new Error('geo-ir tile url is missing its source or upstream');
+    const named = GEO_IR_SOURCES.find((source) => source.id === request.sourceId);
+    if (!named) throw new Error(`unknown geo-ir source ${request.sourceId}`);
     const n = 2 ** request.z;
     const canonicalX = ((request.x % n) + n) % n;
     const canonicalY = ((request.y % n) + n) % n;
     const owner = geoIRSourceForCoveringTile({ z: request.z, x: canonicalX, y: canonicalY });
-    if (owner?.id !== request.sourceId) {
+    if (!owner) throw new Error('geo-ir tile is outside the disk');
+    if (owner.id !== request.sourceId) {
       throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
     }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(canonicalY));

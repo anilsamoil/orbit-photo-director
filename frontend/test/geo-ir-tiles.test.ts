@@ -77,6 +77,44 @@ describe('geo-ir tile protocol', () => {
     expect(new TextDecoder().decode(result.data)).toBe('not-a-png');
   });
 
+  it('errors when the tile is outside the disk, the source is unknown, or the url is malformed', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    const handler = createGeoIRTileHandler(async () => new Response(new Uint8Array([1]), { status: 200 }));
+    const outside = handler(
+      { url: `geo-ir://goes-west/6/32/0?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    await expect(outside).rejects.toThrow('outside the disk');
+    await expect(outside).rejects.not.toBeInstanceOf(AJAXError);
+    const unknown = handler(
+      { url: `geo-ir://not-a-satellite/3/1/4?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    await expect(unknown).rejects.toThrow('unknown geo-ir source');
+    await expect(unknown).rejects.not.toBeInstanceOf(AJAXError);
+    const malformed = handler({ url: 'geo-ir://goes-west/nope/1/4' }, new AbortController());
+    await expect(malformed).rejects.toThrow('missing its source or upstream');
+    await expect(malformed).rejects.not.toBeInstanceOf(AJAXError);
+  });
+
+  it('rejects a pre-aborted request as an abort', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    let fetched = false;
+    const handler = createGeoIRTileHandler(async () => {
+      fetched = true;
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    const controller = new AbortController();
+    controller.abort();
+    const pending = handler(
+      { url: `geo-ir://goes-east/3/1/4?u=${encodeURIComponent(upstream)}` },
+      controller,
+    );
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(pending).rejects.not.toBeInstanceOf(AJAXError);
+    expect(fetched).toBe(false);
+  });
+
   it('builds the painted template around the upstream frame', () => {
     const url = geoIROwnedTileUrl(goesEast, '2026-05-04T11:40:00Z');
     expect(url.startsWith('geo-ir://goes-east/{z}/{x}/{y}?u=')).toBe(true);
