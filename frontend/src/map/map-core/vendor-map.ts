@@ -14,9 +14,6 @@ export type LayerTap = Tap & { features: Hit[] };
 
 export type RasterTileRef = { z: number; x: number; y: number; wrap: number };
 
-/** A tile the vendor currently holds for a raster source. */
-export type RasterCacheTile = RasterTileRef & { renderable: boolean };
-
 export type VendorEvents = {
   click: Tap;
   /** The adapter suppresses the browser menu before delivering this. */
@@ -90,7 +87,6 @@ export interface VendorMap {
   center(): LngLat;
   zoom(): number;
   rasterCoveringTiles(): RasterTileRef[];
-  rasterCache(sourceId: string): RasterCacheTile[];
   bearing(): number;
   moving(): boolean;
   userGesture(): boolean;

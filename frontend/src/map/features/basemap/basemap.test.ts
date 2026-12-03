@@ -192,7 +192,8 @@ describe('basemap', () => {
     vi.advanceTimersByTime(120_000);
     await settleIr();
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
     expect(vendor.tilesSetOn.get('geo-ir-goes-west')?.length ?? 0).toBe(heldTiles);
   });
 
@@ -223,12 +224,14 @@ describe('basemap', () => {
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 + 1);
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
     mode = 'miss';
     for (const release of waiters) release({ status: 404, body: null });
     await settleIr();
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
   });
 
   it('replaces the previous satellite frame line while the next probe is pending', async () => {
@@ -379,7 +382,8 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
     await vi.advanceTimersByTimeAsync(45_000);
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
 
     hang = false;
     click('toggle-ir');
@@ -394,7 +398,8 @@ describe('basemap', () => {
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Himawari · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('Himawari');
     vendor.setCenter([-137, 0]);
     vendor.fire('moveend', undefined);
     await settleIr();
@@ -421,7 +426,8 @@ describe('basemap', () => {
     vendor.fire('idle', undefined);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · loading');
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
   });
 
   it('clears the hold timer when IR turns off and arms it again for the displayed frame', async () => {
@@ -448,7 +454,8 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 - 30_000 + 1);
     expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
   });
 
   it('keeps a held frame when a re-probe hangs and the map idles with no failed tile', async () => {

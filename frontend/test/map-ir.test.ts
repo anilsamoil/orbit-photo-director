@@ -5,8 +5,6 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { geoIRSourceForCoveringTile } from '../src/tile-precache';
-import { mercatorCoveringTiles } from './mercator-cover';
-import { initialZoomForViewport } from '../src/map/map-core/camera';
 import { chromiumExecutablePath } from './chromium-executable';
 
 import { openHelpModal } from '../src/help';
@@ -125,18 +123,6 @@ function tileEvent(sourceId: string, frameUrl: string, state: 'loaded' | 'errore
     error: state === 'errored' ? { url } : undefined,
     tile: { state, tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap } },
   };
-}
-
-function failOwned(sourceId: string, sourceKey: string, template: string): void {
-  const tiles = ownedTiles(sourceKey);
-  tiles.forEach((_tile, index) => {
-    renderedMap().fire('error', tileEvent(sourceId, template, 'errored', sourceKey, index));
-  });
-}
-
-function showRendered(sourceId: string, tiles: { z: number; x: number; y: number; wrap: number }[]): void {
-  renderedMap().setRasterCache(sourceId, tiles.map((tile) => ({ ...tile, renderable: true })));
-  renderedMap().fire('data', { sourceId });
 }
 
 function panTo(lng: number, lat: number): void {
@@ -362,243 +348,6 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).toBe('IR · GOES-East · frame 11:50 UTC · ~30m old · misses low cloud');
   });
 
-  it('stays healthy while tiles are in flight, then goes down only once every owned request for the frame has failed', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    renderedMap().fire('idle');
-    expect(badge()).toBe(DAILY_BADGE);
-    click('toggle-ir');
-    await settleIr();
-    renderedMap().fire('idle');
-    expect(badge()).toBe(METEOSAT_LINE);
-    failOwned('geo-ir-meteosat-0', 'meteosat-0', METEOSAT_1100);
-    expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-    showRendered('geo-ir-meteosat-0', ownedTiles('meteosat-0').slice(0, 1));
-    expect(badge()).toBe(METEOSAT_LINE);
-    renderedMap().fire('idle');
-    expect(badge()).toBe(METEOSAT_LINE);
-  });
-
-  it('marks a source down after a pan into tiles that 404, without waiting for the map to idle', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    const map = renderedMap();
-    const westLine = 'IR · GOES-West · frame 11:40 UTC · ~30m old · misses low cloud';
-    map.viewBounds = { west: -150, south: -5, east: -140, north: 5 };
-    click('toggle-ir');
-    await settleIr();
-    const leftBehind = tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'errored', 'goes-west');
-    map.viewBounds = { west: -128, south: -5, east: -108, north: 5 };
-    map.fire('moveend');
-    await settleIr();
-    map.fire('error', leftBehind);
-    expect(badge()).toContain(westLine);
-    expect(badge()).not.toContain('feed unavailable');
-    failOwned('geo-ir-goes-west', 'goes-west', GOES_EAST_1140);
-    expect(badge()).toContain('IR · GOES-West · feed unavailable');
-    showRendered('geo-ir-goes-west', ownedTiles('goes-west').slice(0, 1));
-    expect(badge()).toContain(westLine);
-    expect(badge()).not.toContain('feed unavailable');
-    map.fire('error', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'errored', 'goes-west', 1));
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('opens a 390px view on the owners of the tiles MapLibre requests', async () => {
-    const mapEl = document.getElementById('map')!;
-    Object.defineProperty(mapEl, 'clientWidth', { configurable: true, value: 390 });
-    Object.defineProperty(mapEl, 'clientHeight', { configurable: true, value: 700 });
-    setRecordedZoom(null);
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    const zoom = initialZoomForViewport(390);
-    const independent = mercatorCoveringTiles({
-      width: 390,
-      height: 700,
-      lng: renderedMap().center.lng,
-      lat: renderedMap().center.lat,
-      zoom,
-    });
-    click('toggle-ir');
-    await settleIr();
-    expect(renderedMap().coveringOptions.some((options) => (
-      options.tileSize === 256 && options.maxzoom === 6 && options.roundZoom === true
-    ))).toBe(true);
-    expect(renderedMap().coveringTiles({ tileSize: 256, maxzoom: 6, roundZoom: true }).map((tile) => ({
-      z: tile.canonical.z,
-      x: tile.canonical.x,
-      y: tile.canonical.y,
-      wrap: tile.wrap,
-    }))).toEqual(independent);
-    expect(independent.some((tile) => tile.z === 2)).toBe(true);
-    expect(independent.some((tile) => tile.z === 0)).toBe(false);
-    for (const id of ['goes-west', 'goes-east', 'meteosat-0', 'meteosat-iodc', 'himawari'] as const) {
-      const wanted = independent.some((tile) => geoIRSourceForCoveringTile(tile)?.id === id);
-      expect(renderedMap().visibilityOf(`geo-ir-${id}-layer`)).toBe(wanted ? 'visible' : 'none');
-    }
-  });
-
-  it('counts a tile that loads during a drag, before moveend', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    const map = renderedMap();
-    map.viewBounds = { west: -150, south: -2, east: -140, north: 2 };
-    click('toggle-ir');
-    await settleIr();
-    failOwned('geo-ir-goes-west', 'goes-west', GOES_EAST_1140);
-    expect(badge()).toContain('feed unavailable');
-    showRendered('geo-ir-goes-west', ownedTiles('goes-west').slice(0, 1));
-    expect(badge()).toContain('frame 11:40 UTC');
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('keeps a loaded world copy when the other copy 404s', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    const map = renderedMap();
-    map.viewBounds = { west: -137.4, south: -0.4, east: -136.6, north: 0.4 };
-    click('toggle-ir');
-    await settleIr();
-    showRendered('geo-ir-goes-west', ownedTiles('goes-west'));
-    for (const tile of ownedTiles('goes-west')) {
-      map.fire('error', {
-        sourceId: 'geo-ir-goes-west',
-        error: { url: filled(GOES_EAST_1140, tile) },
-        tile: { state: 'errored', tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap === 0 ? 1 : 0 } },
-      });
-    }
-    expect(badge()).toContain('frame 11:40 UTC');
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('keeps the new frame when a late 500 still names the previous request', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    renderedMap().viewBounds = { west: -76, south: -0.4, east: -74, north: 0.4 };
-    click('toggle-ir');
-    await settleIr();
-    renderedMap().fire('data', tileEvent('geo-ir-goes-east', GOES_EAST_1140, 'loaded', 'goes-east'));
-    vi.advanceTimersByTime(10 * 60_000);
-    await settleIr();
-    expect(badge()).toContain('frame 11:50 UTC');
-    for (const tile of ownedTiles('goes-east')) {
-      renderedMap().fire('error', {
-        sourceId: 'geo-ir-goes-east',
-        error: { url: filled(GOES_EAST_1140, tile) },
-        source: { tiles: [GOES_EAST_1150] },
-        tile: { state: 'errored', tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap } },
-      });
-    }
-    expect(badge()).toContain('frame 11:50 UTC');
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('stays healthy when a 200 body never decodes, and goes down only on the decode failure', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    click('toggle-ir');
-    await settleIr();
-    renderedMap().fire('idle');
-    expect(badge()).toBe(METEOSAT_LINE);
-    failOwned('geo-ir-meteosat-0', 'meteosat-0', METEOSAT_1100);
-    expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-    showRendered('geo-ir-meteosat-0', ownedTiles('meteosat-0').slice(0, 1));
-    expect(badge()).toBe(METEOSAT_LINE);
-  });
-
-  it('marks the source down on a real 404 when no parent or child is left to draw', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    click('toggle-ir');
-    await settleIr();
-    const { createGeoIRTileHandler } = await import('../src/map/adapters/maplibre/geo-ir-tiles');
-    const handler = createGeoIRTileHandler(async () => new Response(null, { status: 404, statusText: 'Not Found' }));
-    for (const tile of ownedTiles('meteosat-0')) {
-      const url = `geo-ir://meteosat-0/${tile.z}/${tile.x}/${tile.y}?u=${encodeURIComponent(METEOSAT_1100)}`;
-      await expect(handler({ url }, new AbortController())).rejects.toMatchObject({ status: 404 });
-    }
-    renderedMap().fire('idle');
-    expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-  });
-
-  it('drops a 404 once a new attempt for that tile has started', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    click('toggle-ir');
-    await settleIr();
-    failOwned('geo-ir-meteosat-0', 'meteosat-0', METEOSAT_1100);
-    expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-    const { beginGeoIRAttempt } = await import('../src/tile-precache');
-    for (const tile of ownedTiles('meteosat-0')) {
-      beginGeoIRAttempt('geo-ir-meteosat-0', tile.z, tile.x, tile.y, filled(METEOSAT_1100, tile));
-    }
-    renderedMap().fire('idle');
-    expect(badge()).toBe(METEOSAT_LINE);
-  });
-
-  it('ignores an error that carries no request URL', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    renderedMap().viewBounds = { west: -76, south: -0.4, east: -74, north: 0.4 };
-    click('toggle-ir');
-    await settleIr();
-    vi.advanceTimersByTime(10 * 60_000);
-    await settleIr();
-    expect(badge()).toContain('frame 11:50 UTC');
-    const tile = ownedTiles('goes-east')[0];
-    if (!tile) throw new Error('no GOES-East tile');
-    renderedMap().fire('error', {
-      sourceId: 'geo-ir-goes-east',
-      source: { tiles: [GOES_EAST_1150] },
-      tile: { state: 'errored', tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap } },
-    });
-    expect(badge()).toContain('frame 11:50 UTC');
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('keeps the new frame up when the drawn parent is from the previous frame and the new tiles fail', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    renderedMap().viewBounds = { west: -76, south: -0.4, east: -74, north: 0.4 };
-    click('toggle-ir');
-    await settleIr();
-    const ideal = ownedTiles('goes-east')[0];
-    if (!ideal) throw new Error('no GOES-East tile');
-    renderedMap().setRasterCache('geo-ir-goes-east', [{
-      z: ideal.z - 1,
-      x: Math.floor(ideal.x / 2),
-      y: Math.floor(ideal.y / 2),
-      wrap: ideal.wrap,
-      renderable: true,
-    }]);
-    vi.advanceTimersByTime(10 * 60_000);
-    await settleIr();
-    failOwned('geo-ir-goes-east', 'goes-east', GOES_EAST_1150);
-    expect(badge()).toContain('frame 11:50 UTC');
-    expect(badge()).not.toContain('feed unavailable');
-  });
-
-  it('treats an empty 200 as missing even though the cache marks the tile loaded', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    click('toggle-ir');
-    await settleIr();
-    const { createGeoIRTileHandler } = await import('../src/map/adapters/maplibre/geo-ir-tiles');
-    const handler = createGeoIRTileHandler(async () => new Response(new ArrayBuffer(0), { status: 200 }));
-    const tiles = ownedTiles('meteosat-0');
-    for (const tile of tiles) {
-      const url = `geo-ir://meteosat-0/${tile.z}/${tile.x}/${tile.y}?u=${encodeURIComponent(METEOSAT_1100)}`;
-      const result = await handler({ url }, new AbortController());
-      expect(result.data.byteLength).toBe(0);
-    }
-    renderedMap().setRasterCache('geo-ir-meteosat-0', tiles.map((tile) => ({ ...tile, renderable: true })));
-    renderedMap().fire('idle');
-    expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-  });
-
-  it('marks a later view down when its tiles 500 after an earlier view had decoded', async () => {
-    await mapModule.renderMap(MANIFEST_FIXTURE);
-    const map = renderedMap();
-    map.viewBounds = { west: -150, south: -5, east: -140, north: 5 };
-    click('toggle-ir');
-    await settleIr();
-    showRendered('geo-ir-goes-west', ownedTiles('goes-west'));
-    expect(badge()).toContain('frame 11:40 UTC');
-    map.viewBounds = { west: -128, south: -5, east: -108, north: 5 };
-    map.setRasterCache('geo-ir-goes-west', []);
-    map.fire('moveend');
-    await settleIr();
-    failOwned('geo-ir-goes-west', 'goes-west', GOES_EAST_1140);
-    expect(badge()).toContain('feed unavailable');
-  });
-
   it('shows the satellite that owns the seam tile', async () => {
     setRecordedZoom(6);
     await mapModule.renderMap(MANIFEST_FIXTURE);
@@ -722,7 +471,8 @@ describe('Feature C, live IR overlay', () => {
     expect(renderedMap().visibilityOf('geo-ir-goes-west-layer')).toBe('visible');
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('none');
     expect(badge()).toContain('IR · GOES-West · frame 11:40 UTC · ~30m old');
-    expect(badge()).toContain('IR · GOES-East · feed unavailable');
+    expect(badge()).not.toContain('feed unavailable');
+    expect(badge()).not.toContain('GOES-East');
   });
 
   it('lists each in-view source in the legend with its name, frame time, and age', async () => {

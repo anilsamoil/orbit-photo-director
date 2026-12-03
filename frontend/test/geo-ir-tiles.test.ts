@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AJAXError } from 'maplibre-gl';
 
 import { createGeoIRTileHandler } from '../src/map/adapters/maplibre/geo-ir-tiles';
-import { beginGeoIRAttempt, completeGeoIRAttempt, geoIROwnedTileUrl, geoIRTerminalsFor, GEO_IR_SOURCES, resetGeoIRAttempts } from '../src/tile-precache';
+import { geoIROwnedTileUrl, GEO_IR_SOURCES } from '../src/tile-precache';
 
 const goesEast = GEO_IR_SOURCES.find((item) => item.id === 'goes-east')!;
 const goesWest = GEO_IR_SOURCES.find((item) => item.id === 'goes-west')!;
@@ -27,8 +27,6 @@ describe('geo-ir tile protocol', () => {
     expect(new Uint8Array(owned.data)).toEqual(new Uint8Array([1, 2, 3]));
     await expect(foreign).rejects.toBeInstanceOf(AJAXError);
     await expect(foreign).rejects.toMatchObject({ status: 404 });
-    expect(geoIRTerminalsFor(goesEast.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }])).toEqual([]);
-    resetGeoIRAttempts();
   });
 
   it('passes a 404 status through and keeps the cache headers of a hit', async () => {
@@ -56,12 +54,9 @@ describe('geo-ir tile protocol', () => {
     );
     await expect(missing).rejects.toBeInstanceOf(AJAXError);
     await expect(missing).rejects.toMatchObject({ status: 404 });
-    const facts = geoIRTerminalsFor(goesEast.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 2, y: 4 }]);
-    expect(facts.map((fact) => fact.kind)).toEqual(['missing']);
-    resetGeoIRAttempts();
   });
 
-  it('records an empty 200 as missing pixels and ignores a stale attempt', async () => {
+  it('returns an empty 200 body for MapLibre to cache', async () => {
     const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
     const handler = createGeoIRTileHandler(async () => new Response(new ArrayBuffer(0), { status: 200 }));
     const result = await handler(
@@ -69,15 +64,6 @@ describe('geo-ir tile protocol', () => {
       new AbortController(),
     );
     expect(result.data.byteLength).toBe(0);
-    expect(geoIRTerminalsFor(goesWest.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }]).map((fact) => fact.kind)).toEqual(['empty']);
-    const filled = upstream.replace('{z}', '3').replace('{y}', '4').replace('{x}', '1');
-    const first = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, filled);
-    const second = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, filled);
-    completeGeoIRAttempt(first, 'missing');
-    expect(geoIRTerminalsFor(goesWest.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }])).toEqual([]);
-    completeGeoIRAttempt(second, 'missing');
-    expect(geoIRTerminalsFor(goesWest.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }])).toHaveLength(1);
-    resetGeoIRAttempts();
   });
 
   it('returns a 200 body for MapLibre to decode and does not throw on a bad image', async () => {

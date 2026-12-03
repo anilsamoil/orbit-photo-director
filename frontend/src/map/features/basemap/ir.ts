@@ -3,10 +3,7 @@ import {
   GEO_IR_SOURCES,
   GIBS_IR_SCAN_DEADLINE_MS,
   geoIROwnedTileUrl,
-  geoIRSourceForCoveringTile,
   geoIRSourcesForCoveringTiles,
-  geoIRTerminalsFor,
-  resetGeoIRAttempts,
   gibsHoldExpired,
   resolveGibsGeoIRFrame,
   resolveRealEarthGeoIRFrame,
@@ -14,7 +11,7 @@ import {
   type GeoIRSource,
 } from '../../../tile-precache';
 import type { MapCore } from '../../map-core/core';
-import type { RasterCacheTile, RasterTileRef } from '../../map-core/vendor-map';
+import type { RasterTileRef } from '../../map-core/vendor-map';
 
 /** Age of the shown cloud imagery. Never negative. */
 export function formatImageryAge(compositeMs: number, nowMs: number): string {
@@ -34,7 +31,6 @@ export function gibsIrLegendLine(label: string, frameIso: string, nowMs: number,
 type IrRun = {
   frameIso: string | null;
   unavailable: boolean;
-  feedDown: boolean;
   probeInFlight: boolean;
   generation: number;
   scan: {
@@ -53,7 +49,6 @@ type IrState = {
   activeIds: GeoIRSource['id'][];
   lastGoodByLayer: Record<string, GeoIRLastGood>;
   byId: Record<GeoIRSource['id'], IrRun>;
-  errorLogged: boolean;
   bound: boolean;
   covering: RasterTileRef[];
 };
@@ -62,7 +57,6 @@ function freshRun(): IrRun {
   return {
     frameIso: null,
     unavailable: false,
-    feedDown: false,
     probeInFlight: false,
     generation: 0,
     scan: null,
@@ -88,7 +82,6 @@ const ir: IrState = {
   activeIds: [],
   lastGoodByLayer: {},
   byId: freshById(),
-  errorLogged: false,
   bound: false,
   covering: [],
 };
@@ -138,7 +131,6 @@ function dropExpired(source: GeoIRSource): void {
   const run = runOf(source);
   run.frameIso = null;
   run.unavailable = true;
-  run.feedDown = false;
   applyVisibility();
   ir.onChange();
 }
@@ -179,7 +171,6 @@ function showHeld(source: GeoIRSource, entered: boolean): void {
   if (run.frameIso !== held.timeIso) {
     run.frameIso = held.timeIso;
     run.unavailable = false;
-    run.feedDown = false;
     setTiles(source, held.timeIso);
   }
   armHold(source, held.resolvedAtMs);
@@ -194,14 +185,12 @@ function applyFallback(source: GeoIRSource): void {
     run.unavailable = false;
     armHold(source, held.resolvedAtMs);
     if (!same) {
-      run.feedDown = false;
       setTiles(source, held.timeIso);
     }
     return;
   }
   run.frameIso = null;
   run.unavailable = true;
-  run.feedDown = false;
   clearHoldTimer(source);
 }
 
@@ -291,7 +280,6 @@ async function resolveFrame(
     delete ir.lastGoodByLayer[source.layer];
     run.frameIso = null;
     run.unavailable = true;
-    run.feedDown = false;
     clearHoldTimer(source);
     applyVisibility();
     ir.onChange();
@@ -303,7 +291,6 @@ async function resolveFrame(
   const changed = run.frameIso !== confirmed.timeIso;
   run.frameIso = confirmed.timeIso;
   if (changed) {
-    run.feedDown = false;
     setTiles(source, confirmed.timeIso);
   }
   applyVisibility();
@@ -336,9 +323,7 @@ export function resetIrState(): void {
   ir.activeIds = [];
   ir.lastGoodByLayer = {};
   ir.byId = freshById();
-  ir.errorLogged = false;
   ir.covering = [];
-  resetGeoIRAttempts();
 }
 
 export function setIrHooks(hooks: { core: MapCore | null; nowMs: () => number; onChange: () => void }): void {
@@ -380,53 +365,9 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
     const entered = !previous.has(source.id);
     showHeld(source, entered);
     if ((probe || entered) && !runOf(source).scan) startScan(source);
-    refreshFeed(source);
   }
   applyVisibility();
   ir.onChange();
-}
-
-function tileCovers(ideal: RasterTileRef, cached: RasterCacheTile): boolean {
-  if (cached.wrap !== ideal.wrap || !cached.renderable) return false;
-  const dz = ideal.z - cached.z;
-  if (dz === 0) return cached.x === ideal.x && cached.y === ideal.y;
-  if (dz > 0) {
-    const scale = 2 ** dz;
-    return Math.floor(ideal.x / scale) === cached.x && Math.floor(ideal.y / scale) === cached.y;
-  }
-  const scale = 2 ** -dz;
-  return Math.floor(cached.x / scale) === ideal.x && Math.floor(cached.y / scale) === ideal.y;
-}
-
-function refreshFeed(source: GeoIRSource): boolean {
-  const run = runOf(source);
-  const frame = run.frameIso;
-  const core = ir.core;
-  if (!frame || !core) return false;
-  const owned = ir.covering.filter((tile) => geoIRSourceForCoveringTile(tile)?.sourceId === source.sourceId);
-  const facts = geoIRTerminalsFor(source.sourceId, frame, owned);
-  const empty = new Set(facts.filter((fact) => fact.kind === 'empty').map((fact) => `${fact.z}:${fact.x}:${fact.y}`));
-  const cache = core.rasterCache(source.sourceId);
-  const renderable = owned.some((tile) => cache.some((cached) => (
-    tileCovers(tile, cached) && !empty.has(`${cached.z}:${cached.x}:${cached.y}`)
-  )));
-  const next = !renderable && facts.length > 0;
-  if (next && facts.some((fact) => fact.kind === 'missing') && !ir.errorLogged) {
-    ir.errorLogged = true;
-    console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
-  }
-  if (next === run.feedDown) return false;
-  run.feedDown = next;
-  return true;
-}
-
-function refreshActiveFeeds(): void {
-  let changed = false;
-  for (const source of GEO_IR_SOURCES) {
-    if (!isActive(source)) continue;
-    if (refreshFeed(source)) changed = true;
-  }
-  if (changed) ir.onChange();
 }
 
 export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
@@ -436,10 +377,7 @@ export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
   for (const source of GEO_IR_SOURCES) {
     if (!isActive(source)) continue;
     const run = runOf(source);
-    if (run.unavailable || run.feedDown) {
-      lines.push(`IR · ${source.label} · feed unavailable`);
-      continue;
-    }
+    if (run.unavailable) continue;
     if (run.frameIso) {
       lines.push(gibsIrLegendLine(source.label, run.frameIso, nowMs, scrubbed));
       continue;
@@ -453,22 +391,9 @@ export function bindIrMap(core: MapCore): void {
   ir.core = core;
   if (ir.bound) return;
   ir.bound = true;
-  core.on('error', () => {
-    refreshActiveFeeds();
-  });
   core.on('moveend', () => {
     if (!ir.irVisible) return;
     syncIr(true, false);
     ir.onChange();
   });
-  core.on('data', () => {
-    refreshActiveFeeds();
-  });
-  core.on('idle', () => {
-    refreshActiveFeeds();
-  });
-}
-
-export function noteIrErrorReset(): void {
-  ir.errorLogged = false;
 }

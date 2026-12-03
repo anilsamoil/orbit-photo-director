@@ -1,12 +1,6 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import {
-  GEO_IR_SOURCES,
-  GEO_IR_TILE_PROTOCOL,
-  beginGeoIRAttempt,
-  completeGeoIRAttempt,
-  geoIRSourceForCoveringTile,
-} from '../../../tile-precache';
+import { GEO_IR_TILE_PROTOCOL, geoIRSourceForCoveringTile } from '../../../tile-precache';
 
 export function fillGeoIRUpstream(template: string, z: string, x: string, y: string): string {
   return template.replaceAll('{z}', z).replaceAll('{x}', x).replaceAll('{y}', y);
@@ -41,19 +35,12 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
       throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
     }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(canonicalY));
-    const named = GEO_IR_SOURCES.find((item) => item.id === request.sourceId);
-    const attempt = named ? beginGeoIRAttempt(named.sourceId, request.z, canonicalX, canonicalY, upstream) : 0;
     const response = await fetchImpl(upstream, { signal: abortController.signal });
     if (!response.ok) {
-      if (response.status === 404) completeGeoIRAttempt(attempt, 'missing');
-      const failure = new AJAXError(response.status, response.statusText || 'geo-ir upstream failed', upstream, new Blob());
-      (failure as AJAXError & { opdAttempt?: number }).opdAttempt = attempt;
-      throw failure;
+      throw new AJAXError(response.status, response.statusText || 'geo-ir upstream failed', upstream, new Blob());
     }
-    const data = await response.arrayBuffer();
-    if (data.byteLength === 0 || response.status === 204) completeGeoIRAttempt(attempt, 'empty');
     return {
-      data,
+      data: await response.arrayBuffer(),
       cacheControl: response.headers.get('Cache-Control'),
       expires: response.headers.get('Expires'),
     };

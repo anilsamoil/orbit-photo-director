@@ -5,7 +5,7 @@ import type { MapFeature } from '../../map-core/feature';
 import type { LayerId } from '../../map-core/catalog';
 import { PREF_KEYS } from '../../map-core/prefs';
 import { compactFrameKey, nearestForecastFrame } from './forecast';
-import { bindIrMap, formatImageryAge, irLegendText, noteIrErrorReset, resetIrState, setIrHooks, syncIr } from './ir';
+import { bindIrMap, formatImageryAge, irLegendText, resetIrState, setIrHooks, syncIr } from './ir';
 import { basemapVisibility } from './visibility';
 
 export { formatImageryAge, gibsIrLegendLine } from './ir';
@@ -280,7 +280,6 @@ function bindIrToggle(): void {
     syncIr(true, true);
   });
   btn.addEventListener('click', () => {
-    noteIrErrorReset();
     state.irVisible = !state.irVisible;
     try {
       localStorage.setItem(PREF_KEYS.irVisible, state.irVisible ? '1' : '0');

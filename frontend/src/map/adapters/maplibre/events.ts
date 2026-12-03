@@ -1,6 +1,6 @@
 import type * as maplibregl from 'maplibre-gl';
 
-import { geoIRFrameFromUrl, recordGeoIRError } from '../../../tile-precache';
+import { geoIRFrameFromUrl } from '../../../tile-precache';
 import type { LngLat, Point } from '../../map-core/geometry';
 import type { Hit, LayerEvents, LayerTap, RasterTileRef, Tap, VendorEvents } from '../../map-core/vendor-map';
 
@@ -82,13 +82,10 @@ export function mapListener<K extends keyof VendorEvents>(
     case 'rotatestart':
       return ((e: { originalEvent?: unknown } | undefined) => deliver({ byUser: Boolean(e?.originalEvent) })) as maplibregl.Listener;
     case 'error':
-      return ((e: unknown) => {
-        recordGeoIRError(e);
-        deliver({
-          sourceId: sourceIdOf(e),
-          ...tileFields(e),
-        });
-      }) as maplibregl.Listener;
+      return ((e: unknown) => deliver({
+        sourceId: sourceIdOf(e),
+        ...tileFields(e),
+      })) as maplibregl.Listener;
     case 'data':
       return ((e: unknown) => deliver({
         sourceId: sourceIdOf(e),
