@@ -9,6 +9,7 @@ export interface DeviceEnv extends CalibrationAuthEnv {
   DEVICE_ENROLLMENT_FIXTURES?: string;
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
+  ACCESS_OWNER_SUBJECTS?: string;
 }
 
 const PRODUCTION_TEAM = 'https://anilsamoil.cloudflareaccess.com';
@@ -979,10 +980,16 @@ export async function handleDeviceRequest(request: Request, env: DeviceEnv): Pro
   return dispatchDevice(request, env);
 }
 
+function ownerSubjects(raw: string | undefined): Set<string> {
+  if (!raw) return new Set();
+  return new Set(raw.split(',').map((subject) => subject.trim()).filter((subject) => subject.length > 0));
+}
+
 async function ownerIdentity(request: Request, env: DeviceEnv): Promise<Response | null> {
   const auth = await authenticateCalibration(request, env, true);
   if ('denied' in auth) return auth.denied;
   if (auth.principal.kind !== 'access') return empty(401);
+  if (!ownerSubjects(env.ACCESS_OWNER_SUBJECTS).has(auth.principal.subject)) return reply({ error: 'not_owner' }, 403);
   return null;
 }
 

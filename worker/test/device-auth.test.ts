@@ -75,7 +75,9 @@ beforeEach(() => {
   };
   env = {
     SITE: bucket, CALIB: bucket, CALIB_TOKEN: 'machine-secret', STALE_THRESHOLD_SECONDS: '7200',
-    ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: mapAudience, ACCESS_ALLOWED_EMAILS: 'alice@example.com',
+    ACCESS_TEAM_DOMAIN: issuer, ACCESS_AUD: mapAudience,
+    ACCESS_ALLOWED_EMAILS: 'alice@example.com,crew@example.com',
+    ACCESS_OWNER_SUBJECTS: 'alice',
     DEVICE_ENROLL_AUD: enrollAudience, DEVICE_ENROLLMENT_FIXTURES: 'allowed',
     SNAP_APPLE_AUDIENCE: appId, SNAP_APP_ID: appId,
   } as unknown as Env;
@@ -294,6 +296,29 @@ describe('device access', () => {
     expect(ownerAsDevice.status).toBe(401);
     const again = await call('/api/owner/devices', { 'cf-access-jwt-assertion': await accessJwt(mapAudience, 'alice@example.com', 'alice') });
     expect(JSON.stringify(await again.json())).not.toContain(token);
+  });
+
+  it('denies a non-owner allowlisted user on list, revoke, and grant routes', async () => {
+    const enrolled = await googleEnroll();
+    const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+    const crewJwt = await accessJwt(mapAudience, 'crew@example.com', 'crew');
+    const headers = { 'cf-access-jwt-assertion': crewJwt, origin, 'content-type': 'application/json' };
+    const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string; account_id: string }> };
+    const list = await call('/api/owner/devices', { 'cf-access-jwt-assertion': crewJwt });
+    expect(list.status).toBe(403);
+    expect(await list.json()).toEqual({ error: 'not_owner' });
+    const revoke = await call(`/api/owner/devices/${listed.devices[0]!.device_id}/revoke`, headers, '{}', 'POST');
+    expect(revoke.status).toBe(403);
+    expect(await revoke.json()).toEqual({ error: 'not_owner' });
+    const grant = await call('/api/owner/grants', headers, JSON.stringify({
+      account_id: listed.devices[0]!.account_id, profile: { name: 'shared', displayName: 'Shared' },
+    }), 'POST');
+    expect(grant.status).toBe(403);
+    const remove = await call('/api/owner/grants', headers, JSON.stringify({
+      account_id: listed.devices[0]!.account_id, profile: { name: 'shared', displayName: 'Shared' },
+    }), 'DELETE');
+    expect(remove.status).toBe(403);
+    expect((await protectedCall(enrolled.body!.token, 'GET', '/d/session')).status).toBe(200);
   });
 
   it('shows a build to the owner and rejects a malformed build without logging the token', async () => {

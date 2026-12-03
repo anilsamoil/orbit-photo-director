@@ -35,6 +35,7 @@ export interface Env {
   ACCESS_PROFILE_GRANTS?: string; // private verified-email hash to explicit additional profiles
   ACCESS_SERVICE_TOKEN_CLIENT_IDS?: string;
   ACCESS_ALLOWED_EMAILS?: string;
+  ACCESS_OWNER_SUBJECTS?: string;
   DEVICE_ENROLL_AUD?: string;
   DEVICE_ENROLLMENT_FIXTURES?: string;
   SNAP_APPLE_AUDIENCE?: string;
