@@ -11,8 +11,6 @@
  *   swallows errors, no-op on empty pass list
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import {
   GIBS_MAX_ZOOM,
@@ -33,6 +31,7 @@ import {
   precacheIssStaticTiles,
   precacheWorldBaseTiles,
 } from '../src/tile-precache';
+import { runtimeCaching } from '../src/sw-runtime-caching';
 import type { PassEntry } from '../src/types';
 
 const samplePass = (over: Partial<PassEntry> = {}): PassEntry => ({
@@ -430,10 +429,13 @@ describe('ISS static marbles', () => {
     precacheIssStaticTiles(() => true, 0);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
-    const vite = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8');
-    const issCache = vite.indexOf("cacheName: 'opd-tiles-iss-static'");
-    const shared = vite.indexOf("cacheName: 'opd-tiles-gibs-base'");
-    expect(issCache).toBeGreaterThan(0);
-    expect(issCache).toBeLessThan(shared);
+    const cacheNames = runtimeCaching.flatMap((route) => {
+      const name = route.options && 'cacheName' in route.options ? route.options.cacheName : undefined;
+      return typeof name === 'string' ? [name] : [];
+    });
+    const issCache = cacheNames.indexOf('opd-tiles-iss-static');
+    const shared = cacheNames.indexOf('opd-tiles-gibs-base');
+    expect(issCache).toBeGreaterThanOrEqual(0);
+    expect(shared).toBeGreaterThan(issCache);
   });
 });
