@@ -370,6 +370,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       type: 'raster',
       tiles: [geoIROwnedTileUrl(source, frame)],
       tileSize: 256,
+      minzoom: 0,
       maxzoom: GIBS_GEO_IR_MAX_ZOOM,
       bounds: [west, south, east, north],
       attribution: GEO_IR_ATTRIBUTION,

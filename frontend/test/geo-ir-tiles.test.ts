@@ -20,13 +20,15 @@ describe('geo-ir tile protocol', () => {
     const westUrl = `geo-ir://goes-west/3/1/4?u=${encodeURIComponent(upstream)}`;
     const eastUrl = `geo-ir://goes-east/3/1/4?u=${encodeURIComponent(upstream)}`;
     const owned = await handler({ url: westUrl }, new AbortController());
-    const blank = await handler({ url: eastUrl }, new AbortController());
+    const foreign = handler({ url: eastUrl }, new AbortController());
     expect(urls).toEqual([
       'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-West_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/3/4/1.png',
     ]);
     expect(new Uint8Array(owned.data)).toEqual(new Uint8Array([1, 2, 3]));
-    expect(new Uint8Array(blank.data)[0]).toBe(137);
-    expect(blank.data.byteLength).toBeGreaterThan(8);
+    await expect(foreign).rejects.toBeInstanceOf(AJAXError);
+    await expect(foreign).rejects.toMatchObject({ status: 404 });
+    expect(geoIRTerminalsFor(goesEast.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }])).toEqual([]);
+    resetGeoIRAttempts();
   });
 
   it('passes a 404 status through and keeps the cache headers of a hit', async () => {

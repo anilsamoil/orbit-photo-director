@@ -81,7 +81,7 @@ test('painted replacement completes with its own RealEarth source still pending'
     const hasPendingPaint = () => {
       const frame = window.__hangingFrame;
       return frame?.painted && frame.visible && !frame.loaded && !frame.sourceLoaded
-        && frame.tiles.some((url) => url.startsWith('https://realearth.ssec.wisc.edu/'));
+        && frame.tiles.some((url) => url.startsWith('geo-ir://') && decodeURIComponent(url).includes('https://realearth.ssec.wisc.edu/'));
     };
     await session.page.waitForFunction(hasPendingPaint);
     assert.ok(contexts[0].pending.size > 0, 'predecessor owns held RealEarth requests');

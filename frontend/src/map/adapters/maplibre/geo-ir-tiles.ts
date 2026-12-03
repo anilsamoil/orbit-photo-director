@@ -1,12 +1,12 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import { GEO_IR_SOURCES, GEO_IR_TILE_PROTOCOL, beginGeoIRAttempt, completeGeoIRAttempt, geoIRTileOwner } from '../../../tile-precache';
-
-const TRANSPARENT_PNG = Uint8Array.from([
-  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196,
-  137, 0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78,
-  68, 174, 66, 96, 130,
-]);
+import {
+  GEO_IR_SOURCES,
+  GEO_IR_TILE_PROTOCOL,
+  beginGeoIRAttempt,
+  completeGeoIRAttempt,
+  geoIRSourceForCoveringTile,
+} from '../../../tile-precache';
 
 export function fillGeoIRUpstream(template: string, z: string, x: string, y: string): string {
   return template.replaceAll('{z}', z).replaceAll('{x}', x).replaceAll('{y}', y);
@@ -36,9 +36,9 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
     const n = 2 ** request.z;
     const canonicalX = ((request.x % n) + n) % n;
     const canonicalY = ((request.y % n) + n) % n;
-    const owner = geoIRTileOwner(request.z, canonicalX);
+    const owner = geoIRSourceForCoveringTile({ z: request.z, x: canonicalX, y: canonicalY });
     if (owner?.id !== request.sourceId) {
-      return { data: TRANSPARENT_PNG.buffer.slice(0) };
+      throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
     }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(canonicalY));
     const named = GEO_IR_SOURCES.find((item) => item.id === request.sourceId);

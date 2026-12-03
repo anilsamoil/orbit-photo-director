@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildStyle } from '../src/map';
+import { GEO_IR_SOURCES, geoIRWinBounds } from '../src/tile-precache';
 import { maplibreStyle } from '../src/map/adapters/maplibre';
 import type { SourceId } from '../src/map/map-core/catalog';
 
@@ -122,6 +123,19 @@ describe('buildStyle', () => {
       'geo-ir-himawari': 6,
       'esri-labels-reference': 19,
     });
+  });
+
+  it('gives each IR source its win-band rectangle and the zoom range it serves', () => {
+    const sources = buildStyle().sources;
+    for (const source of GEO_IR_SOURCES) {
+      const spec = sources[source.sourceId];
+      expect(spec).toMatchObject({
+        type: 'raster',
+        minzoom: 0,
+        maxzoom: 6,
+        bounds: [...geoIRWinBounds(source)],
+      });
+    }
   });
 
   it('serves the coastline from the bundled Natural Earth file, not a CDN', () => {
