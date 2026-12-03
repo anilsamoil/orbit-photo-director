@@ -212,6 +212,30 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
+  it('replaces the previous satellite frame line while the next probe is pending', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    let hang = false;
+    vi.stubGlobal('fetch', vi.fn(() => (
+      hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
+    )));
+    const vendor = mounted();
+    vendor.setCenter([-75, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('GOES-East');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    hang = true;
+    vendor.setCenter([140, 0]);
+    vendor.fire('moveend');
+    const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
+    expect(text).toContain('Himawari');
+    expect(text).not.toContain('GOES-East');
+    expect(text).not.toContain('20:40');
+  });
+
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {
     api().bindBasemapClock(createClock());
     api().setCloudTileDate(date);

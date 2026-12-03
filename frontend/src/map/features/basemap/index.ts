@@ -549,7 +549,7 @@ export function ensureImageryDateBadge(container: HTMLElement, manifest: Manifes
     } else if (sat.source === 'gibs' && state.currentGeoIRTime) {
       badge.textContent = gibsIrLegendLine(sat.label, state.currentGeoIRTime, mapClock().now(), mapClock().isScrubbed());
     } else if (sat.source === 'gibs' && state.gibsProbeInFlight) {
-      return;
+      badge.textContent = `IR · ${sat.label} · loading`;
     } else {
       const scrub = mapClock().isScrubbed() ? ' · LIVE now (not the scrubbed time)' : '';
       badge.textContent = `IR · ${sat.label} · latest · frame time unavailable${scrub} · misses low cloud`;
