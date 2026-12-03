@@ -56,4 +56,18 @@ func profileDocumentRejectsAPartialBody() throws {
   #expect(throws: PlanRejection.self) {
     try ProfileDocumentParser.parse(Data("not-json".utf8))
   }
+  #expect(throws: PlanRejection.self) {
+    try ProfileDocumentParser.parse(Data(#"{"targets":[{}],"removedCuratedIds":null,"removedCuratedUpdatedAt":null}"#.utf8))
+  }
+  #expect(throws: PlanRejection.self) {
+    try ProfileDocumentParser.parse(
+      Data(#"{"targets":[{"id":"reef"}],"removedCuratedIds":[],"removedCuratedUpdatedAt":"soon"}"#.utf8)
+    )
+  }
+  #expect(PlanVersion("20261203T120000Z") != nil)
+  #expect(PlanVersion("20240229T000000Z") != nil)
+  #expect(PlanVersion("20230229T000000Z") == nil)
+  #expect(PlanVersion("20261303T120000Z") == nil)
+  #expect(PlanVersion("20261203T250000Z") == nil)
+  #expect(PlanVersion("٢٠٢٦١٢٠٣T120000Z") == nil)
 }

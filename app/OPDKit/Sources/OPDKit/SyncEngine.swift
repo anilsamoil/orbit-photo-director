@@ -27,14 +27,15 @@ public enum PlanTransportError: Error, Equatable, Sendable {
   case unreadable
 }
 
-/// Grant-filtered manifest, artifact bytes, and the selected profile's targets.
+/// Grant-filtered manifest, artifact bytes, profile targets, and the authorization that allowed them.
 public protocol PlanTransport: Sendable {
+  func authorization(for account: AccountID) async throws -> AccountAuthorization
   func manifest(for account: AccountID) async throws -> Data
   func artifact(for account: AccountID, path: String) async throws -> Data
   func profileState(for account: AccountID, profile: ProfileID) async throws -> Data
 }
 
-/// Downloads one account's plan into staging and publishes it only while that activation is still current.
+/// Downloads one account attempt and asks the store to admit the result.
 public actor SyncEngine {
   private let store: PlanStore
   private let transport: any PlanTransport
@@ -60,60 +61,79 @@ public actor SyncEngine {
     if let until = try await store.backoffUntil(account: account), await store.now() < until {
       return .backedOff(until: until)
     }
-
-    let staging = try await store.beginStaging(account: account)
+    let attempt: AttemptID
+    do {
+      attempt = try await store.beginAttempt(account: account, activation: session.token)
+    } catch {
+      return .discardedStaleActivation
+    }
     var artifactKey = ""
     var phase = Phase.manifest
     do {
+      let started = try await transport.authorization(for: account)
       let manifestBytes = try await transport.manifest(for: account)
-      try await store.stageManifest(account: account, staging: staging, bytes: manifestBytes)
-      try interrupt(stopAfter, .manifest)
+      if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
+      var artifacts: [String: Data] = [:]
       phase = .artifact
       for artifact in manifest.artifacts {
         artifactKey = artifact.key
-        let bytes = try await transport.artifact(for: account, path: artifact.path)
-        try await store.stageArtifact(account: account, staging: staging, artifact: artifact, bytes: bytes)
-        try interrupt(stopAfter, .artifact(artifact.path))
+        artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
+        if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
       }
       phase = .profile
-      let profileWrite: ProfileWrite
-      do {
-        let body = try await transport.profileState(for: account, profile: profile)
-        profileWrite = .document(try ProfileDocumentParser.parse(body).bytes)
-      } catch PlanTransportError.notFound {
-        profileWrite = .removed
+      let download: ProfileDownload
+      if started.profileIDs.contains(profile) {
+        do {
+          download = .body(try await transport.profileState(for: account, profile: profile))
+        } catch PlanTransportError.notFound {
+          download = .notFound
+        }
+      } else {
+        download = .confirmedAbsent
       }
-      try await store.stageProfile(account: account, staging: staging, profile: profile, write: profileWrite)
-      try interrupt(stopAfter, .profile)
-      let verified = try await store.verifyStaging(account: account, staging: staging, profile: profile)
-      try interrupt(stopAfter, .verify)
-      try await store.sealStaging(account: account, staging: staging, verified: verified)
-      try interrupt(stopAfter, .seal)
-      let effect = try await store.commitStaging(account: account, staging: staging, activation: session.token)
-      try interrupt(stopAfter, .commit)
-      if case .installed = effect {
-      try await store.retain(account: account)
-    }
-    try interrupt(stopAfter, .retain)
-    return try await outcome(effect, account: account)
+      if stopAfter == .profile { throw InstallInterruption() }
+      let finished = try await transport.authorization(for: account)
+      let effect = try await store.commitDownload(
+        attempt: attempt,
+        activation: session.token,
+        account: account,
+        profile: profile,
+        manifestBytes: manifestBytes,
+        artifacts: artifacts,
+        download: download,
+        grantsAtStart: started,
+        grantsAtEnd: finished,
+        haltAt: stopAfter
+      )
+      return try await finish(effect, attempt: attempt, activation: session.token, account: account)
     } catch is InstallInterruption {
       throw InstallInterruption()
     } catch let rejection as PlanRejection {
-      try? await store.discardStaging(account: account, staging: staging)
-      try? await store.record(rejection, account: account)
-      if rejection.backsOff { _ = try? await store.noteFailure(account: account) }
-      return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded)
+      try? await store.discardStaging(account: account, attempt: attempt)
+      return try await rejected(rejection, attempt: attempt, activation: session.token, account: account)
     } catch let error as PlanTransportError {
-      try? await store.discardStaging(account: account, staging: staging)
-      return try await transportFailure(error, account: account, phase: phase, artifactKey: artifactKey)
+      try? await store.discardStaging(account: account, attempt: attempt)
+      return try await transportFailure(
+        error,
+        attempt: attempt,
+        activation: session.token,
+        account: account,
+        phase: phase,
+        artifactKey: artifactKey
+      )
     } catch {
-      try? await store.discardStaging(account: account, staging: staging)
+      try? await store.discardStaging(account: account, attempt: attempt)
       throw error
     }
   }
 
-  private func outcome(_ effect: CommitEffect, account: AccountID) async throws -> SyncOutcome {
+  private func finish(
+    _ effect: CommitEffect,
+    attempt: AttemptID,
+    activation: UInt64,
+    account: AccountID
+  ) async throws -> SyncOutcome {
     switch effect {
     case .installed(let version):
       return .installed(version)
@@ -122,49 +142,64 @@ public actor SyncEngine {
     case .staleActivation:
       return .discardedStaleActivation
     case .rejected(let rejection):
-      if rejection.backsOff { _ = try await store.noteFailure(account: account) }
-      return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded)
+      return try await rejected(rejection, attempt: attempt, activation: activation, account: account)
     }
+  }
+
+  private func rejected(
+    _ rejection: PlanRejection,
+    attempt: AttemptID,
+    activation: UInt64,
+    account: AccountID
+  ) async throws -> SyncOutcome {
+    let write = try await store.failAttempt(attempt, activation, account, rejection)
+    if write == .superseded { return .discardedStaleActivation }
+    return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded)
   }
 
   private func transportFailure(
     _ error: PlanTransportError,
+    attempt: AttemptID,
+    activation: UInt64,
     account: AccountID,
     phase: Phase,
     artifactKey: String
   ) async throws -> SyncOutcome {
     switch (phase, error) {
     case (_, .unauthorized):
-      try await store.pauseUnauthorized(account: account)
-      return .pausedUnauthorized
+      let write = try await store.pauseAttempt(attempt, activation, account)
+      return write == .superseded ? .discardedStaleActivation : .pausedUnauthorized
     case (.profile, .unavailable):
-      let rejection = PlanRejection(reason: "profile-unavailable", updateNeeded: false, backsOff: true)
-      try await store.record(rejection, account: account)
-      _ = try await store.noteFailure(account: account)
-      return .rejected(reason: rejection.reason, updateNeeded: false)
+      return try await rejected(
+        PlanRejection(reason: "profile-unavailable", updateNeeded: false, backsOff: true),
+        attempt: attempt,
+        activation: activation,
+        account: account
+      )
     case (.profile, .unreadable):
-      let rejection = PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true)
-      try await store.record(rejection, account: account)
-      _ = try await store.noteFailure(account: account)
-      return .rejected(reason: rejection.reason, updateNeeded: true)
+      return try await rejected(
+        PlanRejection(reason: "unreadable-profile", updateNeeded: true, backsOff: true),
+        attempt: attempt,
+        activation: activation,
+        account: account
+      )
     case (.artifact, .notFound), (.artifact, .unreadable):
-      let rejection = PlanRejection.unreadable("unreadable-artifact:\(artifactKey)")
-      try await store.record(rejection, account: account)
-      _ = try await store.noteFailure(account: account)
-      return .rejected(reason: rejection.reason, updateNeeded: true)
+      return try await rejected(
+        PlanRejection.unreadable("unreadable-artifact:\(artifactKey)"),
+        attempt: attempt,
+        activation: activation,
+        account: account
+      )
     case (.manifest, .notFound), (.manifest, .unreadable), (.artifact, .unavailable), (.manifest, .unavailable),
       (.profile, .notFound):
       let reason = error == .unavailable ? "transport-unavailable" : "unreadable-manifest"
-      let updateNeeded = error != .unavailable
-      let rejection = PlanRejection(reason: reason, updateNeeded: updateNeeded, backsOff: true)
-      try await store.record(rejection, account: account)
-      _ = try await store.noteFailure(account: account)
-      return .rejected(reason: reason, updateNeeded: updateNeeded)
+      return try await rejected(
+        PlanRejection(reason: reason, updateNeeded: error != .unavailable, backsOff: true),
+        attempt: attempt,
+        activation: activation,
+        account: account
+      )
     }
-  }
-
-  private func interrupt(_ requested: InstallStep?, _ completed: InstallStep) throws {
-    if requested == completed { throw InstallInterruption() }
   }
 
   private enum Phase {

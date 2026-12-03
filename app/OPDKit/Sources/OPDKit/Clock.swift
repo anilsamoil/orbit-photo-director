@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Time source for plan retention and sync backoff.
 public protocol OPDClock: Sendable {
@@ -15,18 +16,35 @@ public struct SystemClock: OPDClock {
 }
 
 /// A clock tests and hosts can move without waiting.
-public final class ManualClock: OPDClock, @unchecked Sendable {
-  private var instant: Date
+public final class ManualClock: OPDClock, Sendable {
+  private let instant: Mutex<Date>
 
   public init(_ instant: Date) {
-    self.instant = instant
+    self.instant = Mutex(instant)
   }
 
   public func now() -> Date {
-    instant
+    instant.withLock { $0 }
   }
 
   public func advance(by seconds: TimeInterval) {
-    instant.addTimeInterval(seconds)
+    instant.withLock { $0.addTimeInterval(seconds) }
+  }
+}
+
+/// Live answer for whether protected files can be read or written.
+public final class StorageGate: Sendable {
+  private let state: Mutex<Bool>
+
+  public init(_ available: Bool = true) {
+    state = Mutex(available)
+  }
+
+  public func available() -> Bool {
+    state.withLock { $0 }
+  }
+
+  public func set(_ available: Bool) {
+    state.withLock { $0 = available }
   }
 }

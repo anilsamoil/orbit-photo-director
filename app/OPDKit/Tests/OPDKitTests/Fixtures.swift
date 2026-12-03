@@ -57,69 +57,136 @@ func publishedPlan(version raw: String, profile: Data, track: Data = knownTrack)
   )
 }
 
-func profileBody(_ ids: [String]) -> Data {
+func profileBody(_ ids: [String], removed: [String] = []) -> Data {
   let targets = ids.map { #"{"id":"\#($0)"}"# }.joined(separator: ",")
+  let removedIDs = removed.map { "\"\($0)\"" }.joined(separator: ",")
   return Data(
-    #"{"removedCuratedIds":[],"removedCuratedUpdatedAt":"2026-12-03T00:00:00Z","targets":[\#(targets)]}"#.utf8
+    #"{"removedCuratedIds":[\#(removedIDs)],"removedCuratedUpdatedAt":"2026-12-03T00:00:00Z","targets":[\#(targets)]}"#.utf8
   )
 }
 
-final class FixtureTransport: PlanTransport, @unchecked Sendable {
-  private var manifestBody: Data
-  private var artifactBodies: [String: Data]
-  private var profileResult: Result<Data, PlanTransportError>
+actor FixtureTransport: PlanTransport {
+  private struct Slot: Sendable {
+    var manifest: Data
+    var artifacts: [String: Data]
+    var profile: Result<Data, PlanTransportError>
+    var authorization: AccountAuthorization
+  }
+
+  private var slots: [String: Slot] = [:]
   private var manifestCount = 0
   private var artifactCount = 0
   private var profileCount = 0
   private var manifestError: PlanTransportError?
-  var beforeArtifact: (@Sendable () async -> Void)?
+  private var beforeProfile: (@Sendable () async -> Void)?
+  private var holdManifest = false
+  private var manifestHeld = false
+  private var releaseManifestHold: CheckedContinuation<Void, Never>?
+  private var holdProfile = false
+  private var held = false
+  private var releaseHold: CheckedContinuation<Void, Never>?
 
-  init(manifest: Data = Data(), artifacts: [String: Data] = [:], profile: Result<Data, PlanTransportError> = .success(Data())) {
-    manifestBody = manifest
-    artifactBodies = artifacts
-    profileResult = profile
-  }
-
-  func load(_ fixture: PublishedFixture, profile: Data? = nil) {
-    manifestBody = fixture.manifest
-    artifactBodies = fixture.artifacts
-    profileResult = .success(profile ?? fixture.profile)
+  func prepare(
+    _ fixture: PublishedFixture,
+    account: AccountID,
+    profile: ProfileID,
+    body: Data? = nil,
+    grants: [ProfileID]? = nil,
+    revision: String = "1"
+  ) {
+    slots[account.rawValue] = Slot(
+      manifest: fixture.manifest,
+      artifacts: fixture.artifacts,
+      profile: .success(body ?? fixture.profile),
+      authorization: AccountAuthorization(revision: revision, profileIDs: grants ?? [profile])
+    )
     manifestError = nil
   }
 
   func failManifest(_ error: PlanTransportError) {
-    manifestBody = Data()
     manifestError = error
   }
 
+  func setProfile(_ result: Result<Data, PlanTransportError>, account: AccountID) {
+    slots[account.rawValue]?.profile = result
+  }
+
+  func setBeforeProfile(_ hook: (@Sendable () async -> Void)?) {
+    beforeProfile = hook
+  }
+
+  func armProfileHold() {
+    holdProfile = true
+  }
+
+  func isProfileHeld() -> Bool {
+    held
+  }
+
+  func releaseProfile() {
+    held = false
+    releaseHold?.resume()
+    releaseHold = nil
+  }
+
+  func armManifestHold() {
+    holdManifest = true
+  }
+
+  func isManifestHeld() -> Bool {
+    manifestHeld
+  }
+
+  func releaseManifest() {
+    manifestHeld = false
+    releaseManifestHold?.resume()
+    releaseManifestHold = nil
+  }
+
+  func authorization(for account: AccountID) async throws -> AccountAuthorization {
+    guard let slot = slots[account.rawValue] else { throw PlanTransportError.unavailable }
+    return slot.authorization
+  }
+
   func manifest(for account: AccountID) async throws -> Data {
-    _ = account
     manifestCount += 1
+    if holdManifest {
+      holdManifest = false
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        releaseManifestHold = continuation
+        manifestHeld = true
+      }
+    }
     if let manifestError { throw manifestError }
-    return manifestBody
+    guard let slot = slots[account.rawValue] else { throw PlanTransportError.unavailable }
+    return slot.manifest
   }
 
   func artifact(for account: AccountID, path: String) async throws -> Data {
-    _ = account
-    let hook = beforeArtifact
-    beforeArtifact = nil
-    await hook?()
     artifactCount += 1
-    guard let body = artifactBodies[path] else { throw PlanTransportError.unavailable }
+    guard let body = slots[account.rawValue]?.artifacts[path] else { throw PlanTransportError.unavailable }
     return body
   }
 
   func profileState(for account: AccountID, profile: ProfileID) async throws -> Data {
-    _ = (account, profile)
+    _ = profile
+    let snapshot = slots[account.rawValue]?.profile ?? .failure(.unavailable)
+    if let hook = beforeProfile {
+      beforeProfile = nil
+      await hook()
+    }
+    if holdProfile {
+      holdProfile = false
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        releaseHold = continuation
+        held = true
+      }
+    }
     profileCount += 1
-    return try profileResult.get()
+    return try snapshot.get()
   }
 
-  func setProfile(_ result: Result<Data, PlanTransportError>) {
-    profileResult = result
-  }
-
-  var counts: (manifest: Int, artifact: Int, profile: Int) {
+  func counts() -> (manifest: Int, artifact: Int, profile: Int) {
     (manifestCount, artifactCount, profileCount)
   }
 }
@@ -129,12 +196,14 @@ struct OpenedStore {
   var root: DirectoryFileRoot
   var clock: ManualClock
   var store: PlanStore
+  var gate: StorageGate
 
-  static func make(protected: Bool = true) throws -> OpenedStore {
+  static func make(available: Bool = true) throws -> OpenedStore {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("opd-\(UUID().uuidString)")
-    let root = try DirectoryFileRoot(root: url, protectedStorageAvailable: protected)
+    let gate = StorageGate(available)
+    let root = DirectoryFileRoot(root: url, availability: gate)
     let clock = ManualClock(epoch)
-    return OpenedStore(url: url, root: root, clock: clock, store: PlanStore(root: root, clock: clock))
+    return OpenedStore(url: url, root: root, clock: clock, store: PlanStore(root: root, clock: clock), gate: gate)
   }
 
   func close() {
@@ -143,11 +212,12 @@ struct OpenedStore {
 }
 
 func generationVersions(url: URL, account: AccountID) throws -> Set<String> {
-  let directory = url.appendingPathComponent("accounts/\(account.rawValue)/generations")
+  let directory = url.appendingPathComponent(AccountLayout.generations(account))
   guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
   var versions: Set<String> = []
   for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where !name.hasPrefix(".") {
     let manifest = directory.appendingPathComponent(name).appendingPathComponent("manifest.json")
+    guard FileManager.default.fileExists(atPath: manifest.path) else { continue }
     let data = try Data(contentsOf: manifest)
     let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     versions.insert(try #require(object["version"] as? String))

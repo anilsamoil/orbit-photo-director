@@ -67,3 +67,52 @@ enum CommitEffect: Equatable, Sendable {
   case rejected(PlanRejection)
   case staleActivation
 }
+
+enum AttemptWrite: Equatable, Sendable {
+  case applied
+  case superseded
+}
+
+struct AttemptID: Equatable, Sendable {
+  var raw: UInt64
+}
+
+enum DurableHalt: Equatable, Sendable {
+  case artifactWritten
+  case sealed
+  case renamed
+  case pointed
+  case pruning
+}
+
+enum ProfileDownload: Equatable, Sendable {
+  case body(Data)
+  case notFound
+  case confirmedAbsent
+}
+
+enum ProfileBinding: Equatable, Sendable {
+  case document(generation: String, sha256: String)
+  case removed
+}
+
+struct CommitRecord: Equatable, Sendable {
+  var sequence: UInt64
+  var generation: String
+  var manifestSHA256: String
+  var version: PlanVersion
+  var grantRevision: String
+  var granted: [String]
+  var profiles: [String: ProfileBinding]
+}
+
+/// The grant revision and profile set that authorized a download.
+public struct AccountAuthorization: Sendable, Equatable {
+  public var revision: String
+  public var profileIDs: [ProfileID]
+
+  public init(revision: String, profileIDs: [ProfileID]) {
+    self.revision = revision
+    self.profileIDs = profileIDs
+  }
+}

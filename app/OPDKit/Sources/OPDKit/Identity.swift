@@ -31,12 +31,39 @@ public struct PlanVersion: Hashable, Sendable, Equatable, Comparable {
   public let rawValue: String
 
   public init?(_ rawValue: String) {
-    let characters = Array(rawValue)
-    guard characters.count == 16, characters[8] == "T", characters[15] == "Z" else { return nil }
-    guard characters[0..<8].allSatisfy(\.isNumber), characters[9..<15].allSatisfy(\.isNumber) else {
+    let bytes = Array(rawValue.utf8)
+    guard bytes.count == 16, bytes[8] == UInt8(ascii: "T"), bytes[15] == UInt8(ascii: "Z") else { return nil }
+    guard bytes[0..<8].allSatisfy(Self.asciiDigit), bytes[9..<15].allSatisfy(Self.asciiDigit) else { return nil }
+    let year = Self.decimal(bytes, 0, 4)
+    let month = Self.decimal(bytes, 4, 2)
+    let day = Self.decimal(bytes, 6, 2)
+    let hour = Self.decimal(bytes, 9, 2)
+    let minute = Self.decimal(bytes, 11, 2)
+    let second = Self.decimal(bytes, 13, 2)
+    guard (1...12).contains(month), (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second) else {
       return nil
     }
+    guard (1...Self.days(in: month, year: year)).contains(day) else { return nil }
     self.rawValue = rawValue
+  }
+
+  private static func asciiDigit(_ byte: UInt8) -> Bool {
+    (48...57).contains(byte)
+  }
+
+  private static func decimal(_ bytes: [UInt8], _ start: Int, _ count: Int) -> Int {
+    bytes[start..<(start + count)].reduce(0) { $0 * 10 + Int($1 - 48) }
+  }
+
+  private static func days(in month: Int, year: Int) -> Int {
+    switch month {
+    case 1, 3, 5, 7, 8, 10, 12: return 31
+    case 4, 6, 9, 11: return 30
+    case 2:
+      let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+      return leap ? 29 : 28
+    default: return 0
+    }
   }
 
   public static func < (lhs: PlanVersion, rhs: PlanVersion) -> Bool {

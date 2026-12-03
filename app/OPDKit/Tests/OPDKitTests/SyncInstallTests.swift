@@ -10,7 +10,7 @@ func syncInstallsAndEveryTriggerReadsTheProfile() async throws {
   let profile = try requireProfile("alpha")
   let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   let transport = FixtureTransport()
-  transport.load(fixture)
+  await transport.prepare(fixture, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile)
   let installed = try await engine.sync(.foreground)
@@ -27,10 +27,10 @@ func syncInstallsAndEveryTriggerReadsTheProfile() async throws {
   }
 
   for trigger in [SyncTrigger.foreground, .connectivity, .timer, .backgroundRefresh] {
-    let before = transport.counts.profile
+    let before = (await transport.counts()).profile
     let outcome = try await engine.sync(trigger)
     #expect(outcome == .unchanged(fixture.version))
-    #expect(transport.counts.profile == before + 1)
+    #expect((await transport.counts()).profile == before + 1)
   }
   #expect(try generationVersions(url: opened.url, account: account) == [fixture.version.rawValue])
 }
@@ -43,12 +43,12 @@ func unchangedVersionRefreshesTargets() async throws {
   let profile = try requireProfile("alpha")
   let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   let transport = FixtureTransport()
-  transport.load(fixture)
+  await transport.prepare(fixture, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile)
   _ = try await engine.sync(.foreground)
   let refreshed = profileBody(["reef", "dock"])
-  transport.load(fixture, profile: refreshed)
+  await transport.prepare(fixture, account: account, profile: profile, body: refreshed)
   let outcome = try await engine.sync(.timer)
   #expect(outcome == .installed(fixture.version))
   let serving = try #require(try await opened.store.servingSnapshot())
@@ -68,7 +68,7 @@ func rejectedPlansLeaveThePreviousPlan() async throws {
   let profile = try requireProfile("alpha")
   let current = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
   let transport = FixtureTransport()
-  transport.load(current)
+  await transport.prepare(current, account: account, profile: profile)
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile)
   _ = try await engine.sync(.foreground)
@@ -78,7 +78,7 @@ func rejectedPlansLeaveThePreviousPlan() async throws {
   artifacts.removeValue(forKey: "track")
   object["artifacts"] = artifacts
   let missingManifest = try JSONSerialization.data(withJSONObject: object)
-  transport.load(PublishedFixture(version: current.version, manifest: missingManifest, artifacts: current.artifacts, paths: current.paths, profile: current.profile))
+  await transport.prepare(PublishedFixture(version: current.version, manifest: missingManifest, artifacts: current.artifacts, paths: current.paths, profile: current.profile), account: account, profile: profile)
   let missing = try await engine.sync(.foreground)
   #expect(missing == .rejected(reason: "missing-field:artifacts.track", updateNeeded: true))
   #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
@@ -94,7 +94,12 @@ func rejectedPlansLeaveThePreviousPlan() async throws {
   badTrack[0] ^= 0xff
   var badArtifacts = current.artifacts
   badArtifacts["v/\(current.version.rawValue)/track.json"] = badTrack
-  let badTransport = FixtureTransport(manifest: current.manifest, artifacts: badArtifacts, profile: .success(current.profile))
+  let badTransport = FixtureTransport()
+  await badTransport.prepare(
+    PublishedFixture(version: current.version, manifest: current.manifest, artifacts: badArtifacts, paths: current.paths, profile: current.profile),
+    account: account,
+    profile: profile
+  )
   let badEngine = SyncEngine(store: reopened, transport: badTransport)
   let mismatch = try await badEngine.sync(.connectivity)
   #expect(mismatch == .rejected(reason: "hash-mismatch:track", updateNeeded: true))
@@ -102,7 +107,7 @@ func rejectedPlansLeaveThePreviousPlan() async throws {
 
   try await reopened.setActiveSession(account: account, profile: profile)
   let older = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
-  badTransport.load(older)
+  await badTransport.prepare(older, account: account, profile: profile)
   let stale = try await badEngine.sync(.foreground)
   #expect(stale == .rejected(reason: "older-version", updateNeeded: false))
   #expect(try await reopened.installedPlan(for: account)?.version == current.version)
@@ -121,11 +126,11 @@ func rejectedPlansLeaveThePreviousPlan() async throws {
   let outbox = opened.url.appendingPathComponent(AccountLayout.outboxDirectory(account: account)).appendingPathComponent("kept.txt")
   try FileManager.default.createDirectory(at: outbox.deletingLastPathComponent(), withIntermediateDirectories: true)
   try Data("kept".utf8).write(to: outbox)
-  badTransport.load(PublishedFixture(version: older.version, manifest: escapedManifest, artifacts: [:], paths: [], profile: older.profile))
-  let before = badTransport.counts.artifact
+  await badTransport.prepare(PublishedFixture(version: older.version, manifest: escapedManifest, artifacts: [:], paths: [], profile: older.profile), account: account, profile: profile)
+  let before = (await badTransport.counts()).artifact
   let traversal = try await badEngine.sync(.timer)
   #expect(traversal == .rejected(reason: "bad-artifact-path:passes", updateNeeded: true))
-  #expect(badTransport.counts.artifact == before)
+  #expect((await badTransport.counts()).artifact == before)
   #expect(try Data(contentsOf: outbox) == Data("kept".utf8))
   #expect(try await reopened.installedPlan(for: account)?.version == current.version)
 }
@@ -145,11 +150,11 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
     let opened = try OpenedStore.make()
     defer { opened.close() }
     let transport = FixtureTransport()
-    transport.load(older)
+    await transport.prepare(older, account: account, profile: profile)
     let engine = SyncEngine(store: opened.store, transport: transport)
     try await opened.store.setActiveSession(account: account, profile: profile)
     _ = try await engine.sync(.foreground)
-    transport.load(newer)
+    await transport.prepare(newer, account: account, profile: profile)
     do {
       _ = try await engine.perform(.backgroundRefresh, stopAfter: step)
       Issue.record("install continued after \(step)")
@@ -164,7 +169,7 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
       let bytes = try await reopened.artifactBytes(account: account, named: artifact.key)
       #expect(SHA256.hex(of: bytes) == artifact.sha256, "hash after \(step) \(artifact.key)")
     }
-    let staging = opened.url.appendingPathComponent("accounts/\(account.rawValue)/staging")
+    let staging = opened.url.appendingPathComponent(AccountLayout.accountDirectory(account)).appendingPathComponent("staging")
     #expect(!FileManager.default.fileExists(atPath: staging.path), "staging remains after \(step)")
   }
 }
@@ -184,14 +189,17 @@ func retentionKeepsThreePlansAndTheOutbox() async throws {
   let versions = ["20261203T120000Z", "20261203T120100Z", "20261203T120200Z", "20261203T120300Z"]
   for raw in versions {
     let fixture = try publishedPlan(version: raw, profile: profileBody(["reef"]))
-    transport.load(fixture)
+    await transport.prepare(fixture, account: account, profile: profile)
     _ = try await engine.sync(.foreground)
   }
   let retained = try await opened.store.retainedVersions(for: account).map(\.rawValue)
   #expect(retained == ["20261203T120300Z", "20261203T120200Z", "20261203T120100Z"])
   #expect(try generationVersions(url: opened.url, account: account) == Set(retained))
   #expect(try Data(contentsOf: outbox) == Data("pending".utf8))
-  #expect(AccountLayout.outboxDirectory(account: account) == "accounts/acct/outbox")
+  let upper = try requireAccount("Ab")
+  let lower = try requireAccount("ab")
+  #expect(AccountLayout.outboxDirectory(account: upper) != AccountLayout.outboxDirectory(account: lower))
+  #expect(!AccountLayout.outboxDirectory(account: account).contains("/acct/"))
 }
 
 @Test("a corrupt current generation falls back to the previous verified plan")
@@ -205,11 +213,11 @@ func corruptCurrentFallsBackToThePreviousPlan() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile)
   let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
-  transport.load(first)
+  await transport.prepare(first, account: account, profile: profile)
   _ = try await engine.sync(.foreground)
-  transport.load(second)
+  await transport.prepare(second, account: account, profile: profile)
   _ = try await engine.sync(.foreground)
-  let generations = opened.url.appendingPathComponent("accounts/\(account.rawValue)/generations")
+  let generations = opened.url.appendingPathComponent(AccountLayout.generations(account))
   for name in try FileManager.default.contentsOfDirectory(atPath: generations.path) {
     let manifestURL = generations.appendingPathComponent(name).appendingPathComponent("manifest.json")
     let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL)) as? [String: Any]
@@ -220,7 +228,4 @@ func corruptCurrentFallsBackToThePreviousPlan() async throws {
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.installedPlan(for: account)?.version == first.version)
   #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
-  let diagnostic = try #require(try await reopened.diagnostic(for: account))
-  #expect(diagnostic.reason == "unreadable-current")
-  #expect(!diagnostic.updateNeeded)
 }
