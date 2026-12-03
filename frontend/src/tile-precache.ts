@@ -25,6 +25,7 @@
  */
 
 import { BLACK_MARBLE_2016_TEMPLATE, BLUE_MARBLE_TEMPLATE } from './iss-g1/lighting';
+import { hostKind, productEnabled, retainPrecacheUrl } from './host/catalogue';
 import type { PassEntry } from './types';
 
 /** GIBS true-color tile URL pattern. {date} is replaced per render.
@@ -104,6 +105,7 @@ export function pickGeoIRSat(lat: number, lon: number): GeoIRSat | null {
   if (Math.abs(lat) > GEO_IR_LAT_LIMIT_DEG) return null;
   let best: { sat: GeoIRSat; d: number } | null = null;
   for (const s of GEO_IR_SATS) {
+    if (!productEnabled(s.layer, hostKind())) continue;
     let d = Math.abs(lon - s.lon) % 360;
     if (d > 180) d = 360 - d;
     if (!best || d < best.d) best = { sat: { layer: s.layer, label: s.label, source: s.source }, d };
@@ -337,7 +339,7 @@ const PRECACHE_INFLIGHT = new Set<string>();
  *  demand), and dedup in-flight URLs so stacked refresh ticks don't double-fetch.
  *  Shared by the per-target and world-base precachers (DRY). */
 function fireAndForgetPrecache(urls: string[]): void {
-  for (const url of urls) {
+  for (const url of urls.filter((item) => retainPrecacheUrl(item, hostKind()))) {
     if (PRECACHE_INFLIGHT.has(url)) continue;
     PRECACHE_INFLIGHT.add(url);
     fetch(url)

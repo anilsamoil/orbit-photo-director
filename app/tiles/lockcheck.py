@@ -8,13 +8,14 @@ import sys
 from pathlib import Path
 
 from app.tiles.errors import PackError
-from app.tiles.grid import BASELINE_IDS, BASELINE_ZOOM_MAX, BASELINE_ZOOM_MIN, TILE_PX
+from app.tiles.grid import BASELINE_ZOOM_MAX, BASELINE_ZOOM_MIN, TILE_PX
+from app.tiles.rights import baseline_members, load_catalogue
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _ESRI = ("esri", "arcgis", "arcgisonline")
 
 
-def check_lock(lock_path: Path) -> list[str]:
+def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]:
     if not lock_path.is_file():
         return ["missing-lock"]
     try:
@@ -24,6 +25,10 @@ def check_lock(lock_path: Path) -> list[str]:
     errors = _shape_errors(document)
     if errors:
         return errors
+    if catalogue_path is not None:
+        expected = [layer.id for layer in baseline_members(load_catalogue(catalogue_path))]
+        if [asset["id"] for asset in document["assets"]] != expected:
+            return ["catalogue-mismatch"]
     assets = document["assets"]
     pinned = [asset["sha256"] is not None for asset in assets]
     if any(pinned) and not all(pinned):
@@ -52,8 +57,13 @@ def check_lock(lock_path: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.tiles.lockcheck")
     parser.add_argument("--lock", type=Path, default=Path("app/tiles/pack.lock.json"))
+    parser.add_argument(
+        "--catalogue",
+        type=Path,
+        default=Path("frontend/src/host/tile-layers.json"),
+    )
     args = parser.parse_args(argv)
-    errors = check_lock(args.lock)
+    errors = check_lock(args.lock, args.catalogue)
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0
@@ -78,16 +88,22 @@ def _shape_errors(document: object) -> list[str]:
         or not isinstance(assets, list)
     ):
         return ["bad-schema"]
-    ids = [asset.get("id") if isinstance(asset, dict) else None for asset in assets]
-    if ids != list(BASELINE_IDS):
-        return ["bad-schema"]
     for asset in assets:
         if not isinstance(asset, dict):
             return ["bad-schema"]
-        role = "vector" if asset["id"] == "natural-earth" else "raster"
+        path = asset.get("path")
+        layer_id = asset.get("id")
+        if not isinstance(path, str) or not isinstance(layer_id, str) or not layer_id:
+            return ["bad-schema"]
+        if path.endswith(".geojson"):
+            role = "vector"
+        elif path.endswith(".mbtiles"):
+            role = "raster"
+        else:
+            return ["bad-schema"]
         digest = asset.get("sha256")
         size = asset.get("bytes")
-        if asset.get("role") != role or not isinstance(asset.get("path"), str):
+        if asset.get("role") != role:
             return ["bad-schema"]
         if digest is None and size is None:
             continue

@@ -2,22 +2,22 @@
   "assets": [
     {
       "bytes": null,
-      "id": "blue-marble",
-      "path": "blue-marble.mbtiles",
+      "id": "blue-marble-baseline",
+      "path": "blue-marble-baseline.mbtiles",
       "role": "raster",
       "sha256": null
     },
     {
       "bytes": null,
-      "id": "black-marble-2016",
-      "path": "black-marble-2016.mbtiles",
+      "id": "black-marble-2016-baseline",
+      "path": "black-marble-2016-baseline.mbtiles",
       "role": "raster",
       "sha256": null
     },
     {
       "bytes": null,
-      "id": "natural-earth",
-      "path": "natural-earth.geojson",
+      "id": "natural-earth-lines-labels",
+      "path": "natural-earth-lines-labels.geojson",
       "role": "vector",
       "sha256": null
     }

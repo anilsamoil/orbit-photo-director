@@ -20,13 +20,12 @@ def write_geojson(path: Path, record: LayerRecord, source: Path | bytes) -> None
         "features": features,
         "metadata": {
             "attribution": record.attribution,
-            "credit": record.credit,
             "glyphs": "bundled",
             "labels": {"geometry": "Point", "text_field": "name"},
-            "licence": record.licence,
+            "license": record.license,
             "lines": {"geometry": "LineString"},
             "retrieved": record.retrieved,
-            "source": record.source,
+            "terms_url": record.terms_url,
         },
         "type": "FeatureCollection",
     }

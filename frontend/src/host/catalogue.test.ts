@@ -1,0 +1,76 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  baselineMembers,
+  iosMayRequest,
+  layerById,
+  mayBundle,
+  mayPersist,
+  mayPrefetch,
+  productEnabled,
+  retainPrecacheUrl,
+  sessionOnly,
+} from './catalogue';
+
+const sources = readFileSync(resolve(__dirname, '../../../app/tiles/SOURCES.md'), 'utf8');
+
+describe('tile catalogue flags', () => {
+  it('keeps Esri live only and credits Vantor', () => {
+    for (const id of ['esri-dark-gray', 'esri-world-imagery', 'esri-reference-labels']) {
+      const layer = layerById(id)!;
+      expect(mayBundle(layer)).toBe(false);
+      expect(mayPrefetch(layer)).toBe(false);
+      expect(mayPersist(layer)).toBe(false);
+    }
+    const credit = layerById('esri-world-imagery')!.attribution;
+    expect(credit).toContain('Esri, Vantor, Earthstar Geographics, and the GIS User Community');
+    expect(credit).not.toContain('Maxar');
+    expect(credit).not.toContain('GeoEye');
+    expect(retainPrecacheUrl(layerById('esri-world-imagery')!.url!, 'ios')).toBe(false);
+  });
+
+  it('turns Himawari, RealEarth, and HLS off on iOS and blocks the banned hosts', () => {
+    expect(layerById('gibs-himawari-ir')!.enabled_on_ios).toBe(false);
+    expect(layerById('realearth-meteosat-ir')!.enabled_on_ios).toBe(false);
+    expect(layerById('nasa-hls-detail-candidate')!.enabled_on_ios).toBe(false);
+    expect(productEnabled('Himawari_AHI_Band13_Clean_Infrared', 'ios')).toBe(false);
+    expect(productEnabled('Met11-SEVIRI-FD-BAND09-enh', 'ios')).toBe(false);
+    expect(productEnabled('GOES-East_ABI_Band13_Clean_Infrared', 'ios')).toBe(true);
+    for (const phrase of ['no CelesTrak request', 'Omitted on iOS', 'ARISS', 'Where The ISS At']) {
+      expect(sources).toContain(phrase);
+    }
+    for (const url of [
+      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Himawari_AHI_Band13_Clean_Infrared/default/t/0/0/0.png',
+      'https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh&x=1&y=2&z=3',
+      'https://himawari8-dl.nict.go.jp/himawari8/img/D531106',
+      'https://view.eumetsat.int/geoserver/wms?layers=msg_fes:ir108',
+      'https://nominatim.openstreetmap.org/search?q=Paris',
+      'https://celestrak.org/NORAD/elements/gp.php',
+      'https://live.ariss.org/iss.txt',
+      'https://api.wheretheiss.at/v1/satellites/25544/tles',
+    ]) {
+      expect(iosMayRequest(url, 'ios')).toBe(false);
+    }
+  });
+
+  it('bundles the three baseline assets and keeps GOES in the session', () => {
+    expect(baselineMembers().map((layer) => layer.id)).toEqual([
+      'blue-marble-baseline',
+      'black-marble-2016-baseline',
+      'natural-earth-lines-labels',
+    ]);
+    expect(layerById('blue-marble-baseline')!.attribution).toContain('Blue Marble Next Generation courtesy of NASA');
+    expect(layerById('black-marble-2016-baseline')!.attribution).toContain('VIIRS Black Marble');
+    expect(layerById('natural-earth-lines-labels')!.attribution).toContain('Natural Earth');
+    for (const id of ['gibs-goes-east-ir', 'gibs-goes-west-ir']) {
+      const layer = layerById(id)!;
+      expect(mayBundle(layer)).toBe(false);
+      expect(mayPersist(layer)).toBe(false);
+      expect(sessionOnly(layer)).toBe(true);
+      expect(retainPrecacheUrl(layer.url!, 'ios')).toBe(false);
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import type { InsetHandle } from '../insets/host';
+import { layerById } from '../host/catalogue';
 import type { Manifest, PassEntry, Track } from '../types';
 import { fetchArtifact } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
@@ -240,8 +241,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         ],
         tileSize: 256,
         maxzoom: 19,
-        attribution:
-          'Imagery © <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, Maxar, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community',
+        attribution: layerById('esri-world-imagery')!.attribution,
       },
       'ne-coastline': {
         

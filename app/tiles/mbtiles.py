@@ -126,9 +126,8 @@ def metadata_for(record_fields: Mapping[str, str], zoom_min: int, zoom_max: int)
         "maxzoom": str(zoom_max),
         "bounds": WEB_MERCATOR_BOUNDS,
         "attribution": record_fields["attribution"],
-        "source": record_fields["source"],
-        "licence": record_fields["licence"],
-        "credit": record_fields["credit"],
+        "license": record_fields["license"],
+        "terms_url": record_fields["terms_url"],
         "retrieved": record_fields["retrieved"],
     }
 

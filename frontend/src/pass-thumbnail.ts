@@ -16,7 +16,7 @@
  *    - ISS marker at iss_at_closest (already in PassEntry)
  *    - "X° from nadir" annotation + countdown
  *    - Esri tile failure: gray placeholder + "Imagery unavailable — {error}"
- *    - Attribution: "© Esri, Maxar, Earthstar Geographics" caption
+ *    - Attribution: "Esri, Vantor, Earthstar Geographics, and the GIS User Community"
  *    - Browser HTTP cache only (no prefetch, no SW pre-cache for v1)
  *
  *  Design surface: a single exported `renderPassThumbnail(pass, track)` that
@@ -29,6 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
+import { layerById } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -413,7 +414,9 @@ export function renderPassThumbnail(
   // Esri attribution (ToS requirement; free-tier non-commercial use).
   const attr = document.createElement('div');
   attr.className = 'pass-thumbnail-attribution';
-  attr.textContent = '© Esri, Maxar, Earthstar Geographics';
+  const imageryCredit = layerById('esri-world-imagery')!.attribution;
+  const plainCredit = 'Esri, Vantor, Earthstar Geographics, and the GIS User Community';
+  attr.textContent = imageryCredit.includes(plainCredit) ? plainCredit : imageryCredit;
   wrap.appendChild(attr);
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the

@@ -160,7 +160,7 @@ export default defineConfig({
       threads: { execArgv: testExecArgv },
     },
     setupFiles: ['test/setup.ts'],
-    include: ['test/**/*.test.ts', 'src/map/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'src/map/**/*.test.ts', 'src/host/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

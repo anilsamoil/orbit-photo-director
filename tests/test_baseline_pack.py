@@ -83,14 +83,18 @@ def _geojson() -> dict:
 def _record(layer_id: str, kind: str, attribution: str, **extra: object) -> dict:
     record = {
         "id": layer_id,
-        "policy": "baseline",
-        "kind": kind,
+        "url": "https://example.test/{z}/{y}/{x}.png"
+        if kind == "raster"
+        else "/natural-earth.geojson",
+        "minzoom": 0,
+        "maxzoom": 5 if kind == "raster" else None,
         "attribution": attribution,
-        "source": f"{SENTINEL} source",
-        "licence": SENTINEL,
-        "credit": f"{SENTINEL} credit",
+        "storage_policy": "baseline",
+        "license": SENTINEL,
+        "terms_url": "https://example.test/terms",
         "retrieved": "2026-01-01",
-        "maxzoom": 5,
+        "bundling_allowed": True,
+        "enabled_on_ios": True,
     }
     record.update(extra)
     return record
@@ -151,7 +155,7 @@ def _inputs(directory: Path, layers: list[dict] | None = None) -> dict:
         "rights": rights,
         "sources": sources,
         "images": {"blue-marble": blue, "black-marble-2016": black},
-        "natural_earth": earth,
+        "vectors": {"natural-earth": earth},
     }
 
 
@@ -189,13 +193,13 @@ def test_pack_reads_distinct_tiles_and_rights_metadata(tmp_path: Path) -> None:
     assert read_layer_attribution(out, "natural-earth") == EARTH_ATTRIBUTION
     blue_meta = read_metadata(out / "blue-marble.mbtiles")
     black_meta = read_metadata(out / "black-marble-2016.mbtiles")
-    assert blue_meta["licence"] == SENTINEL
-    assert black_meta["licence"] == SENTINEL
-    assert blue_meta["credit"] == f"{SENTINEL} credit"
+    assert blue_meta["license"] == SENTINEL
+    assert black_meta["license"] == SENTINEL
+    assert blue_meta["terms_url"] == "https://example.test/terms"
     assert blue_meta["retrieved"] == "2026-01-01"
     assert blue_meta["format"] == "png"
     earth = json.loads((out / "natural-earth.geojson").read_text(encoding="utf-8"))
-    assert earth["metadata"]["licence"] == SENTINEL
+    assert earth["metadata"]["license"] == SENTINEL
     assert earth["metadata"]["attribution"] == EARTH_ATTRIBUTION
     assert any(
         feature["properties"].get("name") == "Fixture Harbor" for feature in earth["features"]
@@ -239,53 +243,44 @@ def test_fixture_text_is_refused_on_a_normal_build(tmp_path: Path) -> None:
     assert not (tmp_path / "pack").exists()
 
 
-def test_esri_baseline_layer_writes_nothing(tmp_path: Path) -> None:
+def test_esri_online_layer_is_not_a_pack_asset(tmp_path: Path) -> None:
     layers = [
         _record(
-            "blue-marble",
+            "esri-world-imagery",
             "raster",
-            BLUE_ATTRIBUTION,
-            upstream="https://server.arcgisonline.com/tile",
+            "Esri, Vantor, Earthstar Geographics, and the GIS User Community",
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            storage_policy="online",
+            bundling_allowed=False,
         ),
+        _record("blue-marble", "raster", BLUE_ATTRIBUTION),
         _record("black-marble-2016", "raster", BLACK_ATTRIBUTION),
         _record("natural-earth", "vector", EARTH_ATTRIBUTION),
     ]
-    with pytest.raises(PackError) as caught:
-        _build(tmp_path, **_inputs(tmp_path / "in", layers))
-    assert caught.value.code == "esri-forbidden"
-    assert not (tmp_path / "pack").exists()
+    report = _build(tmp_path, **_inputs(tmp_path / "in", layers))
+    assert "esri-world-imagery" not in report["bundled"]
+    assert "esri-world-imagery.mbtiles" not in {path.name for path in (tmp_path / "pack").iterdir()}
 
 
-def test_online_esri_stays_out_and_unknown_baseline_is_left_out(tmp_path: Path) -> None:
+def test_a_false_bundling_flag_leaves_the_layer_out(tmp_path: Path) -> None:
     layers = [
-        {
-            "id": "esri-imagery",
-            "policy": "online",
-            "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        },
-        _record("other-basemap", "raster", f"{SENTINEL} other"),
+        _record("other-basemap", "raster", f"{SENTINEL} other", bundling_allowed=False),
         _record("blue-marble", "raster", BLUE_ATTRIBUTION),
         _record("black-marble-2016", "raster", BLACK_ATTRIBUTION),
         _record("natural-earth", "vector", EARTH_ATTRIBUTION),
     ]
     report = _build(tmp_path, **_inputs(tmp_path / "in", layers))
     assert report["left_out"] == ["other-basemap"]
-    names = {path.name for path in (tmp_path / "pack").iterdir()}
-    assert "esri-imagery.mbtiles" not in names
-    assert "other-basemap.mbtiles" not in names
+    assert "other-basemap.mbtiles" not in {path.name for path in (tmp_path / "pack").iterdir()}
 
 
-def test_sources_must_match_the_layer_catalogue(tmp_path: Path) -> None:
+def test_clearing_the_bundling_flag_drops_that_raster(tmp_path: Path) -> None:
     inputs = _inputs(tmp_path)
-    text = (
-        inputs["sources"]
-        .read_text(encoding="utf-8")
-        .replace(BLUE_ATTRIBUTION, f"{SENTINEL} other line")
-    )
-    inputs["sources"].write_text(text, encoding="utf-8")
-    with pytest.raises(PackError) as caught:
-        build_baseline(out=tmp_path / "pack", max_zoom=1, allow_fixture=True, **inputs)
-    assert caught.value.code == "rights-mismatch"
+    document = json.loads(inputs["rights"].read_text(encoding="utf-8"))
+    document["layers"][0]["bundling_allowed"] = False
+    inputs["rights"].write_text(json.dumps(document), encoding="utf-8")
+    report = build_baseline(out=tmp_path / "pack", max_zoom=1, allow_fixture=True, **inputs)
+    assert report["bundled"] == ["black-marble-2016", "natural-earth"]
 
 
 def test_wmts_template_is_not_expanded_into_tile_requests(tmp_path: Path) -> None:
@@ -420,13 +415,13 @@ def test_remote_feature_and_lines_without_labels_are_refused(tmp_path: Path) -> 
     inputs = _inputs(tmp_path)
     remote = _geojson()
     remote["features"][1]["properties"]["sprite"] = "https://example.test/icon.png"
-    inputs["natural_earth"].write_text(json.dumps(remote), encoding="utf-8")
+    inputs["vectors"]["natural-earth"].write_text(json.dumps(remote), encoding="utf-8")
     with pytest.raises(PackError) as caught:
         build_baseline(out=tmp_path / "pack", max_zoom=1, allow_fixture=True, **inputs)
     assert caught.value.code == "vector-remote"
     lines_only = _geojson()
     lines_only["features"] = lines_only["features"][:1]
-    inputs["natural_earth"].write_text(json.dumps(lines_only), encoding="utf-8")
+    inputs["vectors"]["natural-earth"].write_text(json.dumps(lines_only), encoding="utf-8")
     with pytest.raises(PackError) as caught:
         build_baseline(out=tmp_path / "pack", max_zoom=1, allow_fixture=True, **inputs)
     assert caught.value.code == "vector-incomplete"
@@ -438,12 +433,9 @@ def test_zoom_above_the_baseline_is_refused(tmp_path: Path) -> None:
     assert caught.value.code == "zoom-out-of-baseline"
 
 
-def test_committed_lock_is_unpinned_and_checks_clean() -> None:
-    assert check_lock(REPO / "app/tiles/pack.lock.json") == []
-    text = (REPO / "app/tiles/SOURCES.md").read_text(encoding="utf-8")
-    assert "## blue-marble" not in text
-    assert "## black-marble-2016" not in text
-    assert "## natural-earth" not in text
+def test_committed_lock_matches_the_rights_catalogue() -> None:
+    catalogue = REPO / "frontend/src/host/tile-layers.json"
+    assert check_lock(REPO / "app/tiles/pack.lock.json", catalogue) == []
 
 
 def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:
@@ -474,4 +466,4 @@ def test_cli_refuses_the_unfilled_repo_record(
 ) -> None:
     monkeypatch.chdir(REPO)
     assert main(["--out", str(tmp_path / "out")]) == 2
-    assert capsys.readouterr().err.strip() == "unfilled-rights"
+    assert capsys.readouterr().err.strip() == "per-tile-fetch-refused"

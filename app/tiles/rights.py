@@ -4,172 +4,157 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.tiles.errors import PackError
-from app.tiles.grid import BASELINE_IDS, RASTER_IDS, VECTOR_ID
 
 FIXTURE_SENTINEL = "FIXTURE-NOT-A-LICENCE"
-_ESRI_MARKERS = ("esri", "arcgis", "arcgisonline")
-_FIELD_LABELS = {
-    "Source": "source",
-    "Licence": "licence",
-    "Credit": "credit",
-    "Retrieved": "retrieved",
-    "Attribution": "attribution",
-}
-_TEXT_FIELDS = ("source", "licence", "credit", "retrieved", "attribution")
-_BASELINE_KEYS = frozenset(
-    {
-        "id",
-        "policy",
-        "kind",
-        "attribution",
-        "maxzoom",
-        "source",
-        "licence",
-        "credit",
-        "retrieved",
-        "upstream",
-        "bulk_url",
-    }
-)
-_HEADING = re.compile(r"^##\s+(\S+)\s*$")
-_FIELD = re.compile(r"^-\s+(Source|Licence|Credit|Retrieved|Attribution):\s*(.*)$")
+POLICIES = frozenset({"baseline", "earth-pack", "detail", "durable", "session", "online"})
+PERSISTED = frozenset({"durable", "detail", "earth-pack"})
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_KIND = {**dict.fromkeys(RASTER_IDS, "raster"), VECTOR_ID: "vector"}
+_PROSE_BLOCKS = (
+    ("celestrak.org", "no CelesTrak request"),
+    ("himawari8-dl.nict.go.jp", "himawari8-dl.nict.go.jp"),
+    ("view.eumetsat.int", "view.eumetsat.int"),
+    ("msg_fes:ir108", "msg_fes:ir108"),
+    ("nominatim.openstreetmap.org", "Omitted on iOS"),
+    ("live.ariss.org", "ARISS"),
+    ("api.wheretheiss.at", "Where The ISS At"),
+)
 
 
 @dataclass(frozen=True)
 class LayerRecord:
     id: str
-    kind: str
-    attribution: str
-    source: str
-    licence: str
-    credit: str
-    retrieved: str
+    url: str | None
+    minzoom: int
     maxzoom: int | None
-    upstream: str | None
-    bulk_url: str | None
+    attribution: str
+    storage_policy: str
+    license: str
+    terms_url: str
+    retrieved: str
+    bundling_allowed: bool
+    enabled_on_ios: bool
+    bulk_url: str | None = None
 
     def texts(self) -> tuple[str, ...]:
-        return (self.attribution, self.source, self.licence, self.credit, self.retrieved)
+        return (self.attribution, self.license, self.terms_url, self.retrieved)
 
 
-@dataclass(frozen=True)
-class Rights:
-    layers: dict[str, LayerRecord]
-    left_out: tuple[str, ...]
-
-
-def parse_rights(layers_path: Path, sources_path: Path) -> Rights:
-    catalogue = _read_json(layers_path)
-    sections = _read_sources(sources_path)
-    if not isinstance(catalogue, dict) or not isinstance(catalogue.get("layers"), list):
-        raise PackError("rights-malformed")
-    baseline: list[dict[str, object]] = []
-    for raw in catalogue["layers"]:
-        if not isinstance(raw, dict) or not isinstance(raw.get("policy"), str):
-            raise PackError("rights-malformed")
-        if raw["policy"] != "baseline":
-            continue
-        _reject_esri(raw)
-        baseline.append(raw)
-    left_out = tuple(str(raw.get("id")) for raw in baseline if raw.get("id") not in BASELINE_IDS)
-    selected = [raw for raw in baseline if raw.get("id") in BASELINE_IDS]
-    if {raw.get("id") for raw in selected} != set(BASELINE_IDS):
-        raise PackError("unfilled-rights")
-    layers: dict[str, LayerRecord] = {}
-    for raw in selected:
-        record = _layer(raw)
-        section = sections.get(record.id)
-        if section is None:
-            raise PackError("unfilled-rights")
-        for field in _TEXT_FIELDS:
-            if section.get(field) != getattr(record, field):
-                raise PackError("rights-mismatch", field=field, layer=record.id)
-        layers[record.id] = record
-    return Rights(layers=layers, left_out=left_out)
-
-
-def contains_fixture(rights: Rights) -> bool:
-    for layer in rights.layers.values():
-        if any(FIXTURE_SENTINEL in text for text in layer.texts()):
-            return True
-    return False
-
-
-def _read_json(path: Path) -> object:
+def load_catalogue(path: Path) -> list[LayerRecord]:
     if not path.is_file():
         raise PackError("unfilled-rights")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        document = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise PackError("rights-malformed") from error
+    if not isinstance(document, dict) or not isinstance(document.get("layers"), list):
+        raise PackError("rights-malformed")
+    layers = [_layer(raw) for raw in document["layers"]]
+    ids = [layer.id for layer in layers]
+    if len(ids) != len(set(ids)):
+        raise PackError("rights-malformed")
+    return layers
 
 
-def _read_sources(path: Path) -> dict[str, dict[str, str]]:
-    if not path.is_file():
-        raise PackError("unfilled-rights")
-    sections: dict[str, dict[str, str]] = {}
-    current: str | None = None
-    for line in path.read_text(encoding="utf-8").splitlines():
-        heading = _HEADING.match(line)
-        if heading:
-            current = heading.group(1)
-            if current in sections:
-                raise PackError("rights-malformed")
-            sections[current] = {}
+def may_bundle(layer: LayerRecord) -> bool:
+    return layer.bundling_allowed
+
+
+def may_prefetch(layer: LayerRecord) -> bool:
+    return layer.storage_policy != "online"
+
+
+def may_persist(layer: LayerRecord) -> bool:
+    return layer.storage_policy in PERSISTED
+
+
+def session_only(layer: LayerRecord) -> bool:
+    return layer.storage_policy == "session" and not layer.bundling_allowed
+
+
+def baseline_members(layers: list[LayerRecord]) -> list[LayerRecord]:
+    return [
+        layer
+        for layer in layers
+        if layer.storage_policy == "baseline" and layer.bundling_allowed and layer.enabled_on_ios
+    ]
+
+
+def is_raster(layer: LayerRecord) -> bool:
+    return layer.url is not None and "{z}" in layer.url
+
+
+def contains_fixture(layers: list[LayerRecord]) -> bool:
+    return any(FIXTURE_SENTINEL in text for layer in layers for text in layer.texts())
+
+
+def ios_request_allowed(url: str, layers: list[LayerRecord], sources_text: str) -> bool:
+    for layer in layers:
+        if layer.enabled_on_ios or not layer.url:
             continue
-        field = _FIELD.match(line)
-        if field and current is not None:
-            key = _FIELD_LABELS[field.group(1)]
-            if key in sections[current]:
-                raise PackError("rights-malformed")
-            sections[current][key] = field.group(2).strip()
-    return sections
+        if _same_source(url, layer.url):
+            return False
+    for marker, prose in _PROSE_BLOCKS:
+        if prose in sources_text and marker in url:
+            return False
+    return True
 
 
-def _layer(raw: dict[str, object]) -> LayerRecord:
-    unknown = set(raw) - _BASELINE_KEYS
-    if unknown:
+def _same_source(url: str, template: str) -> bool:
+    brace = template.find("{")
+    prefix = template if brace < 0 else template[:brace]
+    return bool(prefix) and url.startswith(prefix)
+
+
+def _layer(raw: object) -> LayerRecord:
+    if not isinstance(raw, dict):
         raise PackError("rights-malformed")
     layer_id = raw.get("id")
-    if layer_id not in BASELINE_IDS or raw.get("kind") != _KIND[str(layer_id)]:
+    policy = raw.get("storage_policy")
+    attribution = raw.get("attribution")
+    license_text = raw.get("license")
+    terms = raw.get("terms_url")
+    retrieved = raw.get("retrieved")
+    bundling = raw.get("bundling_allowed")
+    enabled = raw.get("enabled_on_ios")
+    if (
+        not isinstance(layer_id, str)
+        or not layer_id.strip()
+        or policy not in POLICIES
+        or not isinstance(attribution, str)
+        or not attribution.strip()
+        or not isinstance(license_text, str)
+        or not license_text.strip()
+        or not isinstance(terms, str)
+        or not terms.strip()
+        or not isinstance(retrieved, str)
+        or not _DATE.match(retrieved)
+        or not isinstance(bundling, bool)
+        or not isinstance(enabled, bool)
+    ):
         raise PackError("rights-malformed")
-    values: dict[str, str] = {}
-    for field in _TEXT_FIELDS:
-        value = raw.get(field)
-        if not isinstance(value, str) or not value.strip():
-            raise PackError("unfilled-rights")
-        values[field] = value.strip()
-    if not _DATE.match(values["retrieved"]):
-        raise PackError("rights-malformed")
+    minzoom = raw.get("minzoom", 0)
     maxzoom = raw.get("maxzoom")
-    if layer_id in RASTER_IDS:
-        if not isinstance(maxzoom, int) or isinstance(maxzoom, bool):
-            raise PackError("rights-malformed")
-    elif maxzoom is not None and (not isinstance(maxzoom, int) or isinstance(maxzoom, bool)):
+    if not isinstance(minzoom, int) or isinstance(minzoom, bool):
         raise PackError("rights-malformed")
-    upstream = _optional_str(raw.get("upstream"))
-    bulk_url = _optional_str(raw.get("bulk_url"))
+    if maxzoom is not None and (not isinstance(maxzoom, int) or isinstance(maxzoom, bool)):
+        raise PackError("rights-malformed")
+    url = raw.get("url")
+    if url is not None and not isinstance(url, str):
+        raise PackError("rights-malformed")
+    bulk = raw.get("bulk_url")
+    if bulk is not None and not isinstance(bulk, str):
+        raise PackError("rights-malformed")
     return LayerRecord(
-        id=str(layer_id),
-        kind=str(raw["kind"]),
-        maxzoom=maxzoom if isinstance(maxzoom, int) else None,
-        upstream=upstream,
-        bulk_url=bulk_url,
-        **values,
+        id=layer_id.strip(),
+        url=url,
+        minzoom=minzoom,
+        maxzoom=maxzoom,
+        attribution=attribution.strip(),
+        storage_policy=str(policy),
+        license=license_text.strip(),
+        terms_url=terms.strip(),
+        retrieved=retrieved,
+        bundling_allowed=bundling,
+        enabled_on_ios=enabled,
+        bulk_url=bulk,
     )
-
-
-def _optional_str(value: object) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise PackError("rights-malformed")
-    return value.strip()
-
-
-def _reject_esri(raw: dict[str, object]) -> None:
-    for value in raw.values():
-        if isinstance(value, str) and any(marker in value.casefold() for marker in _ESRI_MARKERS):
-            raise PackError("esri-forbidden")

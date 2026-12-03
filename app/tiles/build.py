@@ -11,8 +11,6 @@ from app.tiles.fetch import Clock, FetchRecord, SingleFetch, Transport, https_tr
 from app.tiles.grid import (
     BASELINE_ZOOM_MAX,
     BASELINE_ZOOM_MIN,
-    RASTER_IDS,
-    VECTOR_ID,
     design_tile_payload_bytes,
     xyz_tile_count,
 )
@@ -25,67 +23,53 @@ from app.tiles.mbtiles import (
     tiles_from_image,
     write_mbtiles,
 )
-from app.tiles.rights import Rights, contains_fixture, parse_rights
+from app.tiles.rights import (
+    LayerRecord,
+    baseline_members,
+    contains_fixture,
+    is_raster,
+    load_catalogue,
+)
 from app.tiles.vectors import read_attribution, write_geojson
 
-ASSET_NAMES = {
-    "blue-marble": "blue-marble.mbtiles",
-    "black-marble-2016": "black-marble-2016.mbtiles",
-    "natural-earth": "natural-earth.geojson",
-}
+
+def asset_name(layer: LayerRecord) -> str:
+    suffix = ".mbtiles" if is_raster(layer) else ".geojson"
+    return f"{layer.id}{suffix}"
 
 
 def build_baseline(
     *,
     rights: Path,
-    sources: Path,
     out: Path,
     images: Mapping[str, Path] | None = None,
-    natural_earth: Path | None = None,
+    vectors: Mapping[str, Path] | None = None,
     transport: Transport | None = None,
     clock: Clock | None = None,
     min_gap_s: float = 1.0,
     max_zoom: int = BASELINE_ZOOM_MAX,
     allow_fixture: bool = False,
+    sources: Path | None = None,
 ) -> dict[str, object]:
-    parsed = parse_rights(rights, sources)
-    if contains_fixture(parsed) and not allow_fixture:
+    catalogue = load_catalogue(rights)
+    members = baseline_members(catalogue)
+    if contains_fixture(members) and not allow_fixture:
         raise PackError("fixture-refused")
     if max_zoom < BASELINE_ZOOM_MIN or max_zoom > BASELINE_ZOOM_MAX:
         raise PackError("zoom-out-of-baseline")
+    if not members:
+        raise PackError("unfilled-rights")
     out.mkdir(parents=True, exist_ok=True)
     fetcher = SingleFetch(transport or _refuse_transport, clock or Clock(), min_gap_s)
     local_images = images or {}
-    for layer_id in RASTER_IDS:
-        record = parsed.layers[layer_id]
-        if record.maxzoom is None or max_zoom > record.maxzoom:
-            raise PackError("zoom-exceeds-record", layer=layer_id)
-        image = load_raster(_raster_bytes(record, local_images.get(layer_id), fetcher), max_zoom)
-        tiles = tiles_from_image(image, BASELINE_ZOOM_MIN, max_zoom)
-        expected = xyz_tile_count(BASELINE_ZOOM_MIN, max_zoom)
-        if len(tiles) != expected:
-            raise PackError("grid-incomplete", layer=layer_id)
-        write_mbtiles(
-            out / ASSET_NAMES[layer_id],
-            metadata_for(
-                {
-                    "name": layer_id,
-                    "attribution": record.attribution,
-                    "source": record.source,
-                    "licence": record.licence,
-                    "credit": record.credit,
-                    "retrieved": record.retrieved,
-                },
-                BASELINE_ZOOM_MIN,
-                max_zoom,
-            ),
-            tiles,
-        )
-    vector = parsed.layers[VECTOR_ID]
-    vector_bytes = _vector_bytes(vector, natural_earth, fetcher)
-    write_geojson(out / ASSET_NAMES[VECTOR_ID], vector, vector_bytes)
-    _write_lock(out, max_zoom)
-    report = _size_report(out, parsed, max_zoom, allow_fixture, fetcher.records)
+    local_vectors = vectors or {}
+    for record in members:
+        if is_raster(record):
+            _write_raster(out, record, local_images.get(record.id), fetcher, max_zoom)
+        else:
+            _write_vector(out, record, local_vectors.get(record.id), fetcher)
+    _write_lock(out, members, max_zoom)
+    report = _size_report(out, members, catalogue, max_zoom, allow_fixture, fetcher.records)
     _write_json(out / "pack-size.json", report)
     _write_json(
         out / "fetch-log.json",
@@ -102,21 +86,24 @@ def build_baseline(
             ]
         },
     )
+    if sources is not None and not sources.is_file():
+        raise PackError("unfilled-rights")
     return report
 
 
 def read_tile(pack: Path, layer_id: str, zoom: int, x: int, y: int) -> bytes:
-    return read_xyz(pack / ASSET_NAMES[layer_id], zoom, x, y)
+    return read_xyz(pack / f"{layer_id}.mbtiles", zoom, x, y)
 
 
 def read_layer_attribution(pack: Path, layer_id: str) -> str:
-    if layer_id == VECTOR_ID:
-        return read_attribution(pack / ASSET_NAMES[layer_id])
-    return read_metadata(pack / ASSET_NAMES[layer_id])["attribution"]
+    vector = pack / f"{layer_id}.geojson"
+    if vector.is_file():
+        return read_attribution(vector)
+    return read_metadata(pack / f"{layer_id}.mbtiles")["attribution"]
 
 
 def list_layer_xyz(pack: Path, layer_id: str) -> list[tuple[int, int, int]]:
-    return list_xyz(pack / ASSET_NAMES[layer_id])
+    return list_xyz(pack / f"{layer_id}.mbtiles")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,18 +117,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-zoom", type=int, default=BASELINE_ZOOM_MAX)
     parser.add_argument("--allow-fixture", action="store_true")
     args = parser.parse_args(argv)
-    images: dict[str, Path] = {}
-    if args.blue_marble is not None:
-        images["blue-marble"] = args.blue_marble
-    if args.black_marble is not None:
-        images["black-marble-2016"] = args.black_marble
+    images = {
+        "blue-marble-baseline": args.blue_marble,
+        "black-marble-2016-baseline": args.black_marble,
+    }
+    images = {key: path for key, path in images.items() if path is not None}
+    vectors = {}
+    if args.natural_earth is not None:
+        vectors["natural-earth-lines-labels"] = args.natural_earth
     try:
         build_baseline(
             rights=args.rights,
             sources=args.sources,
             out=args.out,
             images=images,
-            natural_earth=args.natural_earth,
+            vectors=vectors,
             transport=https_transport,
             max_zoom=args.max_zoom,
             allow_fixture=args.allow_fixture,
@@ -152,21 +142,57 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _raster_bytes(record, local: Path | None, fetcher: SingleFetch):
+def _write_raster(
+    out: Path,
+    record: LayerRecord,
+    local: Path | None,
+    fetcher: SingleFetch,
+    max_zoom: int,
+) -> None:
+    if record.maxzoom is None or max_zoom > record.maxzoom:
+        raise PackError("zoom-exceeds-record", layer=record.id)
+    image = load_raster(_raster_bytes(record, local, fetcher), max_zoom)
+    tiles = tiles_from_image(image, BASELINE_ZOOM_MIN, max_zoom)
+    if len(tiles) != xyz_tile_count(BASELINE_ZOOM_MIN, max_zoom):
+        raise PackError("grid-incomplete", layer=record.id)
+    write_mbtiles(
+        out / asset_name(record),
+        metadata_for(
+            {
+                "name": record.id,
+                "attribution": record.attribution,
+                "license": record.license,
+                "terms_url": record.terms_url,
+                "retrieved": record.retrieved,
+            },
+            BASELINE_ZOOM_MIN,
+            max_zoom,
+        ),
+        tiles,
+    )
+
+
+def _write_vector(out: Path, record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> None:
+    write_geojson(out / asset_name(record), record, _vector_bytes(record, local, fetcher))
+
+
+def _raster_bytes(record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> Path | bytes:
     if local is not None:
         return local
     if record.bulk_url:
         return fetcher.fetch(record.id, record.bulk_url)
-    if record.upstream:
+    if record.url and "{z}" in record.url:
         raise PackError("per-tile-fetch-refused", layer=record.id)
     raise PackError("missing-source", layer=record.id)
 
 
-def _vector_bytes(record, local: Path | None, fetcher: SingleFetch) -> Path | bytes:
+def _vector_bytes(record: LayerRecord, local: Path | None, fetcher: SingleFetch) -> Path | bytes:
     if local is not None:
         return local
     if record.bulk_url:
         return fetcher.fetch(record.id, record.bulk_url)
+    if record.url and record.url.startswith("/"):
+        raise PackError("missing-source", layer=record.id)
     raise PackError("missing-source", layer=record.id)
 
 
@@ -174,17 +200,17 @@ def _refuse_transport(_url: str) -> bytes:
     raise PackError("missing-transport")
 
 
-def _write_lock(out: Path, max_zoom: int) -> None:
+def _write_lock(out: Path, members: list[LayerRecord], max_zoom: int) -> None:
     assets = []
-    for layer_id in (*RASTER_IDS, VECTOR_ID):
-        path = out / ASSET_NAMES[layer_id]
+    for record in members:
+        path = out / asset_name(record)
         blob = path.read_bytes()
         assets.append(
             {
                 "bytes": len(blob),
-                "id": layer_id,
-                "path": ASSET_NAMES[layer_id],
-                "role": "vector" if layer_id == VECTOR_ID else "raster",
+                "id": record.id,
+                "path": asset_name(record),
+                "role": "raster" if is_raster(record) else "vector",
                 "sha256": hashlib.sha256(blob).hexdigest(),
             }
         )
@@ -205,15 +231,18 @@ def _write_lock(out: Path, max_zoom: int) -> None:
 
 def _size_report(
     out: Path,
-    parsed: Rights,
+    members: list[LayerRecord],
+    catalogue: list[LayerRecord],
     max_zoom: int,
     allow_fixture: bool,
     fetches: list[FetchRecord],
 ) -> dict[str, object]:
-    names = [ASSET_NAMES[layer_id] for layer_id in (*RASTER_IDS, VECTOR_ID)]
-    measured = sum((out / name).stat().st_size for name in names)
-    counts = max_zoom == BASELINE_ZOOM_MAX and not allow_fixture and not contains_fixture(parsed)
+    measured = sum((out / asset_name(record)).stat().st_size for record in members)
+    bundled_ids = {record.id for record in members}
+    left_out = [record.id for record in catalogue if record.id not in bundled_ids]
+    counts = max_zoom == BASELINE_ZOOM_MAX and not allow_fixture and not contains_fixture(members)
     return {
+        "bundled": [record.id for record in members],
         "counts_as_app_download": counts,
         "design_estimate": {
             "assumed_payload_bytes_per_tile": 25_000,
@@ -222,7 +251,7 @@ def _size_report(
             "tiles_per_raster": xyz_tile_count(BASELINE_ZOOM_MIN, BASELINE_ZOOM_MAX),
         },
         "fetch_count": len(fetches),
-        "left_out": list(parsed.left_out),
+        "left_out": left_out,
         "measured_asset_bytes": measured,
         "pack": "baseline",
         "tile_encoding": "png",
