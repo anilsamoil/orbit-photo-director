@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
+import { mercatorCoveringTiles } from './mercator-cover';
 
 export type LayerSpec = {
   id: string;
@@ -17,6 +18,13 @@ type SourceDouble = {
   setData: (data: unknown) => void;
   setTiles: (tiles: string[]) => void;
 };
+
+const RECORDED_ZOOM = Symbol.for('opd.recordedMapZoom');
+
+/** IR tests pin the zoom so a point view's tile center matches the satellite they name. */
+export function setRecordedZoom(zoom: number | null): void {
+  (globalThis as Record<symbol, number | null>)[RECORDED_ZOOM] = zoom;
+}
 
 /** Records every source, layer, handler and camera call `renderMap` makes.
  *
@@ -36,6 +44,8 @@ export class RecordingMap {
   readonly canvasContainer = document.createElement('div');
   /** Where the camera sits. Set it, then `fire('moveend')`, to model a pan. */
   center = { lng: 0, lat: 0 };
+  /** When set, this is the view the IR overlay covers. A null box is the center point. */
+  viewBounds: { west: number; south: number; east: number; north: number } | null = null;
   private visibility = new Map<string, string>();
   private loadHandlers: Handler[] = [];
 
@@ -158,12 +168,52 @@ export class RecordingMap {
     return this.canvasContainer;
   }
 
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } {
+    const box = this.viewBounds ?? {
+      west: this.center.lng,
+      south: this.center.lat,
+      east: this.center.lng,
+      north: this.center.lat,
+    };
+    return {
+      getWest: () => box.west,
+      getSouth: () => box.south,
+      getEast: () => box.east,
+      getNorth: () => box.north,
+    };
+  }
+
   getCenter(): { lng: number; lat: number } {
     return this.center;
   }
 
   getZoom(): number {
-    return Number(this.options.zoom ?? 0);
+    const pinned = (globalThis as Record<symbol, number | null>)[RECORDED_ZOOM];
+    return typeof pinned === 'number' ? pinned : Number(this.options.zoom ?? 0);
+  }
+
+  coveringOptions: { tileSize: number; maxzoom?: number; roundZoom?: boolean }[] = [];
+
+  coveringTiles(options: { tileSize: number; maxzoom?: number; roundZoom?: boolean }): { canonical: { z: number; x: number; y: number }; wrap: number }[] {
+    this.coveringOptions.push(options);
+    let lng = this.center.lng;
+    let lat = this.center.lat;
+    let zoom = this.getZoom();
+    const container = this.options.container as HTMLElement | undefined;
+    let width = container?.clientWidth || 1024;
+    let height = container?.clientHeight || 768;
+    if (this.viewBounds) {
+      const box = this.viewBounds;
+      lng = (box.west + box.east) / 2;
+      lat = (box.south + box.north) / 2;
+      let span = box.east - box.west;
+      if (span <= 0) span += 360;
+      width = 1024;
+      height = 768;
+      zoom = Math.log2((width * 360) / (Math.max(span, 0.05) * 512));
+    }
+    return mercatorCoveringTiles({ width, height, lng, lat, zoom })
+      .map((tile) => ({ canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap }));
   }
 
   getBearing(): number {
@@ -318,6 +368,15 @@ function maplibreDouble() {
     Popup,
     NavigationControl: vi.fn(function NavigationControl(this: unknown) { return this; }),
     LngLatBounds: RecordingLngLatBounds,
+    AJAXError: class AjaxError extends Error {
+      status: number;
+      url: string;
+      constructor(status: number, text: string, url: string) {
+        super(text);
+        this.status = status;
+        this.url = url;
+      }
+    },
     addProtocol: vi.fn(),
     removeProtocol: vi.fn(),
     setWorkerUrl: vi.fn(),

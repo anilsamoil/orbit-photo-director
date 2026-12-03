@@ -31,6 +31,8 @@ test('painted replacement completes with its own RealEarth source still pending'
       context.on('requestfinished', (request) => evidence.pending.delete(request));
       context.on('requestfailed', (request) => evidence.pending.delete(request));
       await context.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
+        const url = route.request().url();
+        if (!url.includes('/api/image')) return route.continue();
         evidence.pending.add(route.request());
         evidence.intercepted += 1;
         return new Promise(() => {});
@@ -45,14 +47,14 @@ test('painted replacement completes with its own RealEarth source still pending'
           set(map) {
             current = map;
             map.on('render', () => {
-              if (!map.getSource('geo-ir')) return;
+              if (!map.getSource('geo-ir-meteosat-0')) return;
               const gl = map.painter.context.gl;
               const rgba = new Uint8Array(4);
               gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
               window.__hangingFrame = {
-                loaded: map.loaded(), sourceLoaded: map.isSourceLoaded('geo-ir'),
-                tiles: map.getStyle().sources['geo-ir'].tiles,
-                visible: map.getLayoutProperty('geo-ir-layer', 'visibility') !== 'none',
+                loaded: map.loaded(), sourceLoaded: map.isSourceLoaded('geo-ir-meteosat-0'),
+                tiles: map.getStyle().sources['geo-ir-meteosat-0'].tiles,
+                visible: map.getLayoutProperty('geo-ir-meteosat-0-layer', 'visibility') !== 'none',
                 painted: rgba[3] > 0, rgba: [...rgba],
               };
             });
@@ -81,7 +83,7 @@ test('painted replacement completes with its own RealEarth source still pending'
     const hasPendingPaint = () => {
       const frame = window.__hangingFrame;
       return frame?.painted && frame.visible && !frame.loaded && !frame.sourceLoaded
-        && frame.tiles.some((url) => url.startsWith('https://realearth.ssec.wisc.edu/'));
+        && frame.tiles.some((url) => url.startsWith('geo-ir://') && decodeURIComponent(url).includes('https://realearth.ssec.wisc.edu/'));
     };
     await session.page.waitForFunction(hasPendingPaint);
     assert.ok(contexts[0].pending.size > 0, 'predecessor owns held RealEarth requests');

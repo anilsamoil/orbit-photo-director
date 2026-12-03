@@ -9,63 +9,143 @@ import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 import { describe, it, expect } from 'vitest';
 import { runtimeCaching } from '../src/sw-runtime-caching';
 import {
-  pickGeoIRSat,
+  GEO_IR_SOURCES,
   floorTo10MinIso,
+  geoIROwner,
+  geoIRFrameFromUrl,
+  geoIRSourcesCovering,
+  geoIRSourceForCoveringTile,
+  geoIRTileCenterLon,
+  geoIRTileOwner,
   geoIRTimeForNow,
-  gibsGeoIRUrl,
   geoIRTileUrl,
+  geoIRWinBounds,
+  gibsGeoIRUrl,
   GIBS_GEO_IR_MAX_ZOOM,
   gibsIRProbeTimes,
   gibsGeoIRProbeTile,
+  realEarthLatestProbeUrl,
   resolveGibsGeoIRFrame,
+  resolveRealEarthGeoIRFrame,
   type GeoIRLastGood,
 } from '../src/tile-precache';
 
-describe('pickGeoIRSat', () => {
-  it('Americas → GOES-East', () => {
-    expect(pickGeoIRSat(29, -95)?.label).toBe('GOES-East'); // Houston
-    expect(pickGeoIRSat(-10, -60)?.label).toBe('GOES-East'); // Amazon
+const source = (id: (typeof GEO_IR_SOURCES)[number]['id']) => GEO_IR_SOURCES.find((item) => item.id === id)!;
+
+describe('geoIROwner', () => {
+  it('gives each overlap to the nearer sub-satellite point', () => {
+    expect(geoIROwner(0, -90)?.label).toBe('GOES-East');
+    expect(geoIROwner(0, -120)?.label).toBe('GOES-West');
+    expect(geoIROwner(0, 10)?.label).toBe('Meteosat-11');
+    expect(geoIROwner(0, 30)?.label).toBe('Meteosat IODC');
+    expect(geoIROwner(0, 170)?.label).toBe('Himawari');
+    expect(geoIROwner(0, -170)?.label).toBe('GOES-West');
   });
-  it('east Pacific → GOES-West', () => {
-    expect(pickGeoIRSat(0, -150)?.label).toBe('GOES-West');
+  it('has no owner poleward of 70° or for a non-finite point', () => {
+    expect(geoIROwner(85, -95)).toBeNull();
+    expect(geoIROwner(-80, 130)).toBeNull();
+    expect(geoIROwner(NaN, 0)).toBeNull();
   });
-  it('Asia / west Pacific → Himawari', () => {
-    expect(pickGeoIRSat(35, 130)?.label).toBe('Himawari'); // Japan
-    expect(pickGeoIRSat(0, 179)?.label).toBe('Himawari'); // just west of dateline
+});
+
+describe('geoIRWinBounds', () => {
+  it('clips each source to the longitudes where its view angle is lowest', () => {
+    expect(geoIRWinBounds(source('goes-west'))).toEqual([-180, -70, -106, 70]);
+    expect(geoIRWinBounds(source('goes-east'))).toEqual([-106, -70, -37.5, 70]);
+    expect(geoIRWinBounds(source('meteosat-0'))).toEqual([-37.5, -70, 22.75, 70]);
+    expect(geoIRWinBounds(source('meteosat-iodc'))).toEqual([22.75, -70, 92.75, 70]);
+    expect(geoIRWinBounds(source('himawari'))).toEqual([92.75, -70, 180, 70]);
   });
-  it('Europe / Africa → Meteosat-11 (RealEarth fills the old GIBS gap)', () => {
-    expect(pickGeoIRSat(50, 15)?.label).toBe('Meteosat-11'); // central Europe
-    expect(pickGeoIRSat(-18, 25)?.label).toBe('Meteosat-11'); // Victoria Falls area
+  it('returns every source whose band meets a view across a seam', () => {
+    expect(geoIRSourcesCovering({ west: -130, south: -10, east: -80, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+      'goes-east',
+    ]);
+    expect(geoIRSourcesCovering({ west: -10, south: 80, east: 10, north: 85 })).toEqual([]);
   });
-  it('tags each satellite with its tile source', () => {
-    expect(pickGeoIRSat(29, -95)?.source).toBe('gibs'); // GOES-East
-    expect(pickGeoIRSat(50, 15)?.source).toBe('realearth'); // Meteosat
+  it('splits an unwrapped view that crosses the dateline before choosing sources', () => {
+    expect(geoIRSourcesCovering({ west: 170, south: -10, east: 190, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+      'himawari',
+    ]);
+    expect(geoIRSourcesCovering({ west: 185, south: -10, east: 200, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+    ]);
   });
-  it('poleward of 70° is still null (geostationary limb unusable)', () => {
-    expect(pickGeoIRSat(85, -95)).toBeNull();
-    expect(pickGeoIRSat(-80, 130)).toBeNull();
+});
+
+describe('geoIRSourceForCoveringTile', () => {
+  it('keeps a z3 row whose latitude span crosses 70°N even though its center is past the disk', () => {
+    const n = 2 ** 3;
+    const lat = (yUnit: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yUnit))) * 180 / Math.PI;
+    let row = -1;
+    for (let y = 0; y < n; y += 1) {
+      const north = lat(y / n);
+      const south = lat((y + 1) / n);
+      if (Math.min(north, south) <= 70 && Math.max(north, south) >= 66.5 && Math.max(north, south) > 70) row = y;
+    }
+    expect(row).toBeGreaterThanOrEqual(0);
+    const center = lat((row + 0.5) / n);
+    expect(center).toBeGreaterThan(70);
+    expect(geoIRSourceForCoveringTile({ z: 3, x: 2, y: row })?.id).toBe('goes-east');
   });
-  it('rejects non-finite input', () => {
-    expect(pickGeoIRSat(NaN, 0)).toBeNull();
+
+  it('reads a GIBS frame out of a percent-encoded geo-ir request', () => {
+    const upstream = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/2/1/1.png';
+    const request = `geo-ir://goes-east/2/1/1?u=${encodeURIComponent(upstream)}`;
+    expect(geoIRFrameFromUrl(request)).toBe('2026-05-04T11:40:00Z');
+  });
+});
+
+describe('geoIRTileOwner', () => {
+  const seams = [-106, -37.5, 22.75, 92.75];
+
+  function tileX(z: number, lon: number): number {
+    const n = 2 ** z;
+    const shifted = ((lon + 180) % 360 + 360) % 360;
+    return Math.min(n - 1, Math.floor(shifted / 360 * n));
+  }
+
+  it('gives each overview tile to the source that owns its center, on both sides of every seam', () => {
+    for (const z of [1, 2, 3, 4]) {
+      const n = 2 ** z;
+      for (let x = 0; x < n; x += 1) {
+        expect(geoIRTileOwner(z, x)?.id).toBe(geoIROwner(0, geoIRTileCenterLon(z, x))?.id);
+      }
+      for (const seam of seams) {
+        const westTile = tileX(z, seam - 0.05);
+        const eastTile = tileX(z, seam + 0.05);
+        const westOwner = geoIRTileOwner(z, westTile)?.id;
+        const eastOwner = geoIRTileOwner(z, eastTile)?.id;
+        expect(westOwner).toBe(geoIROwner(0, geoIRTileCenterLon(z, westTile))?.id);
+        expect(eastOwner).toBe(geoIROwner(0, geoIRTileCenterLon(z, eastTile))?.id);
+        if (westTile === eastTile) {
+          expect(westOwner).toBe(eastOwner);
+        } else {
+          expect(westOwner).not.toBe(eastOwner);
+        }
+      }
+    }
+    expect(geoIRTileCenterLon(3, 1)).toBeCloseTo(-112.5, 6);
+    expect(geoIRTileOwner(3, 1)?.id).toBe('goes-west');
+    expect(geoIRTileOwner(3, 2)?.id).toBe('goes-east');
   });
 });
 
 describe('geoIRTileUrl (source-aware)', () => {
   it('GIBS satellites → GIBS WMTS template with the frame time', () => {
-    const sat = pickGeoIRSat(29, -95)!; // GOES-East, gibs
-    const url = geoIRTileUrl(sat, '2026-06-22T12:00:00Z');
+    const url = geoIRTileUrl(source('goes-east'), '2026-06-22T12:00:00Z');
     expect(url).toContain('gibs.earthdata.nasa.gov');
     expect(url).toContain('/2026-06-22T12:00:00Z/');
     expect(url).toContain('{z}/{y}/{x}.png');
   });
-  it('Meteosat → RealEarth template, latest frame + cache-bust (no pinned time)', () => {
-    const sat = pickGeoIRSat(50, 15)!; // Meteosat, realearth
-    const url = geoIRTileUrl(sat, '2026-06-22T12:00:00Z');
-    expect(url).toContain('realearth.ssec.wisc.edu/api/image');
-    expect(url).toContain('products=Met11-SEVIRI-FD-BAND09');
-    expect(url).toContain('x={x}&y={y}&z={z}');
-    expect(url).toContain('_v='); // rolling cache-bust → refresh
-    expect(url).not.toContain('/default/'); // not the GIBS time-path scheme
+  it('Meteosat pins the resolved frame in the RealEarth product id', () => {
+    const url = geoIRTileUrl(source('meteosat-0'), '2026-06-22T12:00:00Z');
+    expect(url).toBe('https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20260622_120000&x={x}&y={y}&z={z}');
+  });
+  it('IODC pins the same way on the live Met8 product id', () => {
+    const url = geoIRTileUrl(source('meteosat-iodc'), '2026-06-22T12:00:00Z');
+    expect(url).toContain('products=Met8-SEVIRI-FD-BAND09-enh_20260622_120000');
   });
 });
 
@@ -199,7 +279,7 @@ describe('resolveGibsGeoIRFrame', () => {
     expect(urls.length).toBeGreaterThan(0);
     expect(urls.every((url) => url.includes('opdProbe=1'))).toBe(true);
     const painted = geoIRTileUrl(
-      { layer: GOES_WEST, label: 'GOES-West', source: 'gibs' },
+      { layer: GOES_WEST, feed: 'gibs' },
       lastGood.timeIso,
     );
     expect(painted).not.toContain('opdProbe=1');
@@ -219,5 +299,74 @@ describe('resolveGibsGeoIRFrame', () => {
     const probeUrl = urls[0] ?? '';
     expect(matched(probeUrl)).toBe('NetworkOnly');
     expect(matched(painted)).toBe('CacheFirst');
+    const latestProbe = realEarthLatestProbeUrl('Met11-SEVIRI-FD-BAND09-enh');
+    expect(matched(latestProbe)).toBe('NetworkOnly');
+    const pinned = geoIRTileUrl({ layer: 'Met11-SEVIRI-FD-BAND09-enh', feed: 'realearth' }, lastGood.timeIso);
+    expect(pinned).not.toContain('opdProbe=1');
+    expect(matched(pinned)).toBe('CacheFirst');
+  });
+});
+
+describe('resolveRealEarthGeoIRFrame', () => {
+  const product = 'Met11-SEVIRI-FD-BAND09-enh';
+
+  it('pins the stamp from /api/latest and ignores a cached tile', async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (input: unknown) => {
+      const url = String(input);
+      urls.push(url);
+      if (!url.includes('opdProbe=1')) return { status: 200, json: async () => ({ [product]: '19990101.000000' }) };
+      return { status: 200, json: async () => ({ [product]: '20261203.180000' }) };
+    }) as typeof fetch;
+    const resolution = await resolveRealEarthGeoIRFrame(product, NOW, null, fetchImpl);
+    expect(resolution).toEqual({
+      status: 'live',
+      timeIso: '2026-12-03T18:00:00Z',
+      lastGood: { timeIso: '2026-12-03T18:00:00Z', resolvedAtMs: NOW },
+    });
+    expect(urls).toEqual([realEarthLatestProbeUrl(product)]);
+  });
+
+  it('keeps an unexpired hold when the latest stamp is older than 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T18:00:00Z',
+      resolvedAtMs: NOW - 60 * 60_000,
+    };
+    const fetchImpl = (async () => ({
+      status: 200,
+      json: async () => ({ [product]: '20261203.100000' }),
+    })) as unknown as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'held',
+      timeIso: lastGood.timeIso,
+      lastGood,
+    });
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, null, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
+  });
+
+  it('holds the last good frame for 3 hours when latest fails', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T17:00:00Z',
+      resolvedAtMs: NOW - 60 * 60_000,
+    };
+    const fetchImpl = (async () => { throw new Error('down'); }) as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'held',
+      timeIso: lastGood.timeIso,
+      lastGood,
+    });
+  });
+
+  it('reports unavailable when latest fails and the hold is past 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T14:00:00Z',
+      resolvedAtMs: NOW - 3 * 60 * 60 * 1000 - 1,
+    };
+    const fetchImpl = (async () => ({ status: 404, json: async () => ({}) })) as unknown as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 });
