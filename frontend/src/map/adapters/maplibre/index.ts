@@ -513,7 +513,7 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
     },
     center: () => toLngLat(map.getCenter()),
     zoom: () => map.getZoom(),
-    rasterCoveringTiles: () => map.coveringTiles({
+      rasterCoveringTiles: () => map.coveringTiles({
       tileSize: 256,
       maxzoom: GIBS_GEO_IR_MAX_ZOOM,
       roundZoom: true,
@@ -523,6 +523,23 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
       y: id.canonical.y,
       wrap: id.wrap,
     })),
+    rasterCache: (sourceId) => {
+      const manager = map.style?.tileManagers?.[sourceId];
+      if (!manager) return [];
+      const tiles = [];
+      for (const id of manager.getIds()) {
+        const tile = manager.getTileByID(id);
+        if (!tile) continue;
+        tiles.push({
+          z: tile.tileID.canonical.z,
+          x: tile.tileID.canonical.x,
+          y: tile.tileID.canonical.y,
+          wrap: tile.tileID.wrap,
+          renderable: tile.isRenderable(false),
+        });
+      }
+      return tiles;
+    },
     bearing: () => map.getBearing(),
     moving: () => map.isMoving(),
     userGesture: () => gestureBlocksFollow(reading()),

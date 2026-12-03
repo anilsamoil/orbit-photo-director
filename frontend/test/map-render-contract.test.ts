@@ -202,6 +202,7 @@ describe('renderMap bring-up', () => {
       'error:*',
       'moveend:*',
       'data:*',
+      'idle:*',
       'contextmenu:*',
       'touchstart:*',
       'touchmove:*',

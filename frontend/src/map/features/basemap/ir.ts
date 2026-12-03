@@ -5,6 +5,8 @@ import {
   geoIROwnedTileUrl,
   geoIRSourceForCoveringTile,
   geoIRSourcesForCoveringTiles,
+  geoIRTerminalsFor,
+  resetGeoIRAttempts,
   gibsHoldExpired,
   resolveGibsGeoIRFrame,
   resolveRealEarthGeoIRFrame,
@@ -12,7 +14,7 @@ import {
   type GeoIRSource,
 } from '../../../tile-precache';
 import type { MapCore } from '../../map-core/core';
-import type { RasterTileRef } from '../../map-core/vendor-map';
+import type { RasterCacheTile, RasterTileRef } from '../../map-core/vendor-map';
 
 /** Age of the shown cloud imagery. Never negative. */
 export function formatImageryAge(compositeMs: number, nowMs: number): string {
@@ -53,7 +55,6 @@ type IrState = {
   byId: Record<GeoIRSource['id'], IrRun>;
   errorLogged: boolean;
   bound: boolean;
-  outcomes: Map<string, 'loaded' | 'error'>;
   covering: RasterTileRef[];
 };
 
@@ -89,7 +90,6 @@ const ir: IrState = {
   byId: freshById(),
   errorLogged: false,
   bound: false,
-  outcomes: new Map(),
   covering: [],
 };
 
@@ -337,8 +337,8 @@ export function resetIrState(): void {
   ir.lastGoodByLayer = {};
   ir.byId = freshById();
   ir.errorLogged = false;
-  ir.outcomes = new Map();
   ir.covering = [];
+  resetGeoIRAttempts();
 }
 
 export function setIrHooks(hooks: { core: MapCore | null; nowMs: () => number; onChange: () => void }): void {
@@ -386,50 +386,47 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
   ir.onChange();
 }
 
-function outcomeKey(sourceId: string, frame: string, tile: RasterTileRef): string {
-  return `${sourceId}|${frame}|${tile.z}|${tile.x}|${tile.y}|${tile.wrap}`;
-}
-
-function decoded(source: GeoIRSource, frame: string): boolean {
-  const prefix = `${source.sourceId}|${frame}|`;
-  for (const [key, status] of ir.outcomes) {
-    if (key.startsWith(prefix) && status === 'loaded') return true;
+function tileCovers(ideal: RasterTileRef, cached: RasterCacheTile): boolean {
+  if (cached.wrap !== ideal.wrap || !cached.renderable) return false;
+  const dz = ideal.z - cached.z;
+  if (dz === 0) return cached.x === ideal.x && cached.y === ideal.y;
+  if (dz > 0) {
+    const scale = 2 ** dz;
+    return Math.floor(ideal.x / scale) === cached.x && Math.floor(ideal.y / scale) === cached.y;
   }
-  return false;
+  const scale = 2 ** -dz;
+  return Math.floor(cached.x / scale) === ideal.x && Math.floor(cached.y / scale) === ideal.y;
 }
 
 function refreshFeed(source: GeoIRSource): boolean {
   const run = runOf(source);
   const frame = run.frameIso;
-  if (!frame) return false;
+  const core = ir.core;
+  if (!frame || !core) return false;
   const owned = ir.covering.filter((tile) => geoIRSourceForCoveringTile(tile)?.sourceId === source.sourceId);
-  const next = !decoded(source, frame)
-    && owned.length > 0
-    && owned.every((tile) => ir.outcomes.get(outcomeKey(source.sourceId, frame, tile)) === 'error');
+  const facts = geoIRTerminalsFor(source.sourceId, frame, owned);
+  const empty = new Set(facts.filter((fact) => fact.kind === 'empty').map((fact) => `${fact.z}:${fact.x}:${fact.y}`));
+  const cache = core.rasterCache(source.sourceId);
+  const renderable = owned.some((tile) => cache.some((cached) => (
+    tileCovers(tile, cached) && !empty.has(`${cached.z}:${cached.x}:${cached.y}`)
+  )));
+  const next = !renderable && facts.length > 0;
+  if (next && facts.some((fact) => fact.kind === 'missing') && !ir.errorLogged) {
+    ir.errorLogged = true;
+    console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
+  }
   if (next === run.feedDown) return false;
   run.feedDown = next;
   return true;
 }
 
-function noteTile(
-  sourceId: string | undefined,
-  tile: RasterTileRef | undefined,
-  frame: string | undefined,
-  outcome: 'loaded' | 'error',
-): void {
-  if (!sourceId?.startsWith('geo-ir-') || !tile || !frame) return;
-  const source = GEO_IR_SOURCES.find((item) => item.sourceId === sourceId);
-  if (!source) return;
-  const key = outcomeKey(sourceId, frame, tile);
-  const previous = ir.outcomes.get(key);
-  if (previous === 'loaded' && outcome === 'error') return;
-  if (previous === outcome) return;
-  if (outcome === 'error' && !ir.errorLogged) {
-    ir.errorLogged = true;
-    console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
+function refreshActiveFeeds(): void {
+  let changed = false;
+  for (const source of GEO_IR_SOURCES) {
+    if (!isActive(source)) continue;
+    if (refreshFeed(source)) changed = true;
   }
-  ir.outcomes.set(key, outcome);
-  if (refreshFeed(source)) ir.onChange();
+  if (changed) ir.onChange();
 }
 
 export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
@@ -456,17 +453,19 @@ export function bindIrMap(core: MapCore): void {
   ir.core = core;
   if (ir.bound) return;
   ir.bound = true;
-  core.on('error', ({ sourceId, tile, frame }) => {
-    noteTile(sourceId, tile, frame, 'error');
+  core.on('error', () => {
+    refreshActiveFeeds();
   });
   core.on('moveend', () => {
     if (!ir.irVisible) return;
     syncIr(true, false);
     ir.onChange();
   });
-  core.on('data', ({ sourceId, tileLoaded, tile, frame }) => {
-    if (!tileLoaded) return;
-    noteTile(sourceId, tile, frame, 'loaded');
+  core.on('data', () => {
+    refreshActiveFeeds();
+  });
+  core.on('idle', () => {
+    refreshActiveFeeds();
   });
 }
 

@@ -117,6 +117,7 @@ export function createVendorDouble(initial: { layers?: LayerSpec[]; sources?: [S
     },
     center: () => camera.center,
     zoom: () => camera.zoom,
+    rasterCache: () => [],
     rasterCoveringTiles: () => {
       const [lng, lat] = camera.center;
       return mercatorCoveringTiles({

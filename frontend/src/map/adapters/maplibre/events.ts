@@ -1,6 +1,6 @@
 import type * as maplibregl from 'maplibre-gl';
 
-import { geoIRFrameFromUrl, geoIRRememberedRequest } from '../../../tile-precache';
+import { geoIRFrameFromUrl, recordGeoIRError } from '../../../tile-precache';
 import type { LngLat, Point } from '../../map-core/geometry';
 import type { Hit, LayerEvents, LayerTap, RasterTileRef, Tap, VendorEvents } from '../../map-core/vendor-map';
 
@@ -48,12 +48,7 @@ function tileRefOf(event: unknown): RasterTileRef | undefined {
 }
 
 function frameOf(event: unknown): string | undefined {
-  const record = event as { sourceId?: string; requestUrl?: string; error?: { url?: string } } | undefined;
-  const tile = tileRefOf(event);
-  const remembered = record?.sourceId && tile
-    ? geoIRRememberedRequest(record.sourceId, tile.z, tile.x, tile.y)
-    : null;
-  const url = record?.error?.url ?? record?.requestUrl ?? remembered ?? undefined;
+  const url = (event as { error?: { url?: string } } | undefined)?.error?.url;
   if (!url) return undefined;
   return geoIRFrameFromUrl(url) ?? undefined;
 }
@@ -87,10 +82,13 @@ export function mapListener<K extends keyof VendorEvents>(
     case 'rotatestart':
       return ((e: { originalEvent?: unknown } | undefined) => deliver({ byUser: Boolean(e?.originalEvent) })) as maplibregl.Listener;
     case 'error':
-      return ((e: unknown) => deliver({
-        sourceId: sourceIdOf(e),
-        ...tileFields(e),
-      })) as maplibregl.Listener;
+      return ((e: unknown) => {
+        recordGeoIRError(e);
+        deliver({
+          sourceId: sourceIdOf(e),
+          ...tileFields(e),
+        });
+      }) as maplibregl.Listener;
     case 'data':
       return ((e: unknown) => deliver({
         sourceId: sourceIdOf(e),
