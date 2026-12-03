@@ -560,6 +560,12 @@ func switchBackKeepsTheVerifiedPlan() async throws {
   try await opened.store.setActiveSession(account: second, profile: beta)
   await transport.prepare(planB, account: second, profile: beta)
   _ = try await engine.sync(.foreground)
+  let secondCommit = try JSONSerialization.jsonObject(
+    with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.commitFile(second)))
+  ) as? [String: Any]
+  let secondFence = secondCommit?["fence"] as? [String: String]
+  #expect(secondFence?[alpha.rawValue] == nil)
+  #expect(secondFence?[beta.rawValue] != nil)
   try await opened.store.setActiveSession(account: first, profile: alpha)
   let pointer = opened.url.appendingPathComponent(AccountLayout.commitFile(first))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
