@@ -241,6 +241,13 @@ export default defineConfig({
             },
           },
           {
+            // IR frame probes must not be answered by the 7-day GIBS CacheFirst
+            // rule below. A cached 200 would refresh the hold with no network
+            // check. Painted tiles omit opdProbe=1 and stay cacheable.
+            urlPattern: /^https:\/\/gibs\.earthdata\.nasa\.gov\/.*[?&]opdProbe=1(?:&|$)/,
+            handler: 'NetworkOnly',
+          },
+          {
             // Static ISS marbles, matched before the shared GIBS caches so a
             // Blue Marble pyramid cannot evict queue clouds or daily true color.
             // 256 entries covers z0-3 of both products (170) with room to spare.

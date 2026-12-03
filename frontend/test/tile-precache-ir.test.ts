@@ -3,6 +3,9 @@
  * satellite picking (incl. the no-coverage gaps + poles + dateline), the
  * 10-minute time flooring, and the GIBS URL shape.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, it, expect } from 'vitest';
 import {
   pickGeoIRSat,
@@ -177,5 +180,32 @@ describe('resolveGibsGeoIRFrame', () => {
     await expect(resolveGibsGeoIRFrame(GOES_WEST, NOW, null, fetchImpl)).resolves.toEqual({
       status: 'unavailable',
     });
+  });
+
+  it('does not extend the hold when only the cacheable tile URL returns 200', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T19:20:00Z',
+      resolvedAtMs: NOW - 60 * 60_000,
+    };
+    const urls: string[] = [];
+    const fetchImpl = (async (input: unknown) => {
+      const url = String(input);
+      urls.push(url);
+      return { status: url.includes('opdProbe=1') ? 404 : 200, body: null };
+    }) as typeof fetch;
+    const resolution = await resolveGibsGeoIRFrame(GOES_WEST, NOW, lastGood, fetchImpl);
+    expect(resolution).toEqual({ status: 'held', timeIso: lastGood.timeIso, lastGood });
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((url) => url.includes('opdProbe=1'))).toBe(true);
+    const painted = geoIRTileUrl(
+      { layer: GOES_WEST, label: 'GOES-West', source: 'gibs' },
+      lastGood.timeIso,
+    );
+    expect(painted).not.toContain('opdProbe=1');
+    const vite = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8');
+    const probeOnly = vite.search(/opdProbe=1[\s\S]{0,400}handler: 'NetworkOnly'/);
+    const gibsCache = vite.indexOf("cacheName: 'opd-tiles-gibs'");
+    expect(probeOnly).toBeGreaterThan(0);
+    expect(gibsCache).toBeGreaterThan(probeOnly);
   });
 });

@@ -148,6 +148,8 @@ export function geoIRTileUrl(sat: GeoIRSat, timeIso: string): string {
 
 export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
 
+export const GIBS_IR_PROBE_QUERY = 'opdProbe=1';
+
 const GIBS_IR_PROBE_NEWEST_LAG_MIN = 20;
 const GIBS_IR_PROBE_OLDEST_LAG_MIN = 90;
 const GIBS_IR_PROBE_STEP_MIN = 10;
@@ -186,13 +188,16 @@ function gibsSatByLayer(layer: string): (GeoIRSat & { lon: number }) | null {
   return null;
 }
 
-async function gibsProbeOk(fetchImpl: typeof fetch, url: string): Promise<boolean> {
+async function gibsProbeOk(fetchImpl: typeof fetch, url: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    const response = await fetchImpl(url);
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    const response = await fetchImpl(`${url}?${GIBS_IR_PROBE_QUERY}`, { cache: 'no-store', signal });
     const pending = response.body?.cancel?.();
     if (pending) await pending.catch(() => undefined);
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     return response.status === 200;
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
     return false;
   }
 }
@@ -202,13 +207,14 @@ export async function resolveGibsGeoIRFrame(
   nowMs: number,
   lastGood: GeoIRLastGood | null,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
   if (!sat) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.lon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
-    if (await gibsProbeOk(fetchImpl, url)) {
+    if (await gibsProbeOk(fetchImpl, url, signal)) {
       return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
     }
   }
