@@ -18,7 +18,6 @@ import type {
   LayerEvents,
   MarkerHandle,
   PopupHandle,
-  RasterCacheTile,
   RasterTileRef,
   Unsubscribe,
   VendorEvents,
@@ -63,7 +62,6 @@ export interface MapCore {
   center(): LngLat;
   zoom(): number;
   rasterCoveringTiles(): RasterTileRef[];
-  rasterCache(sourceId: string): RasterCacheTile[];
   bearing(): number;
   moving(): boolean;
   userGesture(): boolean;
@@ -138,7 +136,6 @@ export function createMapCore(vendor: VendorMap, clock: Clock): MapCore {
     center: () => vendor.center(),
     zoom: () => vendor.zoom(),
     rasterCoveringTiles: () => vendor.rasterCoveringTiles(),
-    rasterCache: (sourceId) => vendor.rasterCache(sourceId),
     bearing: () => vendor.bearing(),
     moving: () => vendor.moving(),
     userGesture: () => vendor.userGesture(),

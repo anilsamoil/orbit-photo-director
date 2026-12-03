@@ -119,6 +119,7 @@
   "test/map-import-layout.test.ts": 8.737,
   "test/map-import-parser.test.ts": 0.003,
   "test/map-interaction-contract.test.ts": 1.461,
+  "test/geo-ir-owner-gate.browser.test.ts": 30,
   "test/map-ir.test.ts": 1.558,
   "test/map-joint-panel-convergence.test.ts": 41.642,
   "test/map-launch-mode-layer.test.ts": 0.946,
