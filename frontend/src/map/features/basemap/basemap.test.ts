@@ -240,10 +240,13 @@ describe('basemap', () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     const urls: string[] = [];
     const signals: AbortSignal[] = [];
+    const pending: Array<(value: { status: number; body: null }) => void> = [];
     vi.stubGlobal('fetch', vi.fn((input: unknown, init?: RequestInit) => {
       urls.push(String(input));
       if (init?.signal) signals.push(init.signal);
-      return new Promise(() => undefined);
+      return new Promise((resolve) => {
+        pending.push(resolve);
+      });
     }));
     const vendor = mounted();
     vendor.setCenter([-137, 0]);
@@ -256,7 +259,7 @@ describe('basemap', () => {
     const started = urls.length;
     const first = signals[0];
     expect(first).toBeDefined();
-    vi.advanceTimersByTime(120_000);
+    vi.advanceTimersByTime(20_000);
     await settleIr();
     expect(urls).toHaveLength(started);
     expect(first?.aborted).toBe(false);
@@ -265,6 +268,55 @@ describe('basemap', () => {
     await settleIr();
     expect(first?.aborted).toBe(true);
     expect(urls.some((url) => url.includes('Himawari_AHI_Band13_Clean_Infrared'))).toBe(true);
+    const himawari = pending.length - 1;
+    pending[himawari]?.({ status: 200, body: null });
+    await settleIr();
+    pending[0]?.({ status: 200, body: null });
+    await settleIr();
+    const tiles = vendor.tilesSetOn.get('geo-ir') ?? [];
+    expect(tiles.at(-1)?.[0]).toContain('Himawari_AHI_Band13_Clean_Infrared');
+    expect(tiles.some((entry) => entry[0]?.includes('GOES-West_ABI_Band13_Clean_Infrared'))).toBe(false);
+    const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
+    expect(text).toContain('Himawari');
+    expect(text).not.toContain('GOES-West');
+  });
+
+  it('drops a probe response that arrives after the scan deadline', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    const pending: Array<{ signal: AbortSignal | undefined; resolve: (value: { status: number; body: null }) => void }> = [];
+    let hang = false;
+    vi.stubGlobal('fetch', vi.fn((_input: unknown, init?: RequestInit) => {
+      if (!hang) return Promise.resolve({ status: 200, body: null });
+      return new Promise((resolve) => {
+        pending.push({ signal: init?.signal ?? undefined, resolve });
+      });
+    }));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    const shownTiles = () => vendor.tilesSetOn.get('geo-ir')?.length ?? 0;
+    const before = shownTiles();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    hang = true;
+    api().refreshBasemap();
+    await settleIr();
+    expect(pending.length).toBeGreaterThan(0);
+    const late = pending[0];
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(late?.signal?.aborted).toBe(true);
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    late?.resolve({ status: 200, body: null });
+    await settleIr();
+    expect(shownTiles()).toBe(before);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 - 60_000 + 1);
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
   });
 
   it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {
@@ -281,6 +333,54 @@ describe('basemap', () => {
     vendor.fire('moveend', undefined);
     vendor.fire('idle', undefined);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · feed unavailable');
+  });
+
+  it('clears the hold timer when IR turns off and arms it again for the displayed frame', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    let hang = false;
+    vi.stubGlobal('fetch', vi.fn(() => (
+      hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
+    )));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    click('toggle-ir');
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    await vi.advanceTimersByTimeAsync(30_000);
+    hang = true;
+    click('toggle-ir');
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 - 30_000 + 1);
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+  });
+
+  it('marks a selected GIBS frame unavailable when the layer idles blank during a probe', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    let hang = false;
+    vi.stubGlobal('fetch', vi.fn(() => (
+      hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
+    )));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    hang = true;
+    api().refreshBasemap();
+    await settleIr();
+    vendor.fire('idle', undefined);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {

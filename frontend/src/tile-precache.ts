@@ -150,6 +150,8 @@ export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
 
 export const GIBS_IR_PROBE_QUERY = 'opdProbe=1';
 
+export const GIBS_IR_SCAN_DEADLINE_MS = 45_000;
+
 export function gibsHoldExpired(resolvedAtMs: number, nowMs: number): boolean {
   return nowMs - resolvedAtMs > GEO_IR_LAST_GOOD_EXPIRY_MS;
 }

@@ -1,6 +1,7 @@
 import type { ForecastCloudsIndex, Manifest } from '../../../types';
 import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
+  GIBS_IR_SCAN_DEADLINE_MS,
   geoIRTileUrl,
   geoIRTimeForNow,
   gibsHoldExpired,
@@ -47,7 +48,12 @@ type Runtime = {
   irResolveGeneration: number;
   gibsProbeInFlight: boolean;
   holdTimer: ReturnType<typeof setTimeout> | null;
-  gibsScan: { layer: string; controller: AbortController } | null;
+  gibsScan: {
+    layer: string;
+    controller: AbortController;
+    startedAtMs: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null;
   manifest: Manifest | null;
   fcstTilesFailed: boolean;
   fcstCurrentFrameKey: string | null;
@@ -161,8 +167,7 @@ export function resetBasemapForTest(): void {
   state.gibsProbeInFlight = false;
   if (state.holdTimer !== null) clearTimeout(state.holdTimer);
   state.holdTimer = null;
-  state.gibsScan?.controller.abort();
-  state.gibsScan = null;
+  stopGibsScan();
   try {
     localStorage.removeItem(PREF_KEYS.irVisible);
   } catch {}
@@ -282,6 +287,7 @@ function bindCloudToggle(): void {
     if (state.cloudsVisible && state.irVisible) {
       state.irVisible = false;
       stopGibsScan();
+      clearHoldTimer();
       try {
         localStorage.setItem(PREF_KEYS.irVisible, '0');
       } catch {}
@@ -328,17 +334,42 @@ function gibsFramePastDeadline(): boolean {
 }
 
 function stopGibsScan(): void {
-  state.gibsScan?.controller.abort();
+  const scan = state.gibsScan;
+  if (scan) {
+    clearTimeout(scan.timer);
+    scan.controller.abort();
+  }
+  state.gibsScan = null;
+  state.gibsProbeInFlight = false;
+}
+
+function releaseGibsScan(controller: AbortController): void {
+  const scan = state.gibsScan;
+  if (!scan || scan.controller !== controller) return;
+  clearTimeout(scan.timer);
+  scan.controller.abort();
   state.gibsScan = null;
   state.gibsProbeInFlight = false;
 }
 
 function startGibsScan(sat: GeoIRSat): void {
   if (state.gibsScan?.layer === sat.layer) return;
-  state.gibsScan?.controller.abort();
+  stopGibsScan();
   const controller = new AbortController();
-  state.gibsScan = { layer: sat.layer, controller };
-  void resolveGibsFrame(sat, controller);
+  const startedAtMs = mapClock().now();
+  const timer = setTimeout(() => releaseGibsScan(controller), GIBS_IR_SCAN_DEADLINE_MS);
+  state.gibsScan = { layer: sat.layer, controller, startedAtMs, timer };
+  void resolveGibsFrame(sat, controller, startedAtMs);
+}
+
+function rearmDisplayedHold(): void {
+  if (!state.irVisible) return;
+  const sat = state.currentGeoIRSat;
+  if (!sat || sat.source !== 'gibs' || state.currentGeoIRTime === null) return;
+  const last = state.lastGoodByLayer[sat.layer];
+  if (!last || last.timeIso !== state.currentGeoIRTime) return;
+  if (gibsHoldExpired(last.resolvedAtMs, mapClock().now())) return;
+  armHoldDeadline(sat.layer, last.resolvedAtMs);
 }
 
 function repickGeoIRForView(probeGibs: boolean): void {
@@ -392,37 +423,39 @@ function repickGeoIRForView(probeGibs: boolean): void {
   if (probeGibs || layerChanged) startGibsScan(sat);
 }
 
-async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController): Promise<void> {
+async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController, startedAtMs: number): Promise<void> {
   const core = state.core;
   if (!core) return;
   const generation = state.irResolveGeneration + 1;
   state.irResolveGeneration = generation;
   state.gibsProbeInFlight = true;
-  const nowMs = mapClock().now();
   let resolution: Awaited<ReturnType<typeof resolveGibsGeoIRFrame>>;
   try {
     resolution = await resolveGibsGeoIRFrame(
       sat.layer,
-      nowMs,
+      startedAtMs,
       state.lastGoodByLayer[sat.layer] ?? null,
       fetch,
       controller.signal,
     );
   } catch {
-    if (state.gibsScan?.controller === controller) {
-      state.gibsScan = null;
-      state.gibsProbeInFlight = false;
-    }
+    if (state.gibsScan?.controller === controller) releaseGibsScan(controller);
     return;
   }
   if (controller.signal.aborted || generation !== state.irResolveGeneration) return;
-  if (state.gibsScan?.controller === controller) state.gibsScan = null;
+  const arrivedAt = mapClock().now();
+  if (gibsHoldExpired(startedAtMs, arrivedAt)) return;
+  if (state.gibsScan?.controller === controller) {
+    clearTimeout(state.gibsScan.timer);
+    state.gibsScan = null;
+  }
   state.gibsProbeInFlight = false;
   if (!state.irVisible || state.currentGeoIRSat?.layer !== sat.layer) return;
-  const decidedAt = mapClock().now();
-  const confirmed = resolution.status === 'live'
-    ? { timeIso: resolution.timeIso, resolvedAtMs: decidedAt }
-    : resolution.status === 'held' && !gibsHoldExpired(resolution.lastGood.resolvedAtMs, decidedAt)
+  const confirmed = resolution.status === 'live' && !gibsHoldExpired(Date.parse(resolution.timeIso), startedAtMs)
+    ? { timeIso: resolution.timeIso, resolvedAtMs: startedAtMs }
+    : resolution.status === 'held'
+      && !gibsHoldExpired(resolution.lastGood.resolvedAtMs, startedAtMs)
+      && !gibsHoldExpired(resolution.lastGood.resolvedAtMs, arrivedAt)
       ? resolution.lastGood
       : null;
   if (!confirmed) {
@@ -469,6 +502,7 @@ function refreshIr(): void {
   applyIrVisibility();
   applyCloudsVisibility();
   refreshImageryDateBadgeForView();
+  rearmDisplayedHold();
 }
 
 function armIrErrorHandler(): void {
@@ -513,7 +547,8 @@ function bindIrToggle(): void {
     });
     core.on('idle', () => {
       const gibsActive = state.currentGeoIRSat?.source === 'gibs';
-      if (gibsActive && (state.gibsProbeInFlight || state.geoIrUnavailable)) return;
+      const awaitingFrame = state.gibsProbeInFlight && state.currentGeoIRTime === null;
+      if (gibsActive && (awaitingFrame || state.geoIrUnavailable)) return;
       if (state.irVisible && state.currentGeoIRSat && !state.geoIrAnyLoaded && !state.geoIrFeedDown) {
         state.geoIrFeedDown = true;
         refreshImageryDateBadgeForView();
@@ -523,7 +558,10 @@ function bindIrToggle(): void {
   btn.addEventListener('click', () => {
     if (state.irErrorLogged) state.irErrorLogged = false;
     state.irVisible = !state.irVisible;
-    if (!state.irVisible) stopGibsScan();
+    if (!state.irVisible) {
+      stopGibsScan();
+      clearHoldTimer();
+    }
     try {
       localStorage.setItem(PREF_KEYS.irVisible, state.irVisible ? '1' : '0');
     } catch {}
