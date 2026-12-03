@@ -1,0 +1,35 @@
+{
+  "assets": [
+    {
+      "bytes": null,
+      "id": "blue-marble",
+      "path": "blue-marble.mbtiles",
+      "role": "raster",
+      "sha256": null
+    },
+    {
+      "bytes": null,
+      "id": "black-marble-2016",
+      "path": "black-marble-2016.mbtiles",
+      "role": "raster",
+      "sha256": null
+    },
+    {
+      "bytes": null,
+      "id": "natural-earth",
+      "path": "natural-earth.geojson",
+      "role": "vector",
+      "sha256": null
+    }
+  ],
+  "grid": "xyz",
+  "pack": "baseline",
+  "rights": "unfilled",
+  "row_order": "tms",
+  "schema": 1,
+  "tile_px": 256,
+  "zoom": {
+    "max": 5,
+    "min": 0
+  }
+}
