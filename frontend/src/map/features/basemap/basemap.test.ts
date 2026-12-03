@@ -365,7 +365,7 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
   });
 
-  it('replaces a timed-out scan with the held frame, or feed unavailable when there is none', async () => {
+  it('replaces a timed-out scan with the held frame, and hides the line when there is none', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
     vi.stubGlobal('fetch', vi.fn(() => (
