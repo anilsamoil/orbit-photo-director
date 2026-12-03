@@ -123,7 +123,6 @@ export class AccountGate {
       case 'provider-delete': return this.providerDelete(Boolean(body.appleDeleted));
       case 'targets': return await this.targets(body);
       case 'log': return this.log(String(body.deviceId), Number(body.count));
-      case 'bind-verifiers': return this.bindVerifiers(body);
       default: return { error: 'rejected' };
     }
   }
@@ -164,7 +163,8 @@ export class AccountGate {
     };
   }
 
-  private issue(body: Record<string, unknown>): unknown {
+  private async issue(body: Record<string, unknown>): Promise<unknown> {
+    if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
     return this.transition(() => {
       const state = this.state();
       const realm = String(body.realm);
@@ -172,6 +172,11 @@ export class AccountGate {
       if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
       const installation = body.installation as AccountInstallation;
       if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
+      if (state.view.installation_count === 0) {
+        if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
+        state.view.deletion_verifier = body.primary;
+        state.view.spare_verifier = body.spare;
+      }
       state.installations[installation.device_id] = installation;
       state.view.installation_count += 1;
       state.view.credential_issued_at = installation.issued_at;
@@ -263,20 +268,6 @@ export class AccountGate {
         ok: true as const, already: false as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
         appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
       };
-    });
-  }
-
-  private bindVerifiers(body: Record<string, unknown>): unknown {
-    return this.transition(() => {
-      const state = this.state();
-      if (!state || state.view.deleted || state.view.realm !== body.realm) return { ok: false as const };
-      if (state.view.account_id !== body.accountId || state.view.generation !== Number(body.generation)) return { ok: false as const };
-      if (state.view.installation_count > 0) return { ok: true as const, already: true as const };
-      if (typeof body.primary !== 'string' || typeof body.spare !== 'string') return { ok: false as const };
-      state.view.deletion_verifier = body.primary;
-      state.view.spare_verifier = body.spare;
-      this.save(state);
-      return { ok: true as const, already: false as const };
     });
   }
 
@@ -413,7 +404,7 @@ export class AccountGate {
     if (!this.matches(built.admitted)) return this.denial(401);
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
     if (body.head) return new Response(null, { status: 200, headers });
-    return new Response(this.guarded(jsonStream({ ok: true, profile: built.profile, profiles: [built.profile] }), built.admitted, null), { status: 200, headers });
+    return new Response(this.guarded(jsonStream({ ok: true, profile: built.profile, profiles: [built.profile] }), built.admitted), { status: 200, headers });
   }
 
   private sessionView(realm: string, deviceId: string): { admitted: Admission; profile: AccountProfile } | 'provider' | null {
@@ -448,7 +439,7 @@ export class AccountGate {
     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
     if (body.head) return new Response(null, { status: 200, headers });
-    return new Response(this.guarded(jsonStream(projected), admitted, null), { status: 200, headers });
+    return new Response(this.guarded(jsonStream(projected), admitted), { status: 200, headers });
   }
 
   private async emitTargets(body: Record<string, unknown>): Promise<Response> {
@@ -460,7 +451,7 @@ export class AccountGate {
     if (payload.revision !== admitted.revision) return this.denial(404);
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json', etag: `"${admitted.revision}"` };
     if (body.head) return new Response(null, { status: 200, headers });
-    return new Response(this.guarded(jsonStream({ targets: payload.targets, revision: admitted.revision }), admitted, null), { status: 200, headers });
+    return new Response(this.guarded(jsonStream({ targets: payload.targets, revision: admitted.revision }), admitted), { status: 200, headers });
   }
 
   private denial(status: number): Response {
@@ -479,7 +470,7 @@ export class AccountGate {
         return this.denial(503);
       }
       if (!described?.httpEtag) return this.denial(404);
-      return this.describedResponse(inbound, described, null, admitted);
+      return await this.describedResponse(inbound, described, null, admitted);
     }
     let object: R2ObjectBody | null;
     try {
@@ -491,38 +482,31 @@ export class AccountGate {
       await cancelBody(object);
       return this.denial(404);
     }
-    return this.describedResponse(inbound, object, object, admitted);
+    return await this.describedResponse(inbound, object, object, admitted);
   }
 
-  private describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, admitted: Admission): Response {
+  private async describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, admitted: Admission): Promise<Response> {
     const headers = new Headers({ 'cache-control': 'private, no-store' });
     headers.set('content-type', described.httpMetadata?.contentType ?? 'application/octet-stream');
     headers.set('etag', described.httpEtag);
     if (described.uploaded) headers.set('last-modified', httpDate(described.uploaded));
     const offered = inbound.get('if-none-match');
     if (offered !== null) {
-      if (offered.length > 0 && weakMatch(offered, described.httpEtag)) return new Response(null, { status: 304, headers });
+      if (offered.length > 0 && weakMatch(offered, described.httpEtag)) {
+        await cancelBody(object);
+        return new Response(null, { status: 304, headers });
+      }
     } else if (notModifiedSince(inbound.get('if-modified-since'), described.uploaded)) {
+      await cancelBody(object);
       return new Response(null, { status: 304, headers });
     }
     if (!object) return new Response(null, { status: 200, headers });
-    const range = byteRange(inbound.get('range'), described.size);
-    if (inbound.get('range') && !range) return new Response(null, { status: 416, headers: { 'cache-control': 'private, no-store' } });
-    const stream = this.guarded(readerFrom(object), admitted, range);
-    if (range) {
-      headers.set('content-range', `bytes ${range.offset}-${range.offset + range.length - 1}/${described.size}`);
-      return new Response(stream, { status: 206, headers });
-    }
-    return new Response(stream, { status: 200, headers });
+    return new Response(this.guarded(readerFrom(object), admitted), { status: 200, headers });
   }
 
-  private guarded(source: ReadableStream<Uint8Array>, admitted: Admission, range: { offset: number; length: number } | null): ReadableStream<Uint8Array> {
+  private guarded(source: ReadableStream<Uint8Array>, admitted: Admission): ReadableStream<Uint8Array> {
     const reader = source.getReader();
     let carry: Uint8Array | null = null;
-    let skipped = 0;
-    let sent = 0;
-    const skip = range?.offset ?? 0;
-    const limit = range ? range.length : Number.POSITIVE_INFINITY;
     const closed = () => this.epoch !== admitted.epoch || this.revision !== admitted.revision;
     return new ReadableStream<Uint8Array>({
       pull: async (controller) => {
@@ -531,44 +515,19 @@ export class AccountGate {
           await reader.cancel();
           return;
         }
-        while (sent < limit) {
-          const next = await takeChunk(reader, carry);
-          carry = next.rest;
-          if (closed()) {
-            controller.error(new Error('authorization_closed'));
-            await reader.cancel();
-            return;
-          }
-          if (!next.chunk) {
-            controller.close();
-            await reader.cancel();
-            return;
-          }
-          let chunk = next.chunk;
-          if (skipped < skip) {
-            const need = skip - skipped;
-            if (chunk.byteLength <= need) {
-              skipped += chunk.byteLength;
-              continue;
-            }
-            chunk = chunk.subarray(need);
-            skipped = skip;
-          }
-          const room = limit - sent;
-          const piece = chunk.byteLength > room ? chunk.subarray(0, room) : chunk;
-          if (piece.byteLength > 0) {
-            controller.enqueue(piece);
-            sent += piece.byteLength;
-          }
-          if (chunk.byteLength > room) {
-            controller.close();
-            await reader.cancel();
-            return;
-          }
+        const next = await takeChunk(reader, carry);
+        carry = next.rest;
+        if (closed()) {
+          controller.error(new Error('authorization_closed'));
+          await reader.cancel();
           return;
         }
-        controller.close();
-        await reader.cancel();
+        if (!next.chunk) {
+          controller.close();
+          await reader.cancel();
+          return;
+        }
+        controller.enqueue(next.chunk);
       },
       cancel: async () => { await reader.cancel(); },
     }, { highWaterMark: 0 });
@@ -699,22 +658,54 @@ function etagValue(token: string): { weak: boolean; tag: string } | null {
   return { weak, tag };
 }
 
+function splitEtags(header: string): string[] | null {
+  const source = header.trim();
+  if (source === '*') return ['*'];
+  const tags: string[] = [];
+  let index = 0;
+  while (index < source.length) {
+    while (source[index] === ' ' || source[index] === '\t') index += 1;
+    if (index >= source.length) break;
+    let weak = false;
+    if (source.startsWith('W/', index)) {
+      weak = true;
+      index += 2;
+    }
+    if (source[index] !== '"') return null;
+    index += 1;
+    let tag = '';
+    while (index < source.length && source[index] !== '"') {
+      const char = source[index] ?? '';
+      if (!etagc(char)) return null;
+      tag += char;
+      index += 1;
+    }
+    if (source[index] !== '"') return null;
+    index += 1;
+    tags.push(`${weak ? 'W/' : ''}"${tag}"`);
+    while (source[index] === ' ' || source[index] === '\t') index += 1;
+    if (index >= source.length) break;
+    if (source[index] !== ',') return null;
+    index += 1;
+  }
+  return tags.length > 0 ? tags : null;
+}
+
 function oneStrongQuoted(header: string, current: string): boolean {
-  if (header.includes(',')) return false;
-  const offered = etagValue(header);
+  const tags = splitEtags(header);
+  if (!tags || tags.length !== 1 || tags[0] === '*') return false;
+  const offered = etagValue(tags[0] ?? '');
   const stored = etagValue(current);
   return Boolean(offered && stored && !offered.weak && offered.tag === stored.tag);
 }
 
-function tagList(header: string): string[] {
-  return header.split(',').map((part) => part.trim()).filter((part) => part.length > 0);
-}
-
 function weakMatch(header: string, current: string): boolean {
-  if (tagList(header).includes('*')) return true;
+  const tags = splitEtags(header);
+  if (!tags) return false;
+  if (tags.length === 1 && tags[0] === '*') return true;
   const stored = etagValue(current);
   if (!stored) return false;
-  return tagList(header).some((part) => {
+  return tags.some((part) => {
     const offered = etagValue(part);
     return Boolean(offered && offered.tag === stored.tag);
   });
@@ -743,14 +734,23 @@ function httpDateMs(header: string): number | null {
   }
   const rfc = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(header);
   if (rfc?.[1] && rfc[2] && rfc[3] && rfc[4] && rfc[5] && rfc[6] && rfc[7]) {
-    const year = Number(rfc[4]) >= 50 ? 1900 + Number(rfc[4]) : 2000 + Number(rfc[4]);
-    return calendarMs(year, MONTHS[rfc[3]] ?? -1, Number(rfc[2]), Number(rfc[5]), Number(rfc[6]), Number(rfc[7]), WEEKDAYS_LONG.indexOf(rfc[1]));
+    const month = MONTHS[rfc[3]] ?? -1;
+    const year = rfc850Year(Number(rfc[4]), month, Number(rfc[2]), Number(rfc[5]), Number(rfc[6]), Number(rfc[7]));
+    return calendarMs(year, month, Number(rfc[2]), Number(rfc[5]), Number(rfc[6]), Number(rfc[7]), WEEKDAYS_LONG.indexOf(rfc[1]));
   }
   const asc = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([\d ]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(header);
   if (asc?.[1] && asc[2] && asc[3] && asc[4] && asc[5] && asc[6] && asc[7]) {
     return calendarMs(Number(asc[7]), MONTHS[asc[2]] ?? -1, Number(asc[3]), Number(asc[4]), Number(asc[5]), Number(asc[6]), WEEKDAYS.indexOf(asc[1]));
   }
   return null;
+}
+
+function rfc850Year(yy: number, month: number, day: number, hour: number, minute: number, second: number): number {
+  const now = new Date();
+  const year = Math.floor(now.getUTCFullYear() / 100) * 100 + yy;
+  const candidate = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+  const horizon = Date.UTC(now.getUTCFullYear() + 50, now.getUTCMonth(), now.getUTCDate(), now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds(), now.getUTCMilliseconds());
+  return candidate > horizon ? year - 100 : year;
 }
 
 function notModifiedSince(header: string | null, uploaded: Date | undefined): boolean {
@@ -768,14 +768,8 @@ function httpDate(uploaded: Date): string {
   return new Date(second(uploaded.getTime()) * 1000).toUTCString();
 }
 
-function byteRange(header: string | null, size: number): { offset: number; length: number } | null {
-  if (!header) return null;
-  const match = /^bytes=(\d+)-(\d+)$/.exec(header);
-  if (!match?.[1] || !match[2]) return null;
-  const offset = Number(match[1]);
-  const end = Number(match[2]);
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(end) || offset > end || offset >= size) return null;
-  return { offset, length: Math.min(end, size - 1) - offset + 1 };
+function digest64(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 }
 
 class MemoryStore implements SyncStore {

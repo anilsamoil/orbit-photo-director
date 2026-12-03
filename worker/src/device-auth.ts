@@ -438,6 +438,7 @@ async function ownerRoute(env: DeviceEnv, name: string): Promise<string | null> 
 
 async function issueInstallation(
   env: DeviceEnv, account: AccountRow, publicKey: string, issuedAt: number,
+  verifiers: { primary: string; spare: string },
 ): Promise<Response> {
   if (await ownerRoute(env, account.profile.name) !== account.account_id) return storageFailed();
   const token = randomToken();
@@ -453,6 +454,7 @@ async function issueInstallation(
   if (!pointer.ok || pointer.profileOwner !== account.profile.name) return storageFailed();
   const issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
     op: 'issue', realm: realmOf(env), limit: MAX_INSTALLATIONS, installation,
+    primary: verifiers.primary, spare: verifiers.spare,
   });
   if (!issued.ok) return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
@@ -460,14 +462,6 @@ async function issueInstallation(
   if (!routed.ok || !revokeRow.ok) return storageFailed();
   if (!await appendIndex(env.CALIB, indexKey(env), `${account.account_id}:${deviceId}`)) return reply({ error: 'quota' }, 429);
   return reply({ token, revoke_proof: revokeProof, device_id: deviceId, profile: account.profile });
-}
-
-async function bindVerifiers(env: DeviceEnv, account: AccountView, verifiers: { primary: string; spare: string }): Promise<boolean> {
-  const bound = await accountOp<{ ok: boolean }>(env, account.account_id, {
-    op: 'bind-verifiers', realm: realmOf(env), accountId: account.account_id, generation: account.generation,
-    primary: verifiers.primary, spare: verifiers.spare,
-  });
-  return bound.ok === true;
 }
 
 async function createAccount(
@@ -483,19 +477,22 @@ async function createAccount(
     if (subjectRow?.account_id) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
       if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
-        const settled = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
-          if (current?.account_id !== subjectRow.account_id || current.generation !== subjectRow.generation) return stop('lost');
+        const settled = await mutate<SubjectRow, 'ok' | 'kept'>(env.CALIB, key, (current) => {
+          if (current?.account_id !== subjectRow.account_id || current.generation !== subjectRow.generation) return stop('kept');
           const apple = current.apple_deleted === true || loaded.account?.apple_deleted === true;
           return store({ account_id: null, generation: current.generation, apple_deleted: apple }, 'ok');
         });
-        if (!settled.ok) continue;
+        if (!settled.ok) {
+          const again = await readJson<SubjectRow>(env.CALIB, key);
+          if (again?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
+          continue;
+        }
         continue;
       }
       if (!loaded.ok || !loaded.account || loaded.account.deleted || loaded.account.realm !== realmOf(env)) return reply({ error: 'rejected' }, 401);
       if (loaded.account.account_id !== subjectRow.account_id || loaded.account.generation !== subjectRow.generation) return reply({ error: 'rejected' }, 401);
       if (notBefore !== null && notBefore < loaded.account.credential_issued_at) return reply({ error: 'rejected' }, 401);
-      if (!await bindVerifiers(env, loaded.account, verifiers)) return storageFailed();
-      return issueInstallation(env, loaded.account, publicKey, issuedAt);
+      return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers);
     }
     const generation = (subjectRow?.generation ?? 0) + 1;
     const name = await profileName(issuer, subject, generation);
@@ -510,9 +507,12 @@ async function createAccount(
           if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
           return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
         });
-        if (!linked.ok) continue;
-        if (!await bindVerifiers(env, loaded.account, verifiers)) return storageFailed();
-        return issueInstallation(env, loaded.account, publicKey, issuedAt);
+        if (!linked.ok) {
+          const again = await readJson<SubjectRow>(env.CALIB, key);
+          if (again && again.account_id == null && again.generation === generation) return storageFailed();
+          continue;
+        }
+        return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers);
       }
     }
     const accountId = randomHex();
@@ -533,8 +533,7 @@ async function createAccount(
       return store({ account_id: accountId, generation, apple_deleted: false }, 'ok');
     });
     if (!linked.ok) continue;
-    if (!await bindVerifiers(env, created.account, verifiers)) return storageFailed();
-    return issueInstallation(env, created.account, publicKey, issuedAt);
+    return issueInstallation(env, created.account, publicKey, issuedAt, verifiers);
   }
   return storageFailed();
 }
@@ -772,10 +771,8 @@ async function handleArtifact(request: Request, env: DeviceEnv, device: LiveDevi
   const scoped = scopedProfile(siteKey);
   if (scoped && scoped !== device.account.profile.name) return empty(404);
   const headers: Record<string, string> = {};
-  const range = request.headers.get('range');
   const matchHeader = request.headers.get('if-none-match');
   const modifiedSince = request.headers.get('if-modified-since');
-  if (range) headers.range = range;
   if (matchHeader !== null) headers['if-none-match'] = matchHeader;
   if (modifiedSince !== null) headers['if-modified-since'] = modifiedSince;
   return accountRelease(env, device.account.account_id, {
@@ -846,14 +843,14 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
   });
   if (!retired.ok) return reply({ error: 'rejected' }, 401);
   const generation = retired.generation ?? device.account.generation;
-  const settled = await mutate<SubjectRow, 'ok' | 'moved' | 'stale'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
-    if (current?.account_id && current.account_id !== device.account.account_id) return stop('moved');
-    if (current?.account_id === device.account.account_id && current.generation !== generation) return stop('stale');
-    const apple = current?.apple_deleted === true || retired.appleDeleted === true;
-    if (current && current.account_id == null && current.generation === generation && current.apple_deleted === apple) return store(current, 'ok');
-    return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
+    if (current?.account_id === device.account.account_id && current.generation === generation) {
+      const apple = current.apple_deleted === true || retired.appleDeleted === true;
+      return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+    }
+    return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
   });
-  if (!settled.ok) return storageFailed();
+  if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
   return reply({ ok: true, status: 'pending' }, 202);
 }
 
