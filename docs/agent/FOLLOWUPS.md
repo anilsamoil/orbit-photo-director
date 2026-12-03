@@ -4,7 +4,7 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 ## Behavior defects
 
-**The GEO IR legend does not say when a feed is down.** Coverage ships without a feed-down line. The next health design starts from these failures of the ledger that was removed: a retry must not clear a failure before the new body is known; a decode failure and an empty body are facts, not successes; attempt keys must not be shared across world copies; settling the view must not be what records a failure; a same-frame parent that this source owns still counts as coverage. Do not read MapLibre's private tile manager.
+**The GEO IR legend does not say when a feed is down.** Coverage ships without a feed-down line. Design input for the next legend, from the review that rejected the removed ledger: retry and decode facts, wrap-shared attempt keys, no reconcile on settle, same-frame parent coverage. A retry must not clear a failure before the new body is known. A decode failure and an empty body are facts, not successes. Attempt keys must not be shared across world copies. Settling the view must not be what records a failure. A same-frame parent that this source owns still counts as coverage. Do not read MapLibre's private tile manager.
 
 **An empty GEO IR 200 or 204 is cached as a blank tile, and a corrupt 200 is dropped.** `geo-ir-tiles.ts` returns the body of a 200, including a zero-length body and a body that is not a PNG. MapLibre caches the empty body as a transparent tile and drops a corrupt decode without a legend signal. Pin both before treating either as a healthy frame.
 
