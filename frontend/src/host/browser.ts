@@ -3,7 +3,7 @@ import type { CalibPayload } from '../types';
 import type { HostPort } from './facade';
 import { drainOutbox, enqueue, enqueueIn, count, list } from './outbox-store';
 import { clearSnapshot, readSnapshot, writeSnapshot } from './snapshot-store';
-import { cacheAdmissionOn, catalogueTileUrl, layerEnabledOn, prefetchAllowedOn, tileLayer } from './tiles';
+import { catalogueTileUrl } from './tiles';
 import type { TileLayerId } from './types';
 
 export const browserHost: HostPort = {
@@ -43,14 +43,5 @@ export const browserHost: HostPort = {
   },
   tileUrl(layer: TileLayerId, upstream: string): string {
     return catalogueTileUrl(layer, upstream);
-  },
-  layerEnabled(layer: TileLayerId): boolean {
-    return layerEnabledOn('browser', tileLayer(layer));
-  },
-  prefetchAllowed(layer: TileLayerId): boolean {
-    return prefetchAllowedOn('browser', tileLayer(layer));
-  },
-  cacheAdmission(layer: TileLayerId): boolean {
-    return cacheAdmissionOn('browser', tileLayer(layer));
   },
 };

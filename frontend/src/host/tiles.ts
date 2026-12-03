@@ -7,23 +7,12 @@ export type TileLayer = {
   attribution: string;
   maxzoom: number;
   policy: TilePolicy;
-  bundling_allowed: boolean;
-  enabled_on_ios: boolean;
 };
-
-const BROWSER_PREFETCH = new Set<TileLayerId>([
-  'esri-dark',
-  'esri-imagery',
-  'gibs-true-color',
-  'gibs-blue-marble',
-  'gibs-black-marble',
-]);
 
 const POLICIES = new Set<TilePolicy>(['baseline', 'earth-pack', 'detail', 'durable', 'session', 'online']);
 const IDS = new Set<TileLayerId>([
   'esri-dark', 'esri-imagery', 'esri-labels', 'gibs-true-color', 'gibs-blue-marble',
-  'gibs-black-marble', 'goes-east-ir', 'goes-west-ir', 'himawari-ir', 'meteosat-ir',
-  'gibs-hls', 'fcst-clouds', 'natural-earth-coastline',
+  'gibs-black-marble', 'gibs-geo-ir', 'realearth-geo-ir', 'fcst-clouds', 'natural-earth-coastline',
 ]);
 
 function parseLayers(raw: unknown): TileLayer[] {
@@ -43,18 +32,7 @@ function parseLayers(raw: unknown): TileLayer[] {
     if (typeof maxzoom !== 'number' || typeof policy !== 'string' || !POLICIES.has(policy as TilePolicy)) {
       throw new Error('tile-layers.json policy');
     }
-    if (typeof record.bundling_allowed !== 'boolean' || typeof record.enabled_on_ios !== 'boolean') {
-      throw new Error('tile-layers.json flags');
-    }
-    return {
-      id: id as TileLayerId,
-      upstream,
-      attribution,
-      maxzoom,
-      policy: policy as TilePolicy,
-      bundling_allowed: record.bundling_allowed,
-      enabled_on_ios: record.enabled_on_ios,
-    };
+    return { id: id as TileLayerId, upstream, attribution, maxzoom, policy: policy as TilePolicy };
   });
 }
 
@@ -84,23 +62,6 @@ export function templateAgrees(template: string, upstream: string): boolean {
     return '[^/&#?{}]+';
   }).join('');
   return new RegExp(`^${pattern}$`).test(upstream);
-}
-
-export function layerEnabledOn(kind: 'browser' | 'ios', layer: TileLayer): boolean {
-  if (kind === 'browser') return layer.id !== 'gibs-hls';
-  return layer.enabled_on_ios;
-}
-
-export function prefetchAllowedOn(kind: 'browser' | 'ios', layer: TileLayer): boolean {
-  if (kind === 'browser') return BROWSER_PREFETCH.has(layer.id);
-  return layer.enabled_on_ios && layer.bundling_allowed;
-}
-
-export function cacheAdmissionOn(kind: 'browser' | 'ios', layer: TileLayer): boolean {
-  if (kind === 'browser') return true;
-  if (!layer.enabled_on_ios) return false;
-  if (layer.bundling_allowed) return true;
-  return layer.policy === 'session';
 }
 
 export function catalogueTileUrl(id: TileLayerId, upstream: string): string {

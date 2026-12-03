@@ -32,11 +32,8 @@ export type TileLayerId =
   | 'gibs-true-color'
   | 'gibs-blue-marble'
   | 'gibs-black-marble'
-  | 'goes-east-ir'
-  | 'goes-west-ir'
-  | 'himawari-ir'
-  | 'meteosat-ir'
-  | 'gibs-hls'
+  | 'gibs-geo-ir'
+  | 'realearth-geo-ir'
   | 'fcst-clouds'
   | 'natural-earth-coastline';
 
@@ -57,7 +54,4 @@ export interface Host {
     list(): CalibPayload[];
   };
   tileUrl(layer: TileLayerId, upstream: string): string;
-  layerEnabled(layer: TileLayerId): boolean;
-  prefetchAllowed(layer: TileLayerId): boolean;
-  cacheAdmission(layer: TileLayerId): boolean;
 }

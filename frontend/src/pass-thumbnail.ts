@@ -29,7 +29,7 @@
  */
 
 import { hostTileUrl } from './host/facade';
-import { tileLayer, tileTemplate } from './host/tiles';
+import { tileTemplate } from './host/tiles';
 import { fillTileUrl } from './tile-precache';
 import type { PassEntry, Track } from './types';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
@@ -416,7 +416,7 @@ export function renderPassThumbnail(
   // Esri attribution (ToS requirement; free-tier non-commercial use).
   const attr = document.createElement('div');
   attr.className = 'pass-thumbnail-attribution';
-  attr.textContent = `© ${tileLayer('esri-imagery').attribution}`;
+  attr.textContent = '© Esri, Maxar, Earthstar Geographics';
   wrap.appendChild(attr);
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the

@@ -1,10 +1,9 @@
-import { hostTileUrl, installedHost } from '../../../host/facade';
+import { hostTileUrl } from '../../../host/facade';
 import { tileTemplate } from '../../../host/tiles';
 import type { ForecastCloudsIndex, Manifest } from '../../../types';
 import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
   GIBS_IR_SCAN_DEADLINE_MS,
-  geoIRLayerEnabled,
   geoIRTileUrl,
   geoIRTimeForNow,
   gibsHoldExpired,
@@ -226,7 +225,6 @@ export function refreshForecastCloudLayer(): void {
       applyCloudsVisibility();
       return;
     }
-    if (!installedHost().layerEnabled('fcst-clouds')) return;
     const url = hostTileUrl(
       'fcst-clouds',
       tileTemplate('fcst-clouds')
@@ -367,7 +365,7 @@ function applyGibsScanFallback(layer: string): void {
       state.geoIrAnyLoaded = false;
       state.geoIrFeedDown = false;
       try {
-        if (geoIRLayerEnabled(sat)) core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, last.timeIso)]);
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, last.timeIso)]);
       } catch {}
     }
   } else {
@@ -439,7 +437,7 @@ function repickGeoIRForView(probeGibs: boolean): void {
       state.geoIrAnyLoaded = false;
       state.geoIrFeedDown = false;
       try {
-        if (geoIRLayerEnabled(sat)) core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, time)]);
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, time)]);
       } catch {}
     }
     return;
@@ -454,7 +452,7 @@ function repickGeoIRForView(probeGibs: boolean): void {
       state.currentGeoIRTime = held.timeIso;
       armHoldDeadline(sat.layer, held.resolvedAtMs);
       try {
-        if (geoIRLayerEnabled(sat)) core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, held.timeIso)]);
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, held.timeIso)]);
       } catch {}
     } else {
       state.currentGeoIRTime = null;
@@ -472,7 +470,7 @@ function repickGeoIRForView(probeGibs: boolean): void {
 
 async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController, startedAtMs: number): Promise<void> {
   const core = state.core;
-  if (!core || !geoIRLayerEnabled(sat)) return;
+  if (!core) return;
   const generation = state.irResolveGeneration + 1;
   state.irResolveGeneration = generation;
   state.gibsProbeInFlight = true;
@@ -528,7 +526,7 @@ async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController, star
     state.geoIrAnyLoaded = false;
     state.geoIrFeedDown = false;
     try {
-      if (geoIRLayerEnabled(sat)) core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, confirmed.timeIso)]);
+      core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, confirmed.timeIso)]);
     } catch {}
   }
   applyIrVisibility();

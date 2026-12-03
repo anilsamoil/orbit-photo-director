@@ -24,9 +24,8 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
-import { hostTileUrl, installedHost } from './host/facade';
+import { hostTileUrl } from './host/facade';
 import { tileTemplate } from './host/tiles';
-import type { TileLayerId } from './host/types';
 import { blackMarbleTemplate, blueMarbleTemplate } from './iss-g1/lighting';
 import type { PassEntry } from './types';
 
@@ -126,34 +125,21 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
   return floorTo10MinIso(nowMs - 30 * 60_000);
 }
 
-const GEO_IR_ID: Record<string, TileLayerId> = {
-  'GOES-East_ABI_Band13_Clean_Infrared': 'goes-east-ir',
-  'GOES-West_ABI_Band13_Clean_Infrared': 'goes-west-ir',
-  'Himawari_AHI_Band13_Clean_Infrared': 'himawari-ir',
-};
-
-export function geoIRLayerId(sat: { source: string; layer: string }): TileLayerId | null {
-  if (sat.source === 'realearth') return sat.layer === 'Met11-SEVIRI-FD-BAND09-enh' ? 'meteosat-ir' : null;
-  return GEO_IR_ID[sat.layer] ?? null;
-}
-
-export function geoIRLayerEnabled(sat: { source: string; layer: string }): boolean {
-  const id = geoIRLayerId(sat);
-  return id !== null && installedHost().layerEnabled(id);
-}
-
-/** GIBS geostationary Band-13 Clean-IR tile URL for one satellite product and time. */
+/** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
 export function gibsGeoIRUrl(layer: string, timeIso: string): string {
-  const id = GEO_IR_ID[layer];
-  if (!id) throw new Error(`unknown geo-IR layer ${layer}`);
-  return hostTileUrl(id, tileTemplate(id).replaceAll('{time}', timeIso));
+  return hostTileUrl(
+    'gibs-geo-ir',
+    tileTemplate('gibs-geo-ir').replaceAll('{layer}', layer).replaceAll('{time}', timeIso),
+  );
 }
 
-/** RealEarth (SSEC) web-mercator tile URL for Meteosat. The cache-bust param
+/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. The cache-bust
  *  rolls every 10 min so the newest frame is fetched without pinning a stale one. */
 export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
-  if (product !== 'Met11-SEVIRI-FD-BAND09-enh') throw new Error(`unknown RealEarth product ${product}`);
-  return hostTileUrl('meteosat-ir', tileTemplate('meteosat-ir').replaceAll('{cache}', encodeURIComponent(cacheBust)));
+  return hostTileUrl(
+    'realearth-geo-ir',
+    tileTemplate('realearth-geo-ir').replaceAll('{product}', product).replaceAll('{cache}', encodeURIComponent(cacheBust)),
+  );
 }
 
 /** Tile URL for a geo-IR satellite at a rolling time. GIBS uses the time as the
@@ -234,7 +220,7 @@ export async function resolveGibsGeoIRFrame(
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
-  if (!sat || !geoIRLayerEnabled(sat)) return { status: 'unavailable' };
+  if (!sat) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.lon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
@@ -258,8 +244,7 @@ export const PRECACHE_TARGET_COUNT = 3;
  *  GIBS caps at z9 so z10 GIBS will overzoom from z9 (still cached). */
 export const PRECACHE_ZOOM_LEVELS = [6, 8, 10];
 
-function darkBasemapTileUrl(z: number, x: number, y: number): string | null {
-  if (!installedHost().prefetchAllowed('esri-dark')) return null;
+function darkBasemapTileUrl(z: number, x: number, y: number): string {
   return fillTileUrl(hostTileUrl('esri-dark', tileTemplate('esri-dark')), z, x, y);
 }
 
@@ -311,12 +296,10 @@ export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: strin
     if (!Number.isFinite(p.target_lat) || !Number.isFinite(p.target_lon)) continue;
     for (const z of PRECACHE_ZOOM_LEVELS) {
       const { x, y } = lonLatToTile(p.target_lon, p.target_lat, z);
-      const dark = darkBasemapTileUrl(z, x, y);
-      if (dark) urls.push(dark);
+      urls.push(darkBasemapTileUrl(z, x, y));
       // GIBS tiles at z>maxzoom overzoom from the maxzoom tile (we set
       // the same maxzoom in map.ts). Pre-caching the source-zoom tile
       // means the overzoom path during LOS finds it cached.
-      if (!installedHost().prefetchAllowed('gibs-true-color')) continue;
       const gibsZ = Math.min(z, GIBS_MAX_ZOOM);
       const gibsTile = lonLatToTile(p.target_lon, p.target_lat, gibsZ);
       urls.push(fillTileUrl(gibsTileUrlPattern, gibsZ, gibsTile.x, gibsTile.y));
@@ -392,8 +375,7 @@ export function buildWorldBaseUrls(): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x++) {
       for (let y = 0; y < n; y++) {
-        const dark = darkBasemapTileUrl(z, x, y);
-        if (dark) urls.push(dark);
+        urls.push(darkBasemapTileUrl(z, x, y));
       }
     }
   }
@@ -416,11 +398,9 @@ export function buildWorldOverlayUrls(): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x++) {
       for (let y = 0; y < n; y++) {
-        if (installedHost().prefetchAllowed('esri-imagery')) {
-          urls.push(fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y));
-        }
-        if (installedHost().prefetchAllowed('gibs-true-color')) urls.push(fillTileUrl(cloudsPattern, z, x, y));
-        if (installedHost().prefetchAllowed('gibs-black-marble')) urls.push(fillTileUrl(viirsPattern, z, x, y));
+        urls.push(fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y));
+        urls.push(fillTileUrl(cloudsPattern, z, x, y));
+        urls.push(fillTileUrl(viirsPattern, z, x, y));
       }
     }
   }
@@ -444,8 +424,8 @@ export function buildIssStaticUrls(maxZoom: number): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x += 1) {
       for (let y = 0; y < n; y += 1) {
-        if (installedHost().prefetchAllowed('gibs-blue-marble')) urls.push(fillTileUrl(blueMarbleTemplate(), z, x, y));
-        if (installedHost().prefetchAllowed('gibs-black-marble')) urls.push(fillTileUrl(blackMarbleTemplate(), z, x, y));
+        urls.push(fillTileUrl(blueMarbleTemplate(), z, x, y));
+        urls.push(fillTileUrl(blackMarbleTemplate(), z, x, y));
       }
     }
   }

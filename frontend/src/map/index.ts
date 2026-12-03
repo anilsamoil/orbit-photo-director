@@ -1,5 +1,5 @@
 import type { InsetHandle } from '../insets/host';
-import { hostTileUrl, installedHost } from '../host/facade';
+import { hostTileUrl } from '../host/facade';
 import { tileLayer, tileTemplate } from '../host/tiles';
 import type { TileLayerId } from '../host/types';
 import type { Manifest, PassEntry, Track } from '../types';
@@ -197,8 +197,7 @@ bindFollowMarker({
   position: () => issMarkerPosition(),
 });
 
-function admittedTile(id: TileLayerId, upstream: string): string | null {
-  if (!installedHost().layerEnabled(id)) return null;
+function admittedTile(id: TileLayerId, upstream: string): string {
   return hostTileUrl(id, upstream);
 }
 
@@ -207,11 +206,9 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
   const imagery = admittedTile('esri-imagery', tileTemplate('esri-imagery'));
   const labels = admittedTile('esri-labels', tileTemplate('esri-labels'));
   const coast = admittedTile('natural-earth-coastline', tileTemplate('natural-earth-coastline'));
-  const goes = installedHost().layerEnabled('goes-east-ir')
-    ? gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow())
-    : null;
-  const clouds = installedHost().layerEnabled('gibs-true-color') ? gibsTrueColorUrl(dateIso) : null;
-  const night = installedHost().layerEnabled('gibs-black-marble') ? viirsAlphaUrl('2016-01-01', clock.viewMs()) : null;
+  const goes = gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow());
+  const clouds = gibsTrueColorUrl(dateIso);
+  const night = viirsAlphaUrl('2016-01-01', clock.viewMs());
   const sources: StyleSpec['sources'] = {};
   if (dark) sources['carto-dark'] = {
     type: 'raster',

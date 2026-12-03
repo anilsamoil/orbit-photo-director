@@ -9,11 +9,8 @@ import ts from 'typescript';
 import { browserHost } from '../src/host/browser';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyPath, classifyRequest } from '../src/host/routes';
-import { TILE_LAYERS, cacheAdmissionOn, layerEnabledOn, prefetchAllowedOn, templateAgrees, tileLayer, tileTemplate } from '../src/host/tiles';
-import { buildStyle } from '../src/map';
+import { TILE_LAYERS, templateAgrees, tileTemplate } from '../src/host/tiles';
 import { readSnapshot } from '../src/snapshot';
-import type { PassEntry } from '../src/types';
-import { buildPrecacheUrls, buildWorldOverlayUrls, geoIRLayerEnabled, gibsGeoIRUrl } from '../src/tile-precache';
 
 const SRC = resolve(__dirname, '../src');
 const PUBLIC = resolve(__dirname, '../public');
@@ -353,46 +350,6 @@ describe('host boundary', () => {
       await hostRequest('/manifest.json');
       expect(calls).toEqual(['/manifest.json']);
       expect(readSnapshot()?.manifest).toMatchObject({ version: 'facade' });
-    } finally {
-      installHost(browserHost);
-    }
-  });
-
-  it('applies per-product tile flags before prefetch and source creation', () => {
-    expect(tileLayer('esri-imagery').attribution).toBe('Esri, Vantor, Earthstar Geographics, and the GIS User Community');
-    expect(tileLayer('esri-dark')).toMatchObject({ policy: 'online', bundling_allowed: false, enabled_on_ios: true });
-    expect(tileLayer('goes-east-ir')).toMatchObject({ policy: 'session', bundling_allowed: false, enabled_on_ios: true });
-    expect(tileLayer('goes-west-ir').enabled_on_ios).toBe(true);
-    expect(tileLayer('himawari-ir').enabled_on_ios).toBe(false);
-    expect(tileLayer('meteosat-ir').enabled_on_ios).toBe(false);
-    expect(tileLayer('gibs-hls').enabled_on_ios).toBe(false);
-    expect(tileLayer('gibs-blue-marble').bundling_allowed).toBe(true);
-    expect(tileLayer('gibs-black-marble').bundling_allowed).toBe(true);
-    expect(tileLayer('natural-earth-coastline').bundling_allowed).toBe(true);
-    expect(prefetchAllowedOn('ios', tileLayer('esri-imagery'))).toBe(false);
-    expect(cacheAdmissionOn('ios', tileLayer('esri-imagery'))).toBe(false);
-    expect(cacheAdmissionOn('ios', tileLayer('goes-east-ir'))).toBe(true);
-    expect(layerEnabledOn('browser', tileLayer('esri-dark'))).toBe(true);
-    expect(gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', '2026-01-01T00:00:00Z')).toContain('/GOES-East_ABI_Band13_Clean_Infrared/');
-    expect(gibsGeoIRUrl('Himawari_AHI_Band13_Clean_Infrared', '2026-01-01T00:00:00Z')).toContain('/Himawari_AHI_Band13_Clean_Infrared/');
-    installHost({
-      ...browserHost,
-      layerEnabled: (id) => id !== 'esri-dark' && layerEnabledOn('ios', tileLayer(id)),
-      prefetchAllowed: (id) => prefetchAllowedOn('ios', tileLayer(id)),
-      cacheAdmission: (id) => cacheAdmissionOn('ios', tileLayer(id)),
-    });
-    try {
-      const urls = [
-        ...buildPrecacheUrls([{ target_lat: 10, target_lon: 20 } as PassEntry], 'https://gibs.example/{z}/{x}/{y}.jpg'),
-        ...buildWorldOverlayUrls(),
-      ];
-      expect(urls.some((url) => url.includes('arcgisonline.com'))).toBe(false);
-      expect(geoIRLayerEnabled({ source: 'gibs', layer: 'Himawari_AHI_Band13_Clean_Infrared' })).toBe(false);
-      expect(geoIRLayerEnabled({ source: 'realearth', layer: 'Met11-SEVIRI-FD-BAND09-enh' })).toBe(false);
-      expect(buildStyle().sources['carto-dark']).toBeUndefined();
-      expect(buildStyle().layers.some((layer) => layer.id === 'carto-dark-layer')).toBe(false);
-      expect(installedHost().cacheAdmission('esri-imagery')).toBe(false);
-      expect(installedHost().cacheAdmission('gibs-blue-marble')).toBe(true);
     } finally {
       installHost(browserHost);
     }

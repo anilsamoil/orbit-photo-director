@@ -17,9 +17,6 @@ export interface HostPort {
     list(): CalibPayload[];
   };
   tileUrl(layer: TileLayerId, upstream: string): string;
-  layerEnabled(layer: TileLayerId): boolean;
-  prefetchAllowed(layer: TileLayerId): boolean;
-  cacheAdmission(layer: TileLayerId): boolean;
   on(event: 'plan-installed' | 'connectivity' | 'foreground' | 'memory-warning', cb: () => void): () => void;
 }
 
