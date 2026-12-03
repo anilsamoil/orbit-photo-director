@@ -150,6 +150,10 @@ export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
 
 export const GIBS_IR_PROBE_QUERY = 'opdProbe=1';
 
+export function gibsHoldExpired(resolvedAtMs: number, nowMs: number): boolean {
+  return nowMs - resolvedAtMs > GEO_IR_LAST_GOOD_EXPIRY_MS;
+}
+
 const GIBS_IR_PROBE_NEWEST_LAG_MIN = 20;
 const GIBS_IR_PROBE_OLDEST_LAG_MIN = 90;
 const GIBS_IR_PROBE_STEP_MIN = 10;
@@ -218,7 +222,7 @@ export async function resolveGibsGeoIRFrame(
       return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
     }
   }
-  if (lastGood && nowMs - lastGood.resolvedAtMs <= GEO_IR_LAST_GOOD_EXPIRY_MS) {
+  if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
     return { status: 'held', timeIso: lastGood.timeIso, lastGood };
   }
   return { status: 'unavailable' };
