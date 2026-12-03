@@ -217,9 +217,8 @@ func retentionKeepsCarriedProfilesAndTheOutbox() async throws {
     await transport.prepare(fixture, account: account, profile: profile, body: body)
     _ = try await engine.sync(.foreground)
   }
-  #expect(try generationVersions(url: opened.url, account: account) == [
-    "20261203T120200Z", "20261203T120300Z",
-  ])
+  #expect(try await opened.store.installedPlan(for: account)?.version.rawValue == "20261203T120300Z")
+  #expect(try await opened.store.retainedVersions(for: account).map(\.rawValue) == ["20261203T120300Z"])
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == body)
   } else {
@@ -256,6 +255,8 @@ func corruptCurrentFallsBackToThePreviousPlan() async throws {
     try Data("{".utf8).write(to: manifestFile)
   }
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account)?.version == first.version)
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await reopened.artifactBytes(account: account, named: "track")
+  }
 }

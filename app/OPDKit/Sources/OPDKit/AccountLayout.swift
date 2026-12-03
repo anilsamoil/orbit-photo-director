@@ -33,15 +33,18 @@ public enum AccountLayout {
     "\(accountDirectory(account))/commit.json"
   }
 
-  static func historyFile(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/commit.history.json"
+  static func sessionFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/session.json"
   }
 
-  static func cleanupFile(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/cleanup.json"
+  static let trashDirectory = "trash"
+
+  static func trashedAccount(_ account: AccountID) -> String {
+    "trash/\(encode(account.rawValue))"
   }
 
-  static let sessionSignout = "session.signout"
+  static let active = "active.json"
+  static let retryFile = "retry.txt"
 
   static func currentPointer(_ account: AccountID) -> String {
     "\(accountDirectory(account))/current.json"
@@ -84,6 +87,6 @@ public enum AccountLayout {
     }
   }
 
-  static let session = "session.json"
+  static let session = "active.json"
   static let accounts = "accounts"
 }

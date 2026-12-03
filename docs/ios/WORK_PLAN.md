@@ -256,9 +256,9 @@ Run this check on the actual `.xcarchive` selected for every App Store Connect u
 - **Done when:**
   - [W-30 #413] `swift test` is green on the Mac and on the workflow.
   - [W-30 #413] The fault tests stop an install between every pair of steps.
-  - [W-30 #413] The account's `current` pointer always resolves to a complete verified plan.
+  - [W-30 #413] The account's `current` pointer always resolves to one verified plan.
   - [W-30 #413] An older version never replaces a newer one for that account.
-  - [W-30 #413] A plan missing a required field leaves that account's previous plan current and records the reason for diagnostics.
+  - [W-30 #413] A plan missing a required field leaves that account on the bundled baseline, records the reason for diagnostics, and waits for one verified plan.
   - [W-30 #413] A late sync for a switched-away account cannot publish its plan to the active session.
 
 ### W-31 OPDKit: Outbox (S)

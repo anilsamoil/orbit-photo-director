@@ -78,6 +78,7 @@ public actor SyncEngine {
     var phase = Phase.manifest
     do {
       try await store.prepareForSync()
+      let revision = try await store.boundRevision(account: account, profile: profile)
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
@@ -91,11 +92,22 @@ public actor SyncEngine {
           account: account
         )
       }
-      var artifacts: [String: Data] = [:]
       phase = .artifact
       for artifact in manifest.artifacts {
         artifactKey = artifact.key
-        artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
+        let body = try await transport.artifact(for: account, path: artifact.path)
+        if let rejected = try await store.stage(
+          body,
+          attempt: attempt,
+          activation: token,
+          account: account,
+          profile: profile,
+          path: artifact.path,
+          maximum: artifact.byteCount,
+          revisionAtStart: revision
+        ) {
+          return try await finish(rejected, attempt: attempt, activation: token, account: account)
+        }
         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
       }
       phase = .profile
@@ -105,6 +117,11 @@ public actor SyncEngine {
       } catch PlanTransportError.notFound {
         download = .notFound
       }
+      if case .body(let body) = download {
+        if let rejected = try await store.stageProfile(body, attempt: attempt, activation: token, account: account, profile: profile) {
+          return try await finish(rejected, attempt: attempt, activation: token, account: account)
+        }
+      }
       if stopAfter == .profile { throw InstallInterruption() }
       let effect = try await store.publish(
         attempt: attempt,
@@ -112,8 +129,8 @@ public actor SyncEngine {
         account: account,
         profile: profile,
         manifestBytes: manifestBytes,
-        artifacts: artifacts,
-        download: download
+        download: download,
+        revisionAtStart: revision
       )
       return try await finish(effect, attempt: attempt, activation: token, account: account)
     } catch is InstallInterruption {

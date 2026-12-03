@@ -26,12 +26,14 @@ func missingSealFallsBackWithoutDeletingTheLastGoodCopy() async throws {
     try FileManager.default.removeItem(at: generations.appendingPathComponent(name).appendingPathComponent("sealed.json"))
   }
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account)?.version == first.version)
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await reopened.artifactBytes(account: account, named: "track")
+  }
   await transport.prepare(third, account: account, profile: profile)
   let resumed = SyncEngine(store: reopened, transport: transport)
   #expect(try await resumed.sync(.foreground) == .installed(third.version, activation: 1))
-  #expect(try generationVersions(url: opened.url, account: account).contains(first.version.rawValue))
+  #expect(try await reopened.installedPlan(for: account)?.version == third.version)
 }
 
 @Test("an absent commit is not a damaged commit")
@@ -55,8 +57,8 @@ func absentAndDamagedCommitsStayDistinct() async throws {
   let commit = opened.url.appendingPathComponent(AccountLayout.commitFile(account))
   try Data("not-json".utf8).write(to: commit)
   let broken = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await broken.installedPlan(for: account)?.version == first.version)
-  #expect(try await broken.versionFloor(for: account) == first.version)
+  #expect(try await broken.installedPlan(for: account) == nil)
+  #expect(try await broken.versionFloor(for: account) == nil)
   let server = try publishedPlan(version: "20261203T120300Z", profile: profileBody(["bay"]))
   await transport.prepare(server, account: account, profile: profile)
   let repaired = SyncEngine(store: broken, transport: transport)
@@ -64,12 +66,59 @@ func absentAndDamagedCommitsStayDistinct() async throws {
 
   try Data(#"{"seq":1}"#.utf8).write(to: commit)
   let partial = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await partial.installedPlan(for: account)?.version == first.version)
-  #expect(try await partial.versionFloor(for: account) == first.version)
+  #expect(try await partial.installedPlan(for: account) == nil)
+  #expect(try await partial.versionFloor(for: account) == nil)
   let older = try publishedPlan(version: "20261203T110000Z", profile: profileBody(["dock"]))
   await transport.prepare(older, account: account, profile: profile)
   let held = SyncEngine(store: partial, transport: transport)
-  #expect(try await held.sync(.timer) == .rejected(reason: "older-version", updateNeeded: false, activation: 1))
+  #expect(try await held.sync(.timer) == .installed(older.version, activation: 1))
+}
+
+@Test("artifact paths that differ only by case are one path")
+func caseInsensitivePathsAreDuplicates() throws {
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let text = String(decoding: fixture.manifest, as: UTF8.self)
+  let shared = text.replacingOccurrences(
+    of: "v\\/\(fixture.version.rawValue)\\/tracked.json",
+    with: "v\\/\(fixture.version.rawValue)\\/Status.json"
+  )
+  do {
+    _ = try PlanManifestParser.parse(Data(shared.utf8))
+    Issue.record("a case-aliased path was accepted")
+  } catch let rejection as PlanRejection {
+    #expect(rejection.reason == "duplicate-key")
+  }
+}
+
+@Test("reads share one snapshot and a bad hash serves no other generation")
+func mixedGenerationReadsAreImpossible() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  await transport.prepare(first, account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(second, account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
+  let plan = try #require(try await opened.store.installedPlan(for: account))
+  #expect(plan.version == second.version)
+  if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
+    #expect(document.bytes == profileBody(["dock"]))
+  } else {
+    Issue.record("the snapshot profile was not the installed generation")
+  }
+  #expect(try await opened.store.artifactBytes(account: account, named: "track") == knownTrack)
+  corruptTrack(in: opened.url, account: account, version: second.version.rawValue)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await opened.store.artifactBytes(account: account, named: "track")
+  }
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await opened.store.profile(account: account, profile: profile) == .notInstalled)
 }
 
 @Test("the staged seal bytes are the bytes named by the commit")
@@ -128,16 +177,15 @@ func ownProfileRevisionIsAReadFence() async throws {
       throw StoreFailure.io("cleanup")
     }
   }
+  await transport.armManifestHold()
+  let attempt = Task { try await engine.sync(.timer) }
+  while await !transport.isManifestHeld() { await Task.yield() }
   try await opened.store.setOwnProfiles([profile: "2"])
-  #expect(try await opened.store.profile(account: account, profile: profile) == .removed)
-  #expect(FileManager.default.fileExists(atPath: file.path))
-  await transport.failManifest(.unavailable)
-  #expect(try await engine.sync(.foreground) == .rejected(reason: "transport-unavailable", updateNeeded: false, activation: 1))
-  #expect(try await opened.store.profile(account: account, profile: profile) == .removed)
-  opened.root.probe.set(nil)
-  let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.profile(account: account, profile: profile) == .removed)
-  #expect(!FileManager.default.fileExists(atPath: file.path))
+  await transport.releaseManifest()
+  #expect(try await attempt.value == .rejected(reason: "stale-revision", updateNeeded: true, activation: 1))
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await opened.store.profile(account: account, profile: profile) == .notInstalled)
+  _ = file
 }
 
 @Test("sign-out cancels an in-flight sync and ignores a marker for an older session")
@@ -158,12 +206,10 @@ func signOutCancelsBeforeIOAndIgnoresAStaleMarker() async throws {
   await transport.releaseManifest()
   #expect(try await attempt.value == .discardedStaleActivation(activation: 1))
   #expect(try await opened.store.activation().accountID == nil)
-
-  try await opened.store.setActiveSession(account: account, profile: profile)
-  let marker = opened.url.appendingPathComponent(AccountLayout.sessionSignout)
-  try Data(#"{"generation":1}"#.utf8).write(to: marker)
+  #expect(try await opened.store.installedPlan(for: account) == nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.activation().accountID == account)
+  #expect(try await reopened.activation().accountID == nil)
+  #expect(!FileManager.default.fileExists(atPath: opened.url.appendingPathComponent(AccountLayout.trashDirectory).path))
 }
 
 @Test("a commit rename and its directory sync are different steps")

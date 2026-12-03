@@ -63,7 +63,7 @@ enum PlanManifestParser {
     guard JSON.number(freshness["cloud_hours"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.cloud_hours") }
     guard JSON.boolean(freshness["ok"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.ok") }
     guard let artifactsObject = JSON.object(object["artifacts"] ?? NSNull()) else { throw PlanRejection.missing("artifacts") }
-    let artifacts = try artifactRefs(artifactsObject, version: version, byteCountsByKey: scanned.byteCountsByKey)
+    let artifacts = try artifactRefs(artifactsObject, version: version, counts: scanned.counts)
     for key in requiredKeys where !artifacts.contains(where: { $0.key == key }) {
       throw PlanRejection.missing("artifacts.\(key)")
     }
@@ -111,7 +111,7 @@ enum PlanManifestParser {
   private static func artifactRefs(
     _ object: [String: Any],
     version: PlanVersion,
-    byteCountsByKey: [String: Int]
+    counts: [JSONScan.Count]
   ) throws -> [ArtifactRef] {
     var refs: [ArtifactRef] = []
     var seen: Set<String> = []
@@ -132,20 +132,23 @@ enum PlanManifestParser {
             if logical.contains("/") { throw PlanRejection.unreadable("flat-profile-key:profiles/\(profile)/\(logical)") }
             let flat = "profiles/\(profile)/\(logical)"
             guard seen.insert(flat).inserted else { throw PlanRejection.unreadable("duplicate-key") }
-            let countKey = "artifacts.profiles.\(profile).\(logical)"
-            refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, byteCount: byteCountsByKey[countKey]))
+            refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, byteCount: byteCount(counts, ["artifacts", "profiles", profile, logical])))
           }
         }
       } else {
         guard seen.insert(key).inserted else { throw PlanRejection.unreadable("duplicate-key") }
-        refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, byteCount: byteCountsByKey["artifacts.\(key)"]))
+        refs.append(try ref(key: key, value: object[key] ?? NSNull(), version: version, byteCount: byteCount(counts, ["artifacts", key])))
       }
     }
     var paths: Set<String> = []
-    for ref in refs where !paths.insert(ref.path).inserted {
+    for ref in refs where !paths.insert(ref.path.lowercased()).inserted {
       throw PlanRejection.unreadable("duplicate-key")
     }
     return refs.sorted { $0.path < $1.path }
+  }
+
+  private static func byteCount(_ counts: [JSONScan.Count], _ keys: [String]) -> Int? {
+    counts.first { $0.keys == keys }?.bytes
   }
 
   private static func ref(key: String, value: Any, version: PlanVersion, byteCount: Int?) throws -> ArtifactRef {

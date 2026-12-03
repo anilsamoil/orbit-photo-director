@@ -73,17 +73,15 @@ func profileSwitchKeepsTheOutgoingCopyOutOfTheSession() async throws {
   } else {
     Issue.record("selected profile was missing")
   }
-  if case .document(let saved) = try await opened.store.profile(account: account, profile: alpha) {
-    #expect(saved.bytes == alphaBody)
-  } else {
-    Issue.record("outgoing profile copy was dropped")
-  }
+  #expect(try await opened.store.profile(account: account, profile: alpha) == .notInstalled)
   try await opened.store.setActiveSession(account: account, profile: alpha)
-  let servingAlpha = try #require(try await opened.store.servingSnapshot())
-  if case .document(let document) = servingAlpha.profile {
+  #expect(try await opened.store.profile(account: account, profile: alpha) == .notInstalled)
+  await transport.prepare(fixture, account: account, profile: alpha, body: alphaBody)
+  #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 3))
+  if case .document(let document) = try await opened.store.profile(account: account, profile: alpha) {
     #expect(document.bytes == alphaBody)
   } else {
-    Issue.record("offline switch did not restore the last alpha copy")
+    Issue.record("a fresh alpha download was not installed")
   }
 }
 

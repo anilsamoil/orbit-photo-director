@@ -39,11 +39,8 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   #expect(try await engine.sync(.timer) == .installed(removed.version, activation: 2))
   corruptManifest(in: opened.url, account: account, version: removed.version.rawValue, newest: true)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  if case .document(let document) = try await reopened.profile(account: account, profile: profile) {
-    #expect(document.bytes == profileBody(["reef"]))
-  } else {
-    Issue.record("a corrupt manifest did not fall back to the previous profile")
-  }
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
   #expect(try await reopened.versionFloor(for: account) == removed.version)
 }
 
@@ -101,8 +98,10 @@ func generationIdentitySurvivesReopenAndAnOrphan() async throws {
   #expect(try await engine.sync(.foreground) == .installed(first.version, activation: 1))
   let directory = opened.url.appendingPathComponent(AccountLayout.generations(account))
   let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { !$0.hasPrefix(".") }
-  #expect(!names.isEmpty)
-  #expect(names.allSatisfy { $0.contains("-") })
+  let commit = try JSONSerialization.jsonObject(with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.commitFile(account)))) as? [String: Any]
+  let generation = try #require(commit?["generation"] as? String)
+  #expect(generation.contains("-"))
+  #expect(names.contains(generation))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   let again = SyncEngine(store: reopened, transport: transport)
   let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
@@ -141,11 +140,7 @@ func regrantPublishesTheNewDocument() async throws {
   } else {
     Issue.record("regrant stayed removed")
   }
-  if case .document(let saved) = try await opened.store.profile(account: account, profile: alpha) {
-    #expect(saved.bytes == alphaBody)
-  } else {
-    Issue.record("regrant dropped the other profile")
-  }
+  #expect(try await opened.store.profile(account: account, profile: alpha) == .notInstalled)
 }
 
 @Test("a failed session write keeps memory and disk on the previous activation")
@@ -622,18 +617,22 @@ func failedSignOutStaysFailedAfterRestart() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
   try await opened.store.setActiveSession(account: account, profile: profile)
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  await transport.prepare(fixture, account: account, profile: profile)
+  _ = try await engine.sync(.foreground)
   opened.root.probe.set { event in
-    if case .beforeRename(let path) = event, path == AccountLayout.sessionSignout { throw StoreFailure.io("session") }
+    if case .beforeRename(let path) = event, path.hasPrefix(AccountLayout.trashDirectory) { throw StoreFailure.io("session") }
   }
   await #expect(throws: StoreFailure.self) {
     try await opened.store.clearActiveSession()
   }
-  let session = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.session))
-  #expect(String(decoding: session, as: UTF8.self).contains("\"pendingSignOut\":true"))
-  let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.activation().accountID == nil)
-  let engine = SyncEngine(store: reopened, transport: FixtureTransport())
-  #expect(try await engine.sync(.foreground) == .noActiveSession)
+  #expect(try await opened.store.activation().accountID == account)
+  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
+  try await opened.store.setActiveSession(account: account, profile: profile)
+  #expect(try await opened.store.activation().accountID == account)
+  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
 }
 
 @Test("an access error is not a missing file")

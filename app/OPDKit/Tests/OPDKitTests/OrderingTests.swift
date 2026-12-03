@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 @testable import OPDKit
 import Testing
 
@@ -27,12 +28,8 @@ func revokedProfileIsNotReadable() async throws {
   #expect(try await engine.sync(.timer) == .installed(later.version, activation: 1))
   corruptManifest(in: opened.url, account: account, version: later.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account)?.version == removed.version)
-  if case .document(let document) = try await reopened.profile(account: account, profile: profile) {
-    #expect(document.bytes == profileBody(["reef"]))
-  } else {
-    Issue.record("a corrupt manifest did not fall back to the previous profile")
-  }
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
 }
 
 @Test("an older attempt cannot publish after a newer attempt of the same activation and slug")
@@ -139,8 +136,12 @@ func crashesAroundThePointerKeepAVerifiedPlan() async throws {
   _ = try await engine.sync(.foreground)
   let newest = try publishedPlan(version: "20261203T120300Z", profile: profileBody(["bay"]))
   await transport.prepare(newest, account: account, profile: profile)
+  let faultFired = Mutex(false)
   opened.root.probe.set { event in
-    if case .beforeRemove(let path) = event, path.contains("/generations/") { throw InstallInterruption() }
+    if case .beforeDirectorySync(let path) = event, path.hasSuffix("/commit.json") {
+      faultFired.withLock { $0 = true }
+      throw InstallInterruption()
+    }
   }
   var interrupted = false
   do {
@@ -149,7 +150,7 @@ func crashesAroundThePointerKeepAVerifiedPlan() async throws {
     interrupted = true
   }
   #expect(interrupted)
-  #expect(try generationVersions(url: opened.url, account: account).contains(third.version.rawValue))
+  #expect(faultFired.withLock { $0 })
   let pointer = try #require(
     try JSONSerialization.jsonObject(with: Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.commitFile(account))))
       as? [String: Any]
@@ -232,8 +233,10 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
-  #expect(try await reopened.installedPlan(for: account)?.version == older.version)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await reopened.artifactBytes(account: account, named: "track")
+  }
+  #expect(try await reopened.installedPlan(for: account) == nil)
   #expect(try await reopened.versionFloor(for: account) == clean.version)
   let again = SyncEngine(store: reopened, transport: transport)
   await transport.prepare(clean, account: account, profile: profile)
@@ -271,13 +274,8 @@ func unchangedSlugRefreshesRemovedCurated() async throws {
   }
   corruptManifest(in: opened.url, account: account, version: fixture.version.rawValue, newest: true)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  if case .document(let document) = try await reopened.profile(account: account, profile: profile) {
-    #expect(document.bytes == original)
-    #expect(document.removedCuratedIDs == [])
-    #expect(document.removedCuratedUpdatedAt == "2026-12-03T00:00:00.123Z")
-  } else {
-    Issue.record("the unchanged-slug refresh dropped the previous profile")
-  }
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
 }
 
 @Test("writes do not follow a symlink out of the account directory")

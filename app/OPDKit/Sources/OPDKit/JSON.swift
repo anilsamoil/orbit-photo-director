@@ -2,9 +2,14 @@ import CoreFoundation
 import Foundation
 
 enum JSONScan {
+  struct Count {
+    var keys: [String]
+    var bytes: Int
+  }
+
   struct Result {
     var duplicateKeys: Bool
-    var byteCountsByKey: [String: Int]
+    var counts: [Count]
   }
 
   static let maxDepth = 32
@@ -69,13 +74,13 @@ private struct Scanner {
   var index = 0
 
   mutating func scanDocument() throws -> JSONScan.Result {
-    var result = JSONScan.Result(duplicateKeys: false, byteCountsByKey: [:])
-    try parseValue(into: &result, depth: 0, keyPath: "")
+    var result = JSONScan.Result(duplicateKeys: false, counts: [])
+    try parseValue(into: &result, depth: 0, keys: [])
     skip()
     return result
   }
 
-  private mutating func parseValue(into result: inout JSONScan.Result, depth: Int, keyPath: String) throws {
+  private mutating func parseValue(into result: inout JSONScan.Result, depth: Int, keys: [String]) throws {
     if depth > JSONScan.maxDepth { throw ScanError.invalid }
     skip()
     guard index < bytes.count else { throw ScanError.invalid }
@@ -89,9 +94,9 @@ private struct Scanner {
     case UInt8(ascii: "\""):
       _ = try parseString()
     case UInt8(ascii: "{"):
-      try parseObject(into: &result, depth: depth + 1, keyPath: keyPath)
+      try parseObject(into: &result, depth: depth + 1, keys: keys)
     case UInt8(ascii: "["):
-      try parseArray(into: &result, depth: depth + 1, keyPath: keyPath)
+      try parseArray(into: &result, depth: depth + 1, keys: keys)
     case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"):
       _ = try parseNumber()
     default:
@@ -99,35 +104,35 @@ private struct Scanner {
     }
   }
 
-  private mutating func parseObject(into result: inout JSONScan.Result, depth: Int, keyPath: String) throws {
+  private mutating func parseObject(into result: inout JSONScan.Result, depth: Int, keys: [String]) throws {
     if depth > JSONScan.maxDepth { throw ScanError.invalid }
     index += 1
     skip()
-    var keys: Set<String> = []
+    var seen: Set<String> = []
     var byteCount: Int?
     if take(UInt8(ascii: "}")) {
-      record(keyPath: keyPath, bytes: byteCount, into: &result)
+      record(keys: keys, bytes: byteCount, into: &result)
       return
     }
     while true {
       let key = try parseString()
-      if !keys.insert(key).inserted { result.duplicateKeys = true }
+      if !seen.insert(key).inserted { result.duplicateKeys = true }
       skip()
       guard take(UInt8(ascii: ":")) else { throw ScanError.invalid }
-      let child = keyPath.isEmpty ? key : "\(keyPath).\(key)"
+      let child = keys + [key]
       if key == "bytes" {
         skip()
         if let integer = try parseIntegerLiteral() {
           byteCount = integer
         } else {
-          try parseValue(into: &result, depth: depth, keyPath: child)
+          try parseValue(into: &result, depth: depth, keys: child)
         }
       } else {
-        try parseValue(into: &result, depth: depth, keyPath: child)
+        try parseValue(into: &result, depth: depth, keys: child)
       }
       skip()
       if take(UInt8(ascii: "}")) {
-        record(keyPath: keyPath, bytes: byteCount, into: &result)
+        record(keys: keys, bytes: byteCount, into: &result)
         return
       }
       guard take(UInt8(ascii: ",")) else { throw ScanError.invalid }
@@ -135,13 +140,13 @@ private struct Scanner {
     }
   }
 
-  private mutating func parseArray(into result: inout JSONScan.Result, depth: Int, keyPath: String) throws {
+  private mutating func parseArray(into result: inout JSONScan.Result, depth: Int, keys: [String]) throws {
     if depth > JSONScan.maxDepth { throw ScanError.invalid }
     index += 1
     skip()
     if take(UInt8(ascii: "]")) { return }
     while true {
-      try parseValue(into: &result, depth: depth, keyPath: keyPath)
+      try parseValue(into: &result, depth: depth, keys: keys)
       skip()
       if take(UInt8(ascii: "]")) { return }
       guard take(UInt8(ascii: ",")) else { throw ScanError.invalid }
@@ -149,10 +154,10 @@ private struct Scanner {
     }
   }
 
-  private func record(keyPath: String, bytes: Int?, into result: inout JSONScan.Result) {
-    guard let bytes, !keyPath.isEmpty else { return }
-    if result.byteCountsByKey[keyPath] != nil { result.duplicateKeys = true }
-    result.byteCountsByKey[keyPath] = bytes
+  private func record(keys: [String], bytes: Int?, into result: inout JSONScan.Result) {
+    guard let bytes, !keys.isEmpty else { return }
+    if result.counts.contains(where: { $0.keys == keys }) { result.duplicateKeys = true }
+    result.counts.append(JSONScan.Count(keys: keys, bytes: bytes))
   }
 
   private mutating func parseString() throws -> String {

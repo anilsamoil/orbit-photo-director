@@ -15,6 +15,15 @@ enum DiskEvent: Equatable, Sendable {
   case beforeRemove(String)
   case syncedFile(String)
   case syncedDirectory(String)
+  case beforeDirectorySync(String)
+}
+
+final class PendingSync: Sendable {
+  private let paths = Mutex<[String]>([])
+
+  func add(_ path: String) { paths.withLock { if !$0.contains(path) { $0.append(path) } } }
+  func take() -> [String] { paths.withLock { $0 } }
+  func replace(_ paths: [String]) { self.paths.withLock { $0 = paths } }
 }
 
 final class DiskProbe: Sendable {
@@ -67,6 +76,7 @@ public struct DirectoryFileRoot: Sendable {
   let probe: DiskProbe
   private let availability: StorageGate
   private let directory: RootDirectory
+  private let pendingSync = PendingSync()
 
   public init(root: URL, availability: StorageGate = StorageGate(true)) {
     self.root = root
@@ -89,7 +99,33 @@ public struct DirectoryFileRoot: Sendable {
 
   func write(_ data: Data, to relative: String) throws {
     try requireWritable()
-    try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe)
+    try retryPendingSyncs()
+    do {
+      try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe)
+    } catch {
+      let parent = parentPath(relative)
+      if !parent.isEmpty { pendingSync.add(parent) }
+      throw error
+    }
+  }
+
+  func retryPendingSyncs() throws {
+    let pending = pendingSync.take()
+    var left: [String] = []
+    for path in pending {
+      do {
+        try FileIO.syncDirectory(rootFD: try rootDescriptor(create: false), relative: path, probe: probe)
+      } catch {
+        left.append(path)
+      }
+    }
+    pendingSync.replace(left)
+    if !left.isEmpty { throw StoreFailure.io("fsync") }
+  }
+
+  private func parentPath(_ relative: String) -> String {
+    let parts = relative.split(separator: "/").map(String.init)
+    return parts.dropLast().joined(separator: "/")
   }
 
   func read(_ relative: String, maximumBytes: Int = Int.max) throws -> Data {
@@ -171,7 +207,8 @@ private enum FileIO {
     try probe.emit(.syncedFile(relative))
     try probe.emit(.beforeRename(relative))
     guard renameat(parent, temporary, parent, name) == 0 else { throw StoreFailure.io("rename") }
-    if fsync(parent) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.beforeDirectorySync(relative))
+    if fsync(parent) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
     try probe.emit(.syncedDirectory(relative))
     ok = true
     try probe.emit(.afterRename(relative))
@@ -182,8 +219,11 @@ private enum FileIO {
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
     defer { _ = close(parent) }
     let fd = openat(parent, parts.last ?? "", O_RDONLY | O_NOFOLLOW)
-    if fd < 0 { throw StoreFailure.io(errno == ENOENT ? "missing \(relative)" : "access") }
+    if fd < 0 { throw StoreFailure.io(errnoName(errno, missing: "missing \(relative)")) }
     defer { _ = close(fd) }
+    var info = stat()
+    if fstat(fd, &info) != 0 { throw StoreFailure.io(errnoName(errno, missing: "missing \(relative)")) }
+    if (info.st_mode & S_IFMT) != S_IFREG { throw StoreFailure.io("not-regular") }
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
     while true {
@@ -332,11 +372,11 @@ private enum FileIO {
         next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
       }
       if next < 0 {
-        let link = errno == ELOOP || isSymlink(fd, part)
-        let denied = errno == EACCES || errno == EPERM
+        let code = errno
+        let link = code == ELOOP || isSymlink(fd, part)
         _ = close(fd)
         if link { throw StoreFailure.io("symlink") }
-        throw StoreFailure.io(denied ? "access" : "path")
+        throw StoreFailure.io(errnoName(code, missing: "path"))
       }
       _ = close(fd)
       fd = next
@@ -352,27 +392,55 @@ private enum FileIO {
   }
 
   static func openRoot(_ path: String, create: Bool) throws -> Int32 {
-    let opened = open(path, O_RDONLY | O_DIRECTORY)
-    if opened >= 0 { return opened }
-    if errno == EACCES || errno == EPERM { throw StoreFailure.io("access") }
-    guard create, errno == ENOENT else { throw StoreFailure.io(create ? "root" : "missing root") }
     let parent = (path as NSString).deletingLastPathComponent
     let name = (path as NSString).lastPathComponent
-    guard parent != path, !name.isEmpty, name != "/" else { throw StoreFailure.io("root") }
-    let parentFD = try openRoot(parent, create: true)
-    if mkdirat(parentFD, name, S_IRWXU) != 0, errno != EEXIST {
-      let denied = errno == EACCES || errno == EPERM
-      _ = close(parentFD)
-      throw StoreFailure.io(denied ? "access" : "root")
+    if parent == path || name.isEmpty || name == "/" {
+      let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      if fd >= 0 { return fd }
+      throw StoreFailure.io(errnoName(errno, missing: "missing root"))
     }
-    if fsync(parentFD) != 0 {
-      _ = close(parentFD)
-      throw StoreFailure.io("fsync")
+    let parentFD: Int32
+    let openedParent = open(parent, O_RDONLY | O_DIRECTORY)
+    if openedParent >= 0 {
+      parentFD = openedParent
+    } else if create, errno == ENOENT {
+      parentFD = try openRoot(parent, create: true)
+    } else {
+      throw StoreFailure.io(errnoName(errno, missing: create ? "root" : "missing root"))
     }
-    let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if fd < 0, create, errno == ENOENT, mkdirat(parentFD, name, S_IRWXU) == 0 {
+      if fsync(parentFD) != 0 {
+        _ = close(parentFD)
+        throw StoreFailure.io("fsync")
+      }
+      fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    }
     _ = close(parentFD)
-    if fd < 0 { throw StoreFailure.io(errno == EACCES || errno == EPERM ? "access" : "symlink") }
+    if fd < 0 { throw StoreFailure.io(errnoName(errno, missing: "missing root")) }
     return fd
+  }
+
+  static func syncDirectory(rootFD: Int32, relative: String, probe: DiskProbe) throws {
+    let parts = try components(relative)
+    let fd = try openDirectory(rootFD: rootFD, parts: parts[...], create: false)
+    defer { _ = close(fd) }
+    try probe.emit(.beforeDirectorySync(relative))
+    if fsync(fd) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
+  }
+
+  static func errnoName(_ code: Int32, missing: String) -> String {
+    switch code {
+    case ENOENT: return missing
+    case EACCES, EPERM: return "access"
+    case ELOOP: return "symlink"
+    case ENOTDIR: return "notdir"
+    case EEXIST: return "exist"
+    case EIO: return "io"
+    case ENOSPC: return "nospc"
+    case EROFS: return "readonly"
+    default: return "errno-\(code)"
+    }
   }
 
   private static func isSymlink(_ parent: Int32, _ name: String) -> Bool {
