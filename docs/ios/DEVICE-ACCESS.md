@@ -84,7 +84,7 @@ Limits fail closed. A storage error is `503`, not a bypass. Counters can oversho
 - Installations: 8 per account.
 - Personal targets on the device route: 200.
 - Log admission count: 500. `POST /d/api/log` increments the counter for an admitted batch and then returns `log_settlement_closed` without storing the body. The monthly log writer is not this route.
-- Personal target writes go to the account that owns the profile. The installation is checked again at commit, and a withdrawn installation does not keep the write.
+- Personal target writes go to the account that owns the profile. The installation check and the target revision are one transition. A stale revision is rejected and does not roll back a newer write.
 - Device bodies are read with a streaming cap of 64 KiB. A larger body is rejected without buffering the rest.
 
 ## Fail closed
@@ -93,7 +93,9 @@ Every `/d` path is handled by the device router. An unknown path or an unknown t
 
 Fixture enrollment is a test-only entry. It uses the `_fx/` prefix and fixture audiences that are not the website audience. The production handler forces its own realm, returns `enrollment_closed` for enrollment and notifications, and rejects a record whose realm is fixture even if the bytes were copied onto the production prefix. A production read does not look at fixture keys.
 
-An artifact read checks authorization again after the storage read, before the headers, and before each chunk. Account retirement is written down before installations are revoked and before grants are stripped, so a grantee cannot read the profile during that sweep.
+Each account has one Durable Object. It holds that account's installations, provider disposition, grants, retirement, generation, profile-owner pointer, target revision, and a monotonic auth epoch. Admit, release, target commit, revoke, and retire are transitions on that object. Revoke, grant removal, deletion acceptance, and a target revision change bump the epoch.
+
+The object is the release gate for a private response. It reads the artifact from R2 in 64 KiB chunks and does not read the body for `HEAD`. Range and conditional requests use the same gate. Before the headers and the first chunk, and before each later chunk, it compares the snapshot epoch with its current epoch synchronously and only then enqueues the chunk. If the epoch has moved, it discards the staged chunk and stops the stream. Bytes already handed to the transport can still arrive. A read of another account is a different object. Account retirement is recorded on the owning account before its grants are removed, and a flat artifact is bound from the manifest entry that names it, so a grantee cannot read the profile during that sweep.
 
 The website same-origin rule still applies to website writes. Device routes do not use it, because the native client has no website origin. They also do not accept a cookie or an Access JWT as a device session.
 
