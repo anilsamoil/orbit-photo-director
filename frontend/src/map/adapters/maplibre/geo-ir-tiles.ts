@@ -42,29 +42,15 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
     }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(canonicalY));
     const named = GEO_IR_SOURCES.find((item) => item.id === request.sourceId);
-    const attempt = named
-      ? beginGeoIRAttempt(named.sourceId, request.z, canonicalX, canonicalY, null, upstream)
-      : 0;
-    let response: Response;
-    try {
-      response = await fetchImpl(upstream, { signal: abortController.signal });
-    } catch (error) {
-      completeGeoIRAttempt(attempt, 'failed');
-      throw error;
-    }
+    const attempt = named ? beginGeoIRAttempt(named.sourceId, request.z, canonicalX, canonicalY, upstream) : 0;
+    const response = await fetchImpl(upstream, { signal: abortController.signal });
     if (!response.ok) {
-      completeGeoIRAttempt(attempt, response.status === 404 ? 'missing' : 'failed');
+      if (response.status === 404) completeGeoIRAttempt(attempt, 'missing');
       const failure = new AJAXError(response.status, response.statusText || 'geo-ir upstream failed', upstream, new Blob());
       (failure as AJAXError & { opdAttempt?: number }).opdAttempt = attempt;
       throw failure;
     }
-    let data: ArrayBuffer;
-    try {
-      data = await response.arrayBuffer();
-    } catch (error) {
-      completeGeoIRAttempt(attempt, 'failed');
-      throw error;
-    }
+    const data = await response.arrayBuffer();
     if (data.byteLength === 0 || response.status === 204) completeGeoIRAttempt(attempt, 'empty');
     return {
       data,

@@ -46,7 +46,7 @@ export class RecordingMap {
   center = { lng: 0, lat: 0 };
   /** When set, this is the view the IR overlay covers. A null box is the center point. */
   viewBounds: { west: number; south: number; east: number; north: number } | null = null;
-  moving = false;
+  private rasterManagers = new Map<string, { z: number; x: number; y: number; wrap: number; renderable: boolean }[]>();
   private visibility = new Map<string, string>();
   private loadHandlers: Handler[] = [];
 
@@ -109,8 +109,40 @@ export class RecordingMap {
     return this.layerSpecs.get(id);
   }
 
-  isMoving(): boolean {
-    return this.moving;
+  get style(): {
+    tileManagers: Record<string, {
+      getIds: () => string[];
+      getTileByID: (key: string) => {
+        tileID: { canonical: { z: number; x: number; y: number }; wrap: number };
+        isRenderable: (symbolLayer: boolean) => boolean;
+      } | undefined;
+    }>;
+  } {
+    const tileManagers: Record<string, {
+      getIds: () => string[];
+      getTileByID: (key: string) => {
+        tileID: { canonical: { z: number; x: number; y: number }; wrap: number };
+        isRenderable: (symbolLayer: boolean) => boolean;
+      } | undefined;
+    }> = {};
+    for (const [id, tiles] of this.rasterManagers) {
+      tileManagers[id] = {
+        getIds: () => tiles.map((_, index) => String(index)),
+        getTileByID: (key: string) => {
+          const tile = tiles[Number(key)];
+          if (!tile) return undefined;
+          return {
+            tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap },
+            isRenderable: () => tile.renderable,
+          };
+        },
+      };
+    }
+    return { tileManagers };
+  }
+
+  setRasterCache(sourceId: string, tiles: { z: number; x: number; y: number; wrap: number; renderable: boolean }[]): void {
+    this.rasterManagers.set(sourceId, tiles);
   }
 
   getStyle(): { layers: LayerSpec[] } {

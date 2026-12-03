@@ -383,7 +383,7 @@ export function geoIRFrameFromUrl(url: string): string | null {
   return `${pinned[1]}-${pinned[2]}-${pinned[3]}T${pinned[4]}:${pinned[5]}:${pinned[6]}Z`;
 }
 
-export type GeoIRTerminalKind = 'missing' | 'empty' | 'failed';
+export type GeoIRTerminalKind = 'missing' | 'empty';
 
 type GeoIRAttempt = {
   id: number;
@@ -392,167 +392,84 @@ type GeoIRAttempt = {
   z: number;
   x: number;
   y: number;
-  /** Null until the completing event names the world copy. A canonical 404 matches every copy. */
-  wrap: number | null;
+  url: string;
 };
 
-type GeoIRFact = GeoIRAttempt & { kind: GeoIRTerminalKind | 'decoded' };
+type GeoIRTerminal = GeoIRAttempt & { kind: GeoIRTerminalKind };
 
-const geoIRInFlight = new Map<number, GeoIRAttempt>();
-const geoIRFacts = new Map<string, GeoIRFact>();
+const geoIRAttempts = new Map<number, GeoIRAttempt>();
+const geoIRLatestAttempt = new Map<string, number>();
+const geoIRTerminals = new Map<string, GeoIRTerminal>();
 let geoIRNextAttempt = 1;
 
-function geoIRFactKey(attempt: Pick<GeoIRAttempt, 'sourceId' | 'frame' | 'z' | 'x' | 'y' | 'wrap'>): string {
-  return `${attempt.sourceId}|${attempt.frame}|${attempt.z}|${attempt.x}|${attempt.y}|${attempt.wrap ?? '*'}`;
-}
-
-/** Start a fetch for one tile. A new attempt clears only that tile's previous failure. */
-export function beginGeoIRAttempt(
-  sourceId: string,
-  z: number,
-  x: number,
-  y: number,
-  wrap: number | null,
-  url: string,
-): number {
+/** Start a fetch. A new attempt for the same URL drops that URL's failure. */
+export function beginGeoIRAttempt(sourceId: string, z: number, x: number, y: number, url: string): number {
   const frame = geoIRFrameFromUrl(url);
   if (!frame) return 0;
   const id = geoIRNextAttempt;
   geoIRNextAttempt += 1;
-  const attempt: GeoIRAttempt = { id, sourceId, frame, z, x, y, wrap };
-  const key = geoIRFactKey(attempt);
-  geoIRFacts.delete(key);
-  for (const [oldId, old] of geoIRInFlight) {
-    if (geoIRFactKey(old) === key) geoIRInFlight.delete(oldId);
-  }
-  geoIRInFlight.set(id, attempt);
+  const attempt: GeoIRAttempt = { id, sourceId, frame, z, x, y, url };
+  geoIRAttempts.set(id, attempt);
+  geoIRLatestAttempt.set(url, id);
+  geoIRTerminals.delete(url);
   return id;
 }
 
-/** Record the outcome of the attempt that fetched it. A replaced attempt does not. */
+/** Record a terminal result for the attempt that fetched it. A stale attempt does not. */
 export function completeGeoIRAttempt(id: number, kind: GeoIRTerminalKind): void {
-  const attempt = geoIRInFlight.get(id);
-  if (!attempt) return;
-  geoIRInFlight.delete(id);
-  geoIRFacts.set(geoIRFactKey(attempt), { ...attempt, kind });
+  const attempt = geoIRAttempts.get(id);
+  if (!attempt || geoIRLatestAttempt.get(attempt.url) !== id) return;
+  geoIRTerminals.set(attempt.url, { ...attempt, kind });
 }
 
-/** The world copy is known once MapLibre reports the tile. Move a canonical fact onto that copy. */
-export function placeGeoIRAttempt(id: number, wrap: number): void {
-  const attempt = geoIRInFlight.get(id);
-  if (attempt) {
-    attempt.wrap = wrap;
-    return;
-  }
-  for (const [key, fact] of geoIRFacts) {
-    if (fact.id !== id || fact.wrap !== null) continue;
-    geoIRFacts.delete(key);
-    fact.wrap = wrap;
-    geoIRFacts.set(geoIRFactKey(fact), fact);
-    return;
-  }
-}
-
-function factMatches(fact: GeoIRFact, sourceId: string, frame: string, z: number, x: number, y: number, wrap: number): boolean {
-  return fact.sourceId === sourceId && fact.frame === frame && fact.z === z && fact.x === x && fact.y === y
-    && (fact.wrap === null || fact.wrap === wrap);
-}
-
-export function geoIRTileFailed(sourceId: string, frame: string, z: number, x: number, y: number, wrap: number): boolean {
-  for (const fact of geoIRFacts.values()) {
-    if (!factMatches(fact, sourceId, frame, z, x, y, wrap)) continue;
-    if (fact.kind === 'missing' || fact.kind === 'empty' || fact.kind === 'failed') return true;
-  }
-  return false;
-}
-
-export function geoIRTileDecoded(sourceId: string, frame: string, z: number, x: number, y: number, wrap: number): boolean {
-  for (const fact of geoIRFacts.values()) {
-    if (fact.kind === 'decoded' && factMatches(fact, sourceId, frame, z, x, y, wrap)) return true;
-  }
-  return false;
-}
-
-/** A decoded image. An empty or failed body does not become one. */
-export function noteGeoIRDecoded(sourceId: string, z: number, x: number, y: number, wrap: number): void {
-  for (const attempt of geoIRInFlight.values()) {
-    if (attempt.sourceId !== sourceId || attempt.z !== z || attempt.x !== x || attempt.y !== y) continue;
-    if (attempt.wrap !== null && attempt.wrap !== wrap) continue;
-    if (geoIRTileFailed(sourceId, attempt.frame, z, x, y, wrap)) return;
-    geoIRInFlight.delete(attempt.id);
-    const decoded: GeoIRFact = { ...attempt, wrap, kind: 'decoded' };
-    geoIRFacts.set(geoIRFactKey(decoded), decoded);
-    return;
-  }
-}
-
-/** Drop facts and in-flight attempts that are not this frame's tiles. */
-export function pruneGeoIRBook(
-  groups: readonly { sourceId: string; frame: string; tiles: readonly { z: number; x: number; y: number; wrap: number }[] }[],
-): void {
-  const keep = new Set<string>();
-  for (const group of groups) {
-    for (const tile of group.tiles) {
-      keep.add(geoIRFactKey({ sourceId: group.sourceId, frame: group.frame, ...tile }));
-      keep.add(geoIRFactKey({ sourceId: group.sourceId, frame: group.frame, z: tile.z, x: tile.x, y: tile.y, wrap: null }));
-    }
-  }
-  for (const key of geoIRFacts.keys()) {
-    if (!keep.has(key)) geoIRFacts.delete(key);
-  }
-  for (const [id, attempt] of geoIRInFlight) {
-    const named = geoIRFactKey(attempt);
-    const shared = geoIRFactKey({ ...attempt, wrap: null });
-    if (!keep.has(named) && !keep.has(shared)) geoIRInFlight.delete(id);
-  }
-}
-
-/** Failures for these tiles. Reading does not drop anything. */
+/** Failures MapLibre does not surface, limited to this source's current frame and tiles. */
 export function geoIRTerminalsFor(
   sourceId: string,
   frame: string,
   tiles: readonly { z: number; x: number; y: number }[],
-): GeoIRFact[] {
+): GeoIRTerminal[] {
   const wanted = new Set(tiles.map((tile) => `${tile.z}:${tile.x}:${tile.y}`));
-  return [...geoIRFacts.values()].filter((fact) => (
-    fact.sourceId === sourceId && fact.frame === frame && fact.kind !== 'decoded' && wanted.has(`${fact.z}:${fact.x}:${fact.y}`)
-  ));
+  const kept: GeoIRTerminal[] = [];
+  for (const [url, fact] of geoIRTerminals) {
+    if (fact.sourceId !== sourceId) continue;
+    const current = fact.frame === frame && wanted.has(`${fact.z}:${fact.x}:${fact.y}`);
+    if (!current) {
+      geoIRTerminals.delete(url);
+      continue;
+    }
+    kept.push(fact);
+  }
+  return kept;
 }
 
 export function resetGeoIRAttempts(): void {
-  geoIRInFlight.clear();
-  geoIRFacts.clear();
+  geoIRAttempts.clear();
+  geoIRLatestAttempt.clear();
+  geoIRTerminals.clear();
   geoIRNextAttempt = 1;
 }
 
-/** A map error for a tile this source owns. An ownership 404 is not one of these. */
+/** A map error event names a failure only through its own URL. */
 export function recordGeoIRError(event: unknown): void {
   const record = event as {
     sourceId?: string;
     error?: { url?: string; opdAttempt?: number };
-    tile?: { tileID?: { canonical?: { z?: number; x?: number; y?: number }; wrap?: number } };
+    tile?: { tileID?: { canonical?: { z?: number; x?: number; y?: number } } };
   } | undefined;
-  const canonical = record?.tile?.tileID?.canonical;
-  const z = canonical?.z;
-  const x = canonical?.x;
-  const y = canonical?.y;
-  const wrap = record?.tile?.tileID?.wrap ?? 0;
-  const named = GEO_IR_SOURCES.find((source) => source.sourceId === record?.sourceId);
-  if (named && z !== undefined && x !== undefined && y !== undefined) {
-    const owner = geoIRSourceForCoveringTile({ z, x, y });
-    if (owner?.id !== named.id) return;
-  }
   const attemptId = record?.error?.opdAttempt;
   if (typeof attemptId === 'number') {
-    placeGeoIRAttempt(attemptId, wrap);
-    if (geoIRInFlight.has(attemptId)) completeGeoIRAttempt(attemptId, 'failed');
+    completeGeoIRAttempt(attemptId, 'missing');
     return;
   }
   const url = record?.error?.url;
-  if (!url || !named || z === undefined || x === undefined || y === undefined) return;
+  const canonical = record?.tile?.tileID?.canonical;
+  if (!url || !record?.sourceId || !canonical) return;
+  const frame = geoIRFrameFromUrl(url);
+  const { z, x, y } = canonical;
+  if (!frame || z === undefined || x === undefined || y === undefined) return;
   if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) return;
-  const id = beginGeoIRAttempt(named.sourceId, z, x, y, wrap, url);
-  if (id !== 0) completeGeoIRAttempt(id, 'failed');
+  const id = beginGeoIRAttempt(record.sourceId, z, x, y, url);
+  if (id !== 0) completeGeoIRAttempt(id, 'missing');
 }
 
 export const GEO_IR_TILE_PROTOCOL = 'geo-ir';

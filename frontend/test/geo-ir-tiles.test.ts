@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AJAXError } from 'maplibre-gl';
 
 import { createGeoIRTileHandler } from '../src/map/adapters/maplibre/geo-ir-tiles';
-import { beginGeoIRAttempt, completeGeoIRAttempt, geoIROwnedTileUrl, geoIRTerminalsFor, geoIRTileDecoded, geoIRTileFailed, noteGeoIRDecoded, GEO_IR_SOURCES, resetGeoIRAttempts } from '../src/tile-precache';
+import { beginGeoIRAttempt, completeGeoIRAttempt, geoIROwnedTileUrl, geoIRTerminalsFor, GEO_IR_SOURCES, resetGeoIRAttempts } from '../src/tile-precache';
 
 const goesEast = GEO_IR_SOURCES.find((item) => item.id === 'goes-east')!;
 const goesWest = GEO_IR_SOURCES.find((item) => item.id === 'goes-west')!;
@@ -71,8 +71,8 @@ describe('geo-ir tile protocol', () => {
     expect(result.data.byteLength).toBe(0);
     expect(geoIRTerminalsFor(goesWest.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }]).map((fact) => fact.kind)).toEqual(['empty']);
     const filled = upstream.replace('{z}', '3').replace('{y}', '4').replace('{x}', '1');
-    const first = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, null, filled);
-    const second = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, null, filled);
+    const first = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, filled);
+    const second = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, filled);
     completeGeoIRAttempt(first, 'missing');
     expect(geoIRTerminalsFor(goesWest.sourceId, '2026-05-04T11:40:00Z', [{ z: 3, x: 1, y: 4 }])).toEqual([]);
     completeGeoIRAttempt(second, 'missing');
@@ -89,18 +89,6 @@ describe('geo-ir tile protocol', () => {
       new AbortController(),
     );
     expect(new TextDecoder().decode(result.data)).toBe('not-a-png');
-  });
-
-  it('keeps one world copy decoded when the other copy fails', () => {
-    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/3/4/1.png`;
-    beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, 0, upstream);
-    noteGeoIRDecoded(goesWest.sourceId, 3, 1, 4, 0);
-    const other = beginGeoIRAttempt(goesWest.sourceId, 3, 1, 4, 1, upstream);
-    completeGeoIRAttempt(other, 'failed');
-    expect(geoIRTileDecoded(goesWest.sourceId, '2026-05-04T11:40:00Z', 3, 1, 4, 0)).toBe(true);
-    expect(geoIRTileFailed(goesWest.sourceId, '2026-05-04T11:40:00Z', 3, 1, 4, 0)).toBe(false);
-    expect(geoIRTileFailed(goesWest.sourceId, '2026-05-04T11:40:00Z', 3, 1, 4, 1)).toBe(true);
-    resetGeoIRAttempts();
   });
 
   it('builds the painted template around the upstream frame', () => {
