@@ -157,6 +157,12 @@ function empty(status: number): Response {
   return new Response(null, { status, headers: { 'cache-control': 'private, no-store' } });
 }
 
+function sharingUnavailable(): Response {
+  return new Response(new TextEncoder().encode('sharing not available yet'), { status: 403, headers: { 'cache-control': 'private, no-store' } });
+}
+
+const PUBLIC_ORIGINS = new Set(['https://map.astroanil.dev', 'https://map.expedition75.com', 'http://localhost:5173', 'http://127.0.0.1:5173']);
+
 function reply(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
   return jsonResponse(body, status, { 'cache-control': 'private, no-store', ...extra });
 }
@@ -441,14 +447,10 @@ async function issueInstallation(
   };
   const pointer = await accountOp<{ ok: boolean; profileOwner?: string | null }>(env, account.account_id, { op: 'read', realm: realmOf(env) });
   if (!pointer.ok || pointer.profileOwner !== account.profile.name) return storageFailed();
-  const issued = await accountOp<{ ok: boolean; reason?: string; fenceOwners?: string[] }>(env, account.account_id, {
+  const issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
     op: 'issue', realm: realmOf(env), limit: MAX_INSTALLATIONS, installation,
   });
   if (!issued.ok) return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
-  for (const ownerId of issued.fenceOwners ?? []) {
-    const registered = await accountOp<{ ok: boolean }>(env, ownerId, { op: 'grant-reader', accountId: account.account_id, deviceIds: [deviceId] });
-    if (!registered.ok) return reply({ error: 'rejected' }, 401);
-  }
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   const revokeRow = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/revoke/${await sha256Hex(revokeProof)}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   if (!routed.ok || !revokeRow.ok) return storageFailed();
@@ -483,6 +485,8 @@ async function createAccount(
     };
     const created = await accountOp<{ ok: boolean; reason?: string; account?: AccountView }>(env, accountId, { op: 'create', realm: realmOf(env), view });
     if (!created.ok || !created.account) continue;
+    const indexed = await mutate<string, 'ok'>(env.CALIB, `${prefix(env)}/profile/${name}`, (current) => current ? stop('ok') : store(accountId, 'ok'));
+    if (!indexed.ok) continue;
     const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
       if (current?.apple_deleted) return stop('lost');
       if (current?.account_id) return stop('lost');
@@ -490,8 +494,6 @@ async function createAccount(
       return store({ account_id: accountId, generation, apple_deleted: false }, 'ok');
     });
     if (!linked.ok) continue;
-    const indexed = await mutate<string, 'ok'>(env.CALIB, `${prefix(env)}/profile/${name}`, (current) => current ? stop('ok') : store(accountId, 'ok'));
-    if (!indexed.ok) continue;
     if (!await appendIndex(env.CALIB, indexKey(env, 'accounts'), accountId)) return reply({ error: 'quota' }, 429);
     return issueInstallation(env, created.account, publicKey, issuedAt);
   }
@@ -800,9 +802,8 @@ async function handleArtifact(request: Request, env: DeviceEnv, device: LiveDevi
   const projected = raw ? projectManifest(raw, manifestNames(raw)) : null;
   if (!projected || projected.version !== match[1] || !allowedPaths(projected).has(siteKey)) return empty(404);
   const profileName = manifestProfile(raw, siteKey);
-  const routed = profileName ? await accountOp<{ ownerId: string | null }>(env, device.account.account_id, { op: 'route-profile', profile: profileName }) : { ownerId: device.account.account_id };
-  if (profileName && !routed.ownerId) return empty(404);
-  const releaseAccount = routed.ownerId ?? device.account.account_id;
+  if (profileName && profileName !== device.account.profile.name) return sharingUnavailable();
+  const releaseAccount = device.account.account_id;
   const headers: Record<string, string> = {};
   const range = request.headers.get('range');
   const matchHeader = request.headers.get('if-none-match');
@@ -832,25 +833,27 @@ function parseTargets(value: unknown): TargetRow[] | null {
 
 async function handleTargets(request: Request, env: DeviceEnv, device: LiveDevice, name: string, bytes: Uint8Array): Promise<Response> {
   if (!isValidProfileName(name)) return empty(404);
-  const ownerId = await readJson<string>(env.CALIB, `${prefix(env)}/profile/${name}`);
-  if (!ownerId) return empty(404);
+  if (name !== device.account.profile.name) return sharingUnavailable();
   if (request.method === 'GET' || request.method === 'HEAD') {
-    return accountRelease(env, ownerId, {
+    return accountRelease(env, device.account.account_id, {
       op: 'emit-targets', deviceId: device.installation.device_id, profile: name, head: request.method === 'HEAD',
     });
   }
   if (request.method !== 'PUT') return new Response('method not allowed', { status: 405 });
   const body = jsonObject(bytes);
-  if (!body || typeof body.revision !== 'number' || Object.keys(body).length !== 2) return reply({ error: 'malformed' }, 400);
+  if (!body || Object.keys(body).length !== 1) return reply({ error: 'malformed' }, 400);
   if (Array.isArray(body.targets) && body.targets.length > MAX_TARGETS) return reply({ error: 'quota' }, 429);
   const nextTargets = parseTargets(body.targets);
   if (!nextTargets) return reply({ error: 'malformed' }, 400);
-  const saved = await accountOp<{ ok: boolean; conflict?: boolean; targets?: TargetRow[]; revision?: number }>(env, ownerId, {
+  const saved = await accountOp<{ ok: boolean; status?: number; targets?: TargetRow[]; revision?: number }>(env, device.account.account_id, {
     op: 'targets', method: 'PUT', realm: realmOf(env), deviceId: device.installation.device_id, profile: name,
-    targets: nextTargets, revision: body.revision,
+    targets: nextTargets, ifMatch: request.headers.get('if-match'),
   });
-  if (!saved.ok) return saved.conflict ? reply({ error: 'conflict' }, 409) : empty(401);
-  return reply({ ok: true, targets: saved.targets ?? nextTargets, revision: saved.revision });
+  if (!saved.ok) {
+    if (saved.status === 428 || saved.status === 412) return new Response(null, { status: saved.status, headers: { 'cache-control': 'private, no-store' } });
+    return empty(401);
+  }
+  return reply({ ok: true, targets: saved.targets ?? nextTargets, revision: saved.revision }, 200, { etag: `"${saved.revision}"` });
 }
 
 async function handleLog(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {
@@ -871,16 +874,19 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
   if (!body || typeof body.key !== 'string' || Object.keys(body).length !== 1) return reply({ error: 'malformed' }, 400);
   if (body.key.length < 32 || body.key.length > 128) return reply({ error: 'rejected' }, 401);
   const digest = await sha256Hex(body.key);
-  const began = await accountOp<{ ok: boolean; fenceOwners?: string[]; deviceIds?: string[] }>(env, device.account.account_id, {
+  const began = await accountOp<{ ok: boolean; token?: string }>(env, device.account.account_id, {
     op: 'begin-retire', digest, deviceId: device.installation.device_id, generation: device.account.generation,
   });
-  if (!began.ok) return reply({ error: 'rejected' }, 401);
-  for (const ownerId of began.fenceOwners ?? []) {
-    for (const deviceId of began.deviceIds ?? []) await accountOp(env, ownerId, { op: 'fence', deviceId, accountId: device.account.account_id });
+  if (!began.ok || !began.token) return reply({ error: 'rejected' }, 401);
+  let retired: { ok: boolean; generation?: number; appleDeleted?: boolean };
+  try {
+    retired = await accountOp(env, device.account.account_id, {
+      op: 'commit-retire', token: began.token, digest, deviceId: device.installation.device_id, generation: device.account.generation,
+    });
+  } catch (error) {
+    await accountOp(env, device.account.account_id, { op: 'abort-retire', token: began.token });
+    throw error;
   }
-  const retired = await accountOp<{ ok: boolean; generation?: number; appleDeleted?: boolean }>(env, device.account.account_id, {
-    op: 'commit-retire', digest, deviceId: device.installation.device_id, generation: device.account.generation,
-  });
   if (!retired.ok) return reply({ error: 'rejected' }, 401);
   await mutate<SubjectRow, 'ok'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, () => store({
     account_id: null, generation: retired.generation ?? device.account.generation, apple_deleted: retired.appleDeleted === true,
@@ -889,11 +895,8 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
 }
 
 async function retireAccount(env: DeviceEnv, account: AccountRow, appleDeleted: boolean): Promise<void> {
-  const retired = await accountOp<{ ok: boolean; fenceOwners?: string[]; deviceIds?: string[]; generation?: number; appleDeleted?: boolean }>(env, account.account_id, { op: 'provider-delete', appleDeleted });
+  const retired = await accountOp<{ ok: boolean; generation?: number; appleDeleted?: boolean }>(env, account.account_id, { op: 'provider-delete', appleDeleted });
   if (!retired.ok) return;
-  for (const ownerId of retired.fenceOwners ?? []) {
-    for (const deviceId of retired.deviceIds ?? []) await accountOp(env, ownerId, { op: 'fence', deviceId, accountId: account.account_id });
-  }
   await mutate<SubjectRow, 'ok'>(env.CALIB, `${prefix(env)}/subject/${account.subject_hash}`, () => store({
     account_id: null, generation: retired.generation ?? account.generation, apple_deleted: retired.appleDeleted === true,
   }, 'ok'));
@@ -914,10 +917,9 @@ async function handleRevoke(request: Request, env: DeviceEnv, body: Uint8Array):
 }
 
 async function revokeDevice(env: DeviceEnv, accountId: string, deviceId: string): Promise<boolean> {
-  const began = await accountOp<{ ok: boolean; fenceOwners?: string[] }>(env, accountId, { op: 'begin-revoke', deviceId });
+  const began = await accountOp<{ ok: boolean; token?: string }>(env, accountId, { op: 'begin-revoke', deviceId });
   if (!began.ok) return false;
-  for (const ownerId of began.fenceOwners ?? []) await accountOp(env, ownerId, { op: 'fence', deviceId, accountId });
-  const committed = await accountOp<{ ok: boolean }>(env, accountId, { op: 'commit-revoke', deviceId });
+  const committed = await accountOp<{ ok: boolean }>(env, accountId, { op: 'commit-revoke', deviceId, token: began.token });
   return committed.ok;
 }
 
@@ -945,6 +947,11 @@ async function handlePublicElements(request: Request, env: DeviceEnv): Promise<R
     const headers = new Headers();
     headers.set('cache-control', 'public, max-age=300');
     headers.set('content-type', obj.httpMetadata?.contentType ?? 'application/json');
+    const origin = request.headers.get('origin');
+    if (origin && PUBLIC_ORIGINS.has(origin)) {
+      headers.set('access-control-allow-origin', origin);
+      headers.set('vary', 'origin');
+    }
     return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
   } catch {
     return storageFailed();
@@ -982,11 +989,15 @@ async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Re
       }, 'ok'));
     }
   } else if (subject?.account_id) {
-    const began = await accountOp<{ ok: boolean; fenceOwners?: string[]; deviceIds?: string[] }>(env, subject.account_id, { op: 'begin-provider' });
-    for (const ownerId of began.fenceOwners ?? []) {
-      for (const deviceId of began.deviceIds ?? []) await accountOp(env, ownerId, { op: 'fence', deviceId, accountId: subject.account_id });
+    const began = await accountOp<{ ok: boolean; token?: string }>(env, subject.account_id, { op: 'begin-provider' });
+    if (began.ok && began.token) {
+      try {
+        await accountOp(env, subject.account_id, { op: 'commit-provider', token: began.token });
+      } catch (error) {
+        await accountOp(env, subject.account_id, { op: 'abort-provider', token: began.token });
+        throw error;
+      }
     }
-    await accountOp(env, subject.account_id, { op: 'commit-provider' });
   }
   await mutate<NoticeRow, 'ok'>(env.CALIB, noticeKey, (current) => current ? store(current, 'ok') : store({ event: payload.event as string }, 'ok'));
   return reply({ ok: true, event: payload.event });
@@ -1124,47 +1135,8 @@ async function ownerRoutes(request: Request, env: DeviceEnv): Promise<Response> 
       return reply({ ok: true });
     }
     if (url.pathname === '/api/owner/grants') {
-      const bytes = await readBody(request);
-      if (!bytes) return reply({ error: 'malformed' }, 400);
-      const body = jsonObject(bytes);
-      if (!body || typeof body.account_id !== 'string' || !/^[a-f0-9]{32}$/.test(body.account_id)) return reply({ error: 'malformed' }, 400);
-      const profile = body.profile;
-      if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return reply({ error: 'malformed' }, 400);
-      const record = profile as Record<string, unknown>;
-      if (typeof record.name !== 'string' || !isValidProfileName(record.name) || typeof record.displayName !== 'string' || !record.displayName || record.displayName.length > 60) {
-        return reply({ error: 'malformed' }, 400);
-      }
-      const ownerId = await readJson<string>(env.CALIB, `${prefix(env)}/profile/${record.name}`);
-      if (request.method === 'POST') {
-        if (ownerId) {
-          const noted = await accountOp<{ ok: boolean; installations?: Record<string, AccountInstallation> }>(env, body.account_id, { op: 'note-owner', ownerId, profile: record.name });
-          if (!noted.ok) return empty(404);
-          const registered = await accountOp<{ ok: boolean }>(env, ownerId, {
-            op: 'grant-reader', accountId: body.account_id, deviceIds: Object.keys(noted.installations ?? {}),
-          });
-          if (!registered.ok) return reply({ error: 'rejected' }, 409);
-          return reply({ ok: true });
-        }
-        const saved = await accountOp<{ ok: boolean }>(env, body.account_id, {
-          op: 'add-grant', grant: { name: record.name, displayName: record.displayName, ownerAccountId: null },
-        });
-        if (!saved.ok) return empty(404);
-        return reply({ ok: true });
-      }
-      if (request.method === 'DELETE') {
-        const current = await accountOp<{ ok: boolean; installations?: Record<string, AccountInstallation> }>(env, body.account_id, { op: 'read', realm: realmOf(env) });
-        if (ownerId) {
-          for (const deviceId of Object.keys(current.installations ?? {})) {
-            await accountOp(env, ownerId, { op: 'fence', deviceId, accountId: body.account_id });
-          }
-          await accountOp(env, body.account_id, { op: 'forget-owner', ownerId });
-          return reply({ ok: true });
-        }
-        const saved = await accountOp<{ ok: boolean }>(env, body.account_id, { op: 'drop-grant', profile: record.name });
-        if (!saved.ok) return empty(404);
-        return reply({ ok: true });
-      }
-      return new Response('method not allowed', { status: 405 });
+      if (request.method !== 'POST' && request.method !== 'DELETE') return new Response('method not allowed', { status: 405 });
+      return sharingUnavailable();
     }
     return empty(404);
   } catch {
