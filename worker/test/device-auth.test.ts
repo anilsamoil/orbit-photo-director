@@ -502,6 +502,23 @@ describe('device access', () => {
     expect(JSON.stringify(errors)).not.toContain('secret-marker');
   });
 
+  it('stops reading a device body once it passes 64 KiB', async () => {
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 16 * 1024;
+        controller.enqueue(new Uint8Array(16 * 1024));
+        if (pulled >= 256 * 1024) controller.close();
+      },
+    });
+    const worker = (await import('../src/index')).default;
+    const response = await worker.fetch(new Request(`${origin}/d/enroll`, {
+      method: 'POST', body: stream, duplex: 'half',
+    } as RequestInit), env, {} as ExecutionContext);
+    expect(response.status).toBe(400);
+    expect(pulled).toBeLessThan(128 * 1024);
+  });
+
   it('rejects a malformed enrollment body', async () => {
     expect((await call('/d/enroll', { 'content-type': 'application/json' }, '{', 'POST')).status).toBe(400);
     expect((await call('/api/device/enroll?challenge=nope', { 'cf-access-jwt-assertion': await accessJwt(enrollAudience) })).status).toBe(400);
