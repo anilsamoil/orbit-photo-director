@@ -81,6 +81,6 @@ python3 -m pytest tests/test_hazard_notices.py tests/test_hazard_r14_metadata.py
 - A frozen clock and a catalog route that stamps `generated_at` from `Date.now()` do not share a page. Moving the clock bumps that stamp. The catalog store drops an older `generated_at` and holds the newer one, so a later read is not the clock you think it is. Open a new context.
 - This script returns 404 for `/launch/latest.json` on purpose. That path is the schema 2 store. The schema 3 catalog is the pointer and the revision body. Painting stops at `checked_at + 48h` (`REVIEW_MAX_MS`). The Nov 13 review is `2026-11-13T10:02:00Z`, so that cutoff is closed and the Nov 19 window does not paint. The live drive freezes inside the Nov 13 window and does not move the clock.
 - `drive map` and `drive all` leave this probe out. There is no `drive all` form of it.
-- The hazard file is `globIgnores` `**/hazards/**` and a NetworkOnly runtime route. A 404 is not precached. `sw` does not fetch it.
+- The hazard file is `globIgnores` `**/hazards/**` in `frontend/vite.config.ts` and a NetworkOnly route in `frontend/src/sw-runtime-caching.ts`. A 404 is not precached. `sw` does not fetch it.
 - iPhone and iPad use a context created at the size above. Do not call `setViewportSize`. WebKit has no `Emulation.setSafeAreaInsetsOverride`, so the insets read 0.
 - The TFR fit on iPad landscape is the clear sample count for area `6/7129` at 1024 by 768 and at 1180 by 820. A count of 0 means the polygon is under the card or off the canvas.
