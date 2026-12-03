@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { mercatorCoveringTiles } from './mercator-cover';
+
 import type { LayerId, SourceId } from '../src/map/map-core/catalog';
 import type { LngLat } from '../src/map/map-core/geometry';
 import type { LayerSpec, SourceSpec, Visibility } from '../src/map/map-core/layer-spec';
@@ -115,6 +117,16 @@ export function createVendorDouble(initial: { layers?: LayerSpec[]; sources?: [S
     },
     center: () => camera.center,
     zoom: () => camera.zoom,
+    rasterCoveringTiles: () => {
+      const [lng, lat] = camera.center;
+      return mercatorCoveringTiles({
+        width: 320,
+        height: 480,
+        lng,
+        lat,
+        zoom: camera.zoom,
+      });
+    },
     bearing: () => camera.bearing,
     moving: () => double.cameraMoving,
     userGesture: () => double.userGestureActive,

@@ -86,6 +86,7 @@ export interface VendorMap {
   bounds(): BBox;
   center(): LngLat;
   zoom(): number;
+  rasterCoveringTiles(): RasterTileRef[];
   bearing(): number;
   moving(): boolean;
   userGesture(): boolean;

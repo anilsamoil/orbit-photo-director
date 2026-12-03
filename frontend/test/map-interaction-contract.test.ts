@@ -113,7 +113,7 @@ describe('basemap swap', () => {
       'gibs-clouds-layer': 'none',
       'geo-ir-goes-west-layer': 'none',
       'geo-ir-goes-east-layer': 'none',
-      'geo-ir-meteosat-0-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'visible',
       'geo-ir-meteosat-iodc-layer': 'visible',
       'geo-ir-himawari-layer': 'none',
     });

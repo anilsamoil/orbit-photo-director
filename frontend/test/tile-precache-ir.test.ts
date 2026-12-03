@@ -12,10 +12,10 @@ import {
   GEO_IR_SOURCES,
   floorTo10MinIso,
   geoIROwner,
+  geoIRFrameFromUrl,
   geoIRSourcesCovering,
-  geoIRSourcesForTiles,
+  geoIRSourceForCoveringTile,
   geoIRTileCenterLon,
-  geoIRVisibleOwnedTiles,
   geoIRTileOwner,
   geoIRTimeForNow,
   geoIRTileUrl,
@@ -74,24 +74,26 @@ describe('geoIRWinBounds', () => {
   });
 });
 
-describe('geoIRVisibleOwnedTiles', () => {
-  it('activates the source that owns the tile, including a view the win band gives to the neighbor', () => {
-    const view = { west: -106.8, south: -1, east: -106.2, north: 1 };
-    expect(geoIRSourcesCovering(view).map((item) => item.id)).toEqual(['goes-west']);
-    const tiles = geoIRVisibleOwnedTiles(view, 6);
-    expect(geoIRSourcesForTiles(tiles).map((item) => item.id)).toEqual(['goes-east']);
-    expect(tiles.every((tile) => tile.sourceId === 'goes-east')).toBe(true);
+describe('geoIRSourceForCoveringTile', () => {
+  it('keeps a z3 row whose latitude span crosses 70°N even though its center is past the disk', () => {
+    const n = 2 ** 3;
+    const lat = (yUnit: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * yUnit))) * 180 / Math.PI;
+    let row = -1;
+    for (let y = 0; y < n; y += 1) {
+      const north = lat(y / n);
+      const south = lat((y + 1) / n);
+      if (Math.min(north, south) <= 70 && Math.max(north, south) >= 66.5 && Math.max(north, south) > 70) row = y;
+    }
+    expect(row).toBeGreaterThanOrEqual(0);
+    const center = lat((row + 0.5) / n);
+    expect(center).toBeGreaterThan(70);
+    expect(geoIRSourceForCoveringTile({ z: 3, x: 2, y: row })?.id).toBe('goes-east');
   });
 
-  it('splits an unwrapped dateline view into the owned world copies', () => {
-    const across = geoIRSourcesForTiles(geoIRVisibleOwnedTiles({ west: 170, south: -10, east: 190, north: 10 }, 3));
-    expect(across.map((item) => item.id)).toEqual(['goes-west', 'himawari']);
-    const past = geoIRSourcesForTiles(geoIRVisibleOwnedTiles({ west: 185, south: -10, east: 200, north: 10 }, 3));
-    expect(past.map((item) => item.id)).toEqual(['goes-west']);
-  });
-
-  it('leaves a polar view with no owner when every tile center is past the disk', () => {
-    expect(geoIRVisibleOwnedTiles({ west: -10, south: 80, east: 10, north: 85 }, 3)).toEqual([]);
+  it('reads a GIBS frame out of a percent-encoded geo-ir request', () => {
+    const upstream = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/2/1/1.png';
+    const request = `geo-ir://goes-east/2/1/1?u=${encodeURIComponent(upstream)}`;
+    expect(geoIRFrameFromUrl(request)).toBe('2026-05-04T11:40:00Z');
   });
 });
 

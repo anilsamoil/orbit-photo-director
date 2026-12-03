@@ -1,6 +1,6 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import { GEO_IR_TILE_PROTOCOL, geoIRFrameFromUrl, geoIRTileOwner, publishGeoIRTileReport } from '../../../tile-precache';
+import { GEO_IR_SOURCES, GEO_IR_TILE_PROTOCOL, geoIRTileOwner, noteGeoIRTileRequest } from '../../../tile-precache';
 
 const TRANSPARENT_PNG = Uint8Array.from([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196,
@@ -36,22 +36,14 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
     const n = 2 ** request.z;
     const canonicalX = ((request.x % n) + n) % n;
     const canonicalY = ((request.y % n) + n) % n;
-    const owner = geoIRTileOwner(request.z, canonicalX, canonicalY);
+    const owner = geoIRTileOwner(request.z, canonicalX);
     if (owner?.id !== request.sourceId) {
       return { data: TRANSPARENT_PNG.buffer.slice(0) };
     }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(canonicalY));
+    const named = GEO_IR_SOURCES.find((item) => item.id === request.sourceId);
+    if (named) noteGeoIRTileRequest(named.sourceId, request.z, canonicalX, canonicalY, upstream);
     const response = await fetchImpl(upstream, { signal: abortController.signal });
-    const frame = geoIRFrameFromUrl(upstream);
-    publishGeoIRTileReport({
-      sourceId: request.sourceId,
-      z: request.z,
-      x: canonicalX,
-      y: canonicalY,
-      frame,
-      ok: response.ok,
-      status: response.status,
-    });
     if (!response.ok) {
       throw new AJAXError(response.status, response.statusText || 'geo-ir upstream failed', upstream, new Blob());
     }

@@ -317,128 +317,82 @@ export function geoIRTileCenterLon(z: number, x: number): number {
   return (wrapped + 0.5) / n * 360 - 180;
 }
 
-/** Latitude of a web-mercator tile's center. y may be outside 0..2^z-1. */
-export function geoIRTileCenterLat(z: number, y: number): number {
-  const n = 2 ** z;
-  const wrapped = ((y % n) + n) % n;
-  const mercator = Math.PI * (1 - 2 * (wrapped + 0.5) / n);
-  return Math.atan(Math.sinh(mercator)) * 180 / Math.PI;
-}
-
-/** The one source allowed to paint this tile. The tile center decides, so a
- *  tile that straddles a seam is not shared. Omit y to judge the longitude
- *  only, which is how a center on the equator is owned. */
+/** The one source allowed to paint this tile. Center longitude decides, so a
+ *  tile that straddles a seam is not shared. */
 export function geoIRTileOwner(
   z: number,
   x: number,
-  y?: number,
   sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
 ): GeoIRSource | null {
   if (!Number.isInteger(z) || z < 0 || !Number.isFinite(x)) return null;
-  const lat = y === undefined || !Number.isFinite(y) ? 0 : geoIRTileCenterLat(z, y);
-  return geoIROwner(lat, geoIRTileCenterLon(z, x), sources);
+  return geoIROwner(0, geoIRTileCenterLon(z, x), sources);
 }
 
-export type GeoIROwnedTile = {
-  sourceId: GeoIRSource['id'];
-  z: number;
-  x: number;
-  y: number;
-  wrap: number;
-};
-
-/** Integer zoom MapLibre requests for this view, capped at the IR source max. */
-export function geoIRTileZoom(zoom: number): number {
-  if (!Number.isFinite(zoom)) return 0;
-  return Math.min(GIBS_GEO_IR_MAX_ZOOM, Math.max(0, Math.floor(zoom)));
+function mercatorLat(yUnit: number): number {
+  const mercator = Math.PI * (1 - 2 * yUnit);
+  return Math.atan(Math.sinh(mercator)) * 180 / Math.PI;
 }
 
-function mercatorTileY(lat: number, n: number): number {
-  const clamped = Math.max(-85.05112878, Math.min(85.05112878, lat));
-  const rad = clamped * Math.PI / 180;
-  const mercator = Math.log(Math.tan(rad) + 1 / Math.cos(rad));
-  return (1 - mercator / Math.PI) / 2 * n;
-}
-
-/** Tiles on screen and the one source that owns each, including world copies.
- *  Activation, the legend, and tile health all read this list. The owner is
- *  geoIRTileOwner, the same decision the geo-ir protocol paints with. At low
- *  zoom a seam falls on a tile edge, so at z3 the painted GOES seam is -90°. */
-export function geoIRVisibleOwnedTiles(
-  view: GeoIRView,
-  zoom: number,
-  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
-): GeoIROwnedTile[] {
-  if (!Number.isFinite(view.west) || !Number.isFinite(view.east) || !Number.isFinite(view.south) || !Number.isFinite(view.north)) {
-    return [];
-  }
-  const z = geoIRTileZoom(zoom);
+/** True when the tile's latitude span meets the geostationary disk.
+ *  A tile centered past ±70° still counts when its edge crosses the limit. */
+export function geoIRTileIntersectsDisk(z: number, y: number): boolean {
+  if (!Number.isInteger(z) || z < 0 || !Number.isFinite(y)) return false;
   const n = 2 ** z;
-  const xStart = ((view.west + 180) / 360) * n;
-  let xEnd = ((view.east + 180) / 360) * n;
-  if (view.east < view.west) xEnd += n;
-  if (xEnd <= xStart) xEnd = xStart + 1e-6;
-  const yNorth = mercatorTileY(view.north, n);
-  const ySouth = mercatorTileY(view.south, n);
-  let yStart = Math.min(yNorth, ySouth);
-  let yEnd = Math.max(yNorth, ySouth);
-  if (yEnd <= yStart) yEnd = yStart + 1e-6;
-  const tiles: GeoIROwnedTile[] = [];
-  const yFrom = Math.max(0, Math.floor(yStart));
-  const yTo = Math.min(n - 1, Math.floor(yEnd - 1e-9));
-  for (let x = Math.floor(xStart); x <= Math.floor(xEnd - 1e-9); x += 1) {
-    const wrap = Math.floor(x / n);
-    const canonicalX = x - wrap * n;
-    for (let y = yFrom; y <= yTo; y += 1) {
-      const owner = geoIRTileOwner(z, canonicalX, y, sources);
-      if (!owner) continue;
-      tiles.push({ sourceId: owner.id, z, x: canonicalX, y, wrap });
-    }
-  }
-  return tiles;
+  const north = mercatorLat(y / n);
+  const south = mercatorLat((y + 1) / n);
+  return Math.min(north, south) <= GEO_IR_LAT_LIMIT_DEG && Math.max(north, south) >= -GEO_IR_LAT_LIMIT_DEG;
 }
 
-/** Sources that own at least one visible tile, west to east. */
-export function geoIRSourcesForTiles(
-  tiles: readonly GeoIROwnedTile[],
+export type GeoIRCoveringTile = { z: number; x: number; y: number; wrap?: number };
+
+/** Owner of a tile MapLibre is requesting, or null when the tile misses the disk. */
+export function geoIRSourceForCoveringTile(
+  tile: GeoIRCoveringTile,
+  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
+): GeoIRSource | null {
+  if (!geoIRTileIntersectsDisk(tile.z, tile.y)) return null;
+  return geoIRTileOwner(tile.z, tile.x, sources);
+}
+
+/** Sources that own at least one covering tile, west to east. */
+export function geoIRSourcesForCoveringTiles(
+  tiles: readonly GeoIRCoveringTile[],
   sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
 ): GeoIRSource[] {
-  const ids = new Set(tiles.map((tile) => tile.sourceId));
+  const ids = new Set<string>();
+  for (const tile of tiles) {
+    const owner = geoIRSourceForCoveringTile(tile, sources);
+    if (owner) ids.add(owner.id);
+  }
   return sources.filter((source) => ids.has(source.id));
 }
 
-/** Frame instant painted into a GIBS or pinned RealEarth tile URL. */
+/** Frame instant painted into a GIBS or pinned RealEarth tile URL.
+ *  The GIBS time is often still percent-encoded inside a geo-ir request. */
 export function geoIRFrameFromUrl(url: string): string | null {
-  const gibs = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url);
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    decoded = url;
+  }
+  const gibs = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(decoded);
   if (gibs?.[1]) return gibs[1];
-  const pinned = /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:&|$)/.exec(decodeURIComponent(url));
+  const pinned = /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:&|$)/.exec(decoded);
   if (!pinned) return null;
   return `${pinned[1]}-${pinned[2]}-${pinned[3]}T${pinned[4]}:${pinned[5]}:${pinned[6]}Z`;
 }
 
-export type GeoIRTileReport = {
-  sourceId: string;
-  z: number;
-  x: number;
-  y: number;
-  frame: string | null;
-  ok: boolean;
-  status: number;
-};
+const geoIRRequestUrls = new Map<string, string>();
 
-const geoIRTileReportListeners = new Set<(report: GeoIRTileReport) => void>();
-
-/** The protocol reports each upstream result. MapLibre does not emit an error
- *  event for status 404, because that status is the parent-tile fallback. */
-export function publishGeoIRTileReport(report: GeoIRTileReport): void {
-  for (const listener of geoIRTileReportListeners) listener(report);
+/** Remember the upstream a tile request actually used, so a later event can
+ *  name that frame instead of the template now installed on the source. */
+export function noteGeoIRTileRequest(sourceId: string, z: number, x: number, y: number, upstream: string): void {
+  geoIRRequestUrls.set(`${sourceId}:${z}:${x}:${y}`, upstream);
 }
 
-export function subscribeGeoIRTileReports(listener: (report: GeoIRTileReport) => void): () => void {
-  geoIRTileReportListeners.add(listener);
-  return () => {
-    geoIRTileReportListeners.delete(listener);
-  };
+export function geoIRRememberedRequest(sourceId: string, z: number, x: number, y: number): string | null {
+  return geoIRRequestUrls.get(`${sourceId}:${z}:${x}:${y}`) ?? null;
 }
 
 export const GEO_IR_TILE_PROTOCOL = 'geo-ir';

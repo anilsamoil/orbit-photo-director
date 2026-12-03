@@ -18,6 +18,7 @@ import type {
   LayerEvents,
   MarkerHandle,
   PopupHandle,
+  RasterTileRef,
   Unsubscribe,
   VendorEvents,
   VendorMap,
@@ -60,6 +61,7 @@ export interface MapCore {
   bounds(): BBox;
   center(): LngLat;
   zoom(): number;
+  rasterCoveringTiles(): RasterTileRef[];
   bearing(): number;
   moving(): boolean;
   userGesture(): boolean;
@@ -133,6 +135,7 @@ export function createMapCore(vendor: VendorMap, clock: Clock): MapCore {
     bounds: () => vendor.bounds(),
     center: () => vendor.center(),
     zoom: () => vendor.zoom(),
+    rasterCoveringTiles: () => vendor.rasterCoveringTiles(),
     bearing: () => vendor.bearing(),
     moving: () => vendor.moving(),
     userGesture: () => vendor.userGesture(),

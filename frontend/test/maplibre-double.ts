@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
+import { mercatorCoveringTiles } from './mercator-cover';
 
 export type LayerSpec = {
   id: string;
@@ -189,6 +190,30 @@ export class RecordingMap {
   getZoom(): number {
     const pinned = (globalThis as Record<symbol, number | null>)[RECORDED_ZOOM];
     return typeof pinned === 'number' ? pinned : Number(this.options.zoom ?? 0);
+  }
+
+  coveringOptions: { tileSize: number; maxzoom?: number; roundZoom?: boolean }[] = [];
+
+  coveringTiles(options: { tileSize: number; maxzoom?: number; roundZoom?: boolean }): { canonical: { z: number; x: number; y: number }; wrap: number }[] {
+    this.coveringOptions.push(options);
+    let lng = this.center.lng;
+    let lat = this.center.lat;
+    let zoom = this.getZoom();
+    const container = this.options.container as HTMLElement | undefined;
+    let width = container?.clientWidth || 1024;
+    let height = container?.clientHeight || 768;
+    if (this.viewBounds) {
+      const box = this.viewBounds;
+      lng = (box.west + box.east) / 2;
+      lat = (box.south + box.north) / 2;
+      let span = box.east - box.west;
+      if (span <= 0) span += 360;
+      width = 1024;
+      height = 768;
+      zoom = Math.log2((width * 360) / (Math.max(span, 0.05) * 512));
+    }
+    return mercatorCoveringTiles({ width, height, lng, lat, zoom })
+      .map((tile) => ({ canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap }));
   }
 
   getBearing(): number {

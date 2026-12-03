@@ -451,7 +451,7 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
-  it('marks a selected GIBS frame unavailable when the layer idles blank during a probe', async () => {
+  it('keeps a held frame when a re-probe hangs and the map idles with no failed tile', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
     vi.stubGlobal('fetch', vi.fn(() => (
@@ -469,9 +469,11 @@ describe('basemap', () => {
     api().refreshBasemap();
     await settleIr();
     vendor.fire('idle', undefined);
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    expect(host.querySelector('.map-imagery-date')?.textContent).not.toContain('feed unavailable');
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
+    expect(host.querySelector('.map-imagery-date')?.textContent).not.toContain('feed unavailable');
   });
 
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {

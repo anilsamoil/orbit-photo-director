@@ -1,6 +1,6 @@
 import type * as maplibregl from 'maplibre-gl';
 
-import { geoIRFrameFromUrl } from '../../../tile-precache';
+import { geoIRFrameFromUrl, geoIRRememberedRequest } from '../../../tile-precache';
 import type { LngLat, Point } from '../../map-core/geometry';
 import type { Hit, LayerEvents, LayerTap, RasterTileRef, Tap, VendorEvents } from '../../map-core/vendor-map';
 
@@ -48,8 +48,12 @@ function tileRefOf(event: unknown): RasterTileRef | undefined {
 }
 
 function frameOf(event: unknown): string | undefined {
-  const record = event as { source?: { tiles?: string[] }; error?: { url?: string } } | undefined;
-  const url = record?.source?.tiles?.[0] ?? record?.error?.url;
+  const record = event as { sourceId?: string; requestUrl?: string; error?: { url?: string } } | undefined;
+  const tile = tileRefOf(event);
+  const remembered = record?.sourceId && tile
+    ? geoIRRememberedRequest(record.sourceId, tile.z, tile.x, tile.y)
+    : null;
+  const url = record?.error?.url ?? record?.requestUrl ?? remembered ?? undefined;
   if (!url) return undefined;
   return geoIRFrameFromUrl(url) ?? undefined;
 }

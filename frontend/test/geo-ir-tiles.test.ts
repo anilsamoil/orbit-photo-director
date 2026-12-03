@@ -56,6 +56,17 @@ describe('geo-ir tile protocol', () => {
     await expect(missing).rejects.toMatchObject({ status: 404 });
   });
 
+  it('returns a 200 body for MapLibre to decode and does not throw on a bad image', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    const fetchImpl = vi.fn(async () => new Response('not-a-png', { status: 200 })) as typeof fetch;
+    const handler = createGeoIRTileHandler(fetchImpl);
+    const result = await handler(
+      { url: `geo-ir://goes-west/3/1/4?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    expect(new TextDecoder().decode(result.data)).toBe('not-a-png');
+  });
+
   it('builds the painted template around the upstream frame', () => {
     const url = geoIROwnedTileUrl(goesEast, '2026-05-04T11:40:00Z');
     expect(url.startsWith('geo-ir://goes-east/{z}/{x}/{y}?u=')).toBe(true);
