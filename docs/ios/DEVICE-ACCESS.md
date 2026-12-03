@@ -29,7 +29,7 @@ Google runs in the system browser, against a separate Access application and aud
 
 The app then `POST /d/enroll` with the code, the verifier, and an installation proof. The verifier's SHA-256 must match the stored challenge. The proof is a P-256 public key and a signature over that challenge, and the app id must match `SNAP_APP_ID`. The Worker compares the hashes with a fixed-length constant-time compare.
 
-Sign in with Apple starts at `POST /d/enroll/apple/session`, which returns a session id and a nonce and stores only the nonce. `POST /d/enroll/apple` verifies the incoming identity token (Apple issuer, configured audience, signature, expiry, nonce), consumes that unexpired session once, and only then calls Apple's token endpoint. The returned identity token must carry the same subject and the same nonce. A missing nonce, a crossed nonce, or a storage failure issues no device credential. This gate compares the nonce claim to the session nonce directly. If the signed W-21 smoke shows that Apple instead puts SHA-256(nonce) in the claim, the verifier has to change before any non-fixture enrollment.
+Sign in with Apple starts at `POST /d/enroll/apple/session`, which returns a session id and a nonce and stores only the nonce. `POST /d/enroll/apple` verifies the incoming identity token (Apple issuer, fixture audience, signature, expiry, nonce), consumes that unexpired session once, and only then calls Apple's token endpoint. The returned identity token must carry the same subject and the same nonce. A missing nonce, a crossed nonce, or a storage failure issues no device credential. The nonce claim is the raw nonce when the client sends it raw. Enrollment stays closed on the production handler.
 
 Native-first Google and Apple accounts are created with no operator approval. The profile name is `u-` plus a hash of issuer, subject, and generation. The account starts with that profile only. After a SNAP deletion, the next enrollment uses the next generation and therefore a new profile name. A website Access JWT is not a device token. A device token is not a website session.
 
@@ -48,9 +48,9 @@ These paths do not take a device token. Each has its own proof, and each is stil
 - `POST /d/enroll/apple/session` is rate limited and returns only a nonce.
 - `GET /d/public/iss-elements.json` is the exact public element-set read. A query string is rejected. No build number and no credential.
 - `POST /d/installations/revoke` accepts the revoke proof, or the live token plus an assertion. The proof cannot read `/d/session`.
-- `POST /d/account/delete` requires the live token, a fresh assertion, and the primary deletion key. The spare verifier is stored at enrollment and is not accepted as the primary key.
+- `POST /d/account/delete` requires the live token, a fresh assertion, and the primary deletion key. The spare verifier is stored at enrollment and is not accepted as the primary key. The delete challenge, receipt, and deletion job are not this change.
 
-Website and owner routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list, revoke, and grant changes are `/api/owner/devices` and `/api/owner/grants`, behind the existing website Access check, so the allowlist still applies there.
+Website routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list, revoke, and grants require a verified owner subject in `ACCESS_OWNER_SUBJECTS` after the allowlist check, plus the same-origin write rule. An allowlisted person who is not an owner is refused. With the variable unset, every owner route is refused.
 
 ## Lifetimes
 
@@ -72,7 +72,7 @@ Ordinary owner revoke and sign-out mark that installation revoked. The next use 
 
 Account deletion checks the primary key, marks the generation deleted, revokes its installations, and stores a deleted-token marker that carries no account id. `/d/session` with that token is the only route that answers, with `410` and `{ "code": "account_deleted" }`. Every other route stays an empty `401`. A later enrollment of the same subject gets a new generation and a new profile. Grants of the deleted profile are removed from the device projection immediately. This does not purge published R2 objects. That purge is part of deployment.
 
-A fixture-mode Apple notification can mark current installations `provider_revoked`. `/d/session` then returns `401` and `{ "code": "provider_revoked" }`. Other routes stay an empty `401`. Account data is kept. A later verified enrollment gets a new installation. An `account-deleted` notification fences that Apple subject. Further enrollment is rejected. Cancellation of that fence is not implemented, because Apple's notifications do not prove cancellation. Outside fixture mode the notification route is closed.
+A fixture-mode Apple notification can mark current installations `provider_revoked`. A bearer alone then gets an empty `401`. `/d/session` returns `{ "code": "provider_revoked" }` only after a fresh assertion. Other routes stay an empty `401`. Account data is kept. A later verified enrollment gets a new installation. An `account-deleted` notification fences that Apple subject. Further enrollment is rejected. Cancellation of that fence is not implemented, because Apple's notifications do not prove cancellation. The production handler does not accept notifications. Apple's real signed envelope is not parsed here.
 
 ## Rate limits and quotas
 
@@ -83,13 +83,17 @@ Limits fail closed. A storage error is `503`, not a bypass. Counters can oversho
 - Assertion challenges: 30 per hour per installation.
 - Installations: 8 per account.
 - Personal targets on the device route: 200.
-- Log admission count: 500. `POST /d/api/log` checks the cap and then returns `log_settlement_closed` without storing the body. The monthly log writer is not this route.
+- Log admission count: 500. `POST /d/api/log` increments the counter for an admitted batch and then returns `log_settlement_closed` without storing the body. The monthly log writer is not this route.
+- Personal target writes go to the account that owns the profile. The installation is checked again at commit, and a withdrawn installation does not keep the write.
+- Device bodies are read with a streaming cap of 64 KiB. A larger body is rejected without buffering the rest.
 
 ## Fail closed
 
 Every `/d` path is handled by the device router. An unknown path or an unknown token is an empty `401`. The router does not fall through to the public bucket.
 
-Fixture enrollment (`DEVICE_ENROLLMENT_FIXTURES=allowed`) is refused when `ACCESS_TEAM_DOMAIN` is `https://anilsamoil.cloudflareaccess.com` or `ACCESS_AUD` is the audience published in `worker/wrangler.toml`. Tests use a different team and audience. `wrangler.toml` does not set the fixture flag. With the flag off, or on the production team, enrollment and provider notifications return `enrollment_closed` or `provider_notifications_closed` and write no account.
+Fixture enrollment is a test-only entry. It uses the `_fx/` prefix and fixture audiences that are not the website audience. The production handler forces its own realm, returns `enrollment_closed` for enrollment and notifications, and rejects a record whose realm is fixture even if the bytes were copied onto the production prefix. A production read does not look at fixture keys.
+
+An artifact read checks authorization again after the storage read, before the headers, and before each chunk. Account retirement is written down before installations are revoked and before grants are stripped, so a grantee cannot read the profile during that sweep.
 
 The website same-origin rule still applies to website writes. Device routes do not use it, because the native client has no website origin. They also do not accept a cookie or an Access JWT as a device session.
 
@@ -97,14 +101,15 @@ App Attest's certificate chain, receipt, and environment are not checked. The fi
 
 ## Review
 
-The gate matches the access rules above. The production team cannot turn fixture enrollment on by setting the flag alone. Secrets are hashed before storage, compared at fixed length, and omitted from error logs. Routes that are not implemented as real writers stay closed instead of accepting data they cannot settle. The open items below block any claim that general enrollment or deletion recovery is ready.
+The gate matches the access rules above. The production handler cannot open fixture enrollment. Secrets are hashed before storage, compared at fixed length, and omitted from error logs. Routes that are not implemented as real writers stay closed. Enrollment and WebAuthn recovery stay closed.
 
-Open before W-21:
+This change does not include the next unit. Those items stay open:
 
-- Confirm the Apple nonce claim against a disposable signed exchange.
-- Replace the P-256 fixture proof with App Attest chain and receipt checks.
-- Verify a real WebAuthn recovery credential, including the shared-store rejection.
-- Install the owner-held Sign in with Apple key outside the repository and require a client secret on the token request.
-- Parse Apple's real server-notification JWS, or keep that route closed.
-- Build the guarded log and artifact writers before accepting personal writes.
-- Keep an independent review of this note with the deployment approval.
+- The delete challenge, receipt, deletion fence, and deletion job.
+- A signed assertion counter and a signed purpose.
+- Binding Google code generation to the verified subject in one step.
+- The Apple `client_secret` and atomic issuance of the device credential.
+- Ordering of Apple's real signed notification envelope.
+- Staged enrollment and reconciliation of an account written without a returned credential.
+
+Also still open before W-21: App Attest chain and receipt checks, a verified WebAuthn recovery credential, the guarded monthly log writer, and an independent review of this note with the deployment approval.
