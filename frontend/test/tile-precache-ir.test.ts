@@ -3,10 +3,11 @@
  * satellite picking (incl. the no-coverage gaps + poles + dateline), the
  * 10-minute time flooring, and the GIBS URL shape.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { Router, RegExpRoute } from 'workbox-routing';
+import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 
 import { describe, it, expect } from 'vitest';
+import { runtimeCaching } from '../src/sw-runtime-caching';
 import {
   pickGeoIRSat,
   floorTo10MinIso,
@@ -202,10 +203,21 @@ describe('resolveGibsGeoIRFrame', () => {
       lastGood.timeIso,
     );
     expect(painted).not.toContain('opdProbe=1');
-    const vite = readFileSync(resolve(__dirname, '../vite.config.ts'), 'utf8');
-    const probeOnly = vite.search(/opdProbe=1[\s\S]{0,400}handler: 'NetworkOnly'/);
-    const gibsCache = vite.indexOf("cacheName: 'opd-tiles-gibs'");
-    expect(probeOnly).toBeGreaterThan(0);
-    expect(gibsCache).toBeGreaterThan(probeOnly);
+    const strategies = { CacheFirst, NetworkFirst, NetworkOnly };
+    const router = new Router();
+    for (const route of runtimeCaching) {
+      if (route.handler !== 'CacheFirst' && route.handler !== 'NetworkFirst' && route.handler !== 'NetworkOnly') continue;
+      if (!(route.urlPattern instanceof RegExp)) continue;
+      const handler = new strategies[route.handler]();
+      router.registerRoute(new RegExpRoute(route.urlPattern, handler, route.method ?? 'GET'));
+    }
+    const matched = (url: string) => {
+      const request = new Request(url);
+      const found = router.findMatchingRoute({ url: new URL(url), request, sameOrigin: false, event: new Event('fetch') });
+      return found.route?.handler?.constructor?.name ?? 'none';
+    };
+    const probeUrl = urls[0] ?? '';
+    expect(matched(probeUrl)).toBe('NetworkOnly');
+    expect(matched(painted)).toBe('CacheFirst');
   });
 });
