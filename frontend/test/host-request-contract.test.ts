@@ -49,7 +49,7 @@ import { lightning } from '../src/map/features/lightning';
 import { createClock } from '../src/map/map-core/clock';
 import { createMapCore } from '../src/map/map-core/core';
 import { createTrackInset } from '../src/map/adapters/maplibre/track-inset';
-import { readChunkStatus, readModuleSource } from '../src/map-import';
+import { loadFreshMapModule, readChunkStatus, readModuleSource } from '../src/map-import';
 import { fetchArtifact, fetchManifest } from '../src/manifest';
 import { probeConnectivity } from '../src/network-probe';
 import {
@@ -74,6 +74,7 @@ type Seen = {
   body: string | null;
   credentials: RequestCredentials | null;
   redirect: RequestRedirect | null;
+  signal: boolean;
 };
 
 const seen: Seen[] = [];
@@ -103,6 +104,7 @@ function installFetch(): void {
       body: typeof rawBody === 'string' ? rawBody : rawBody === null ? null : String(rawBody),
       credentials: init?.credentials ?? null,
       redirect: init?.redirect ?? null,
+      signal: Boolean(init?.signal ?? request?.signal),
     });
     if (url === '/launch/latest.json') {
       return jsonResponse({
@@ -127,6 +129,9 @@ function installFetch(): void {
     if (url.startsWith('/lightning/')) return jsonResponse({ schema: 1, sectors: [] }, 404);
     if (url.startsWith('/glyphs/')) return new Response(new Uint8Array(0), { status: 200 });
     if (url.includes('label-catalog')) return jsonResponse([]);
+    if (url.includes('/assets/shell.js')) return new Response('import "./dep.js";\n', { status: 200 });
+    if (url.includes('/assets/dep.js')) return new Response('export const dep = 1;\n', { status: 200 });
+    if (url.includes('/assets/map.js')) return new Response('export const map = 1;\n', { status: 200 });
     if (url.includes('/assets/')) return new Response('export {}\n', { status: 200 });
     return jsonResponse({ ok: true, entries: [], targets: [], count: 0 });
   }));
@@ -155,6 +160,10 @@ const target = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
+function expectTrace(rows: string[]): void {
+  expect(seen.map((row) => `${row.method} ${row.url} cache=${row.cache} signal=${row.signal}`)).toEqual(rows);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -177,6 +186,10 @@ describe('same-origin request contract', () => {
     expect(one('/v/test/top5.json')).toMatchObject({
       method: 'GET', headers: [], cache: 'force-cache', body: null, credentials: null, redirect: null,
     });
+    expectTrace([
+      'GET /manifest.json cache=no-cache signal=false',
+      'GET /v/test/top5.json cache=force-cache signal=false',
+    ]);
   });
 
   it('records the log post and the log read', async () => {
@@ -204,6 +217,7 @@ describe('same-origin request contract', () => {
       }),
       credentials: 'same-origin',
       redirect: 'manual',
+      signal: false,
     });
     expect(one('/api/log?limit=100')).toEqual({
       url: '/api/log?limit=100',
@@ -213,14 +227,20 @@ describe('same-origin request contract', () => {
       body: null,
       credentials: 'same-origin',
       redirect: 'manual',
+      signal: false,
     });
+    expectTrace([
+      'POST /api/log cache=null signal=false',
+      'GET /api/log?limit=100 cache=no-cache signal=false',
+    ]);
   });
 
   it('records the session read', async () => {
     installFetch();
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
     await resolveAccountProfile('http://localhost/').catch(() => undefined);
-    expect(one('/api/browser/session')).toMatchObject({ method: 'GET', ...sessionInit });
+    expect(one('/api/browser/session')).toMatchObject({ method: 'GET', ...sessionInit, signal: true });
+    expectTrace(['GET /api/browser/session cache=no-store signal=true']);
   });
 
   it('records profile target routes', async () => {
@@ -240,6 +260,7 @@ describe('same-origin request contract', () => {
       body: JSON.stringify({ targets: [target] }),
       credentials: 'same-origin',
       redirect: 'manual',
+      signal: false,
     });
     expect(puts).toHaveLength(2);
     expect(puts[1]).toEqual({
@@ -253,6 +274,7 @@ describe('same-origin request contract', () => {
       }),
       credentials: 'same-origin',
       redirect: 'manual',
+      signal: false,
     });
     expect(one('/api/browser/profiles/demo/targets', 'POST')).toEqual({
       url: '/api/browser/profiles/demo/targets',
@@ -262,10 +284,18 @@ describe('same-origin request contract', () => {
       body: JSON.stringify(target),
       credentials: 'same-origin',
       redirect: 'manual',
+      signal: false,
     });
     expect(one('/api/browser/profiles/demo/targets/a%20b', 'DELETE')).toMatchObject({
-      method: 'DELETE', ...sessionInit,
+      method: 'DELETE', ...sessionInit, signal: false,
     });
+    expectTrace([
+      'GET /api/browser/profiles/demo/targets cache=no-store signal=false',
+      'PUT /api/browser/profiles/demo/targets cache=no-store signal=false',
+      'PUT /api/browser/profiles/demo/targets cache=no-store signal=false',
+      'POST /api/browser/profiles/demo/targets cache=no-store signal=false',
+      'DELETE /api/browser/profiles/demo/targets/a%20b cache=no-store signal=false',
+    ]);
   });
 
   it('records kp, aurora, weather and cloud', async () => {
@@ -285,8 +315,14 @@ describe('same-origin request contract', () => {
       method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null,
     });
     expect(one('/api/cloud?lat=1.2346&lon=5.6789')).toMatchObject({
-      method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null,
+      method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null, signal: true,
     });
+    expectTrace([
+      'GET /api/kp cache=null signal=false',
+      'GET /api/aurora cache=null signal=false',
+      'GET /api/wx?lat=1.2346&lon=5.6789 cache=null signal=true',
+      'GET /api/cloud?lat=1.2346&lon=5.6789 cache=null signal=true',
+    ]);
   });
 
   it('records the launch pointer, the launch catalog and hazards', async () => {
@@ -306,7 +342,14 @@ describe('same-origin request contract', () => {
     expect(one('/launch/v/r1.json')).toMatchObject({ method: 'GET', cache: 'force-cache', ...launchInit });
     expect(one('/launch/catalog/latest.json')).toMatchObject({ method: 'GET', cache: 'no-store', ...launchInit });
     expect(one('/launch/catalog/v/c1.json')).toMatchObject({ method: 'GET', cache: 'force-cache', ...launchInit });
-    expect(one('/hazards/v2/launches.json')).toMatchObject({ method: 'GET', cache: 'no-store', ...launchInit });
+    expect(one('/hazards/v2/launches.json')).toMatchObject({ method: 'GET', cache: 'no-store', ...launchInit, signal: false });
+    expectTrace([
+      'GET /launch/latest.json cache=no-store signal=true',
+      'GET /launch/v/r1.json cache=force-cache signal=true',
+      'GET /launch/catalog/latest.json cache=no-store signal=true',
+      'GET /launch/catalog/v/c1.json cache=force-cache signal=true',
+      'GET /hazards/v2/launches.json cache=no-store signal=false',
+    ]);
   });
 
   it('records the lightning feed', async () => {
@@ -318,8 +361,9 @@ describe('same-origin request contract', () => {
       expect(seen.some((row) => row.url === '/lightning/latest.json')).toBe(true);
     });
     expect(one('/lightning/latest.json')).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
+      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
     });
+    expectTrace(['GET /lightning/latest.json cache=no-store signal=true']);
   });
 
   it('records the connectivity probe', async () => {
@@ -327,14 +371,16 @@ describe('same-origin request contract', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     await probeConnectivity();
     expect(one('/__opd_probe?_probe=1700000000000')).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
+      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
     });
+    expectTrace(['GET /__opd_probe?_probe=1700000000000 cache=no-store signal=true']);
   });
 
   it('records the access session probe', async () => {
     installFetch();
     const { isAccessSessionExpired } = await import('../src/main');
     await isAccessSessionExpired();
+    expectTrace(['GET /api/app cache=no-store signal=false']);
     expect(one('/api/app')).toEqual({
       url: '/api/app',
       method: 'GET',
@@ -343,6 +389,7 @@ describe('same-origin request contract', () => {
       body: null,
       credentials: 'include',
       redirect: 'manual',
+      signal: false,
     });
   });
 
@@ -380,30 +427,59 @@ describe('same-origin request contract', () => {
     }).catch(() => undefined);
     await vi.waitFor(() => {
       const catalogs = seen.filter((row) => row.url.includes('label-catalog'));
-      expect(catalogs.length).toBeGreaterThanOrEqual(2);
+      expect(catalogs).toHaveLength(2);
     });
-    expect(one('/glyphs/Open%20Sans%20Regular/0-255.pbf')).toMatchObject({
-      method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null,
+    const glyph = seen.find((row) => row.url === '/glyphs/Open%20Sans%20Regular/0-255.pbf');
+    expect(glyph).toEqual({
+      url: '/glyphs/Open%20Sans%20Regular/0-255.pbf',
+      method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null, signal: false,
     });
     const catalogs = seen.filter((row) => row.url.includes('label-catalog'));
-    const near = catalogs.find((row) => row.url.includes('label-catalog.json') && !row.url.includes('towns'));
-    const towns = catalogs.find((row) => row.url.includes('label-catalog-towns.json'));
-    expect(near).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
-    });
-    expect(towns).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
-    });
-    const chunk = 'http://127.0.0.1/assets/map-chunk.js';
-    await readChunkStatus(chunk, 1000, '7');
-    await readModuleSource(chunk).catch(() => undefined);
-    expect(one(`${chunk}?map-probe=7`)).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
-    });
-    expect(one(chunk)).toMatchObject({
-      method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null,
-    });
+    expect(catalogs.map((row) => row.url)).toEqual([
+      catalogs[0]?.url,
+      catalogs[1]?.url,
+    ]);
+    expect(catalogs.every((row) => row.signal === false && row.cache === 'no-store' && row.method === 'GET')).toBe(true);
+    expect(catalogs[0]?.url.endsWith('/label-catalog.json')).toBe(true);
+    expect(catalogs[1]?.url.endsWith('/label-catalog-towns.json')).toBe(true);
+    const beforeRecovery = seen.length;
+    const chunk = new URL('/assets/map-chunk.js', location.origin).href;
+    const retryQualified = `${chunk}?map-retry=9`;
+    await readChunkStatus(retryQualified, 1000, '7');
+    await readModuleSource(chunk);
+    const recovery = seen.slice(beforeRecovery);
+    const probe = new URL(retryQualified);
+    probe.searchParams.set('map-probe', '7');
+    expect(recovery.map((row) => ({ url: row.url, signal: row.signal, cache: row.cache, method: row.method }))).toEqual([
+      { url: probe.href, signal: true, cache: 'no-store', method: 'GET' },
+      { url: chunk, signal: true, cache: 'no-store', method: 'GET' },
+    ]);
+    expect([...probe.searchParams.keys()]).toEqual(['map-retry', 'map-probe']);
+    expectTrace([
+      'GET /glyphs/Open%20Sans%20Regular/0-255.pbf cache=null signal=false',
+      `GET ${location.origin}/src/iss-view/label-catalog.json cache=no-store signal=false`,
+      `GET ${location.origin}/src/iss-view/label-catalog-towns.json cache=no-store signal=false`,
+      `GET ${probe.href} cache=no-store signal=true`,
+      `GET ${chunk} cache=no-store signal=true`,
+    ]);
     inset.destroy();
     renderer.destroy();
+  });
+
+  it('records the shell graph and the retry read in order', async () => {
+    installFetch();
+    const shell = new URL('/assets/shell.js', location.origin).href;
+    const dep = new URL('/assets/dep.js', location.origin).href;
+    const entry = new URL('/assets/map.js', location.origin).href;
+    await loadFreshMapModule(entry, '11', shell).catch((error: unknown) => {
+      expect(String(error)).toContain('blob:');
+    });
+    const retry = new URL(entry);
+    retry.searchParams.set('map-retry', '11');
+    expect(seen.map((row) => ({ url: row.url, signal: row.signal, cache: row.cache, method: row.method }))).toEqual([
+      { url: shell, signal: true, cache: 'no-store', method: 'GET' },
+      { url: dep, signal: true, cache: 'no-store', method: 'GET' },
+      { url: retry.href, signal: true, cache: 'no-store', method: 'GET' },
+    ]);
   });
 });
