@@ -450,6 +450,8 @@ async function createAccount(
       return store({ account_id: account.account_id, generation, apple_deleted: false }, 'ok');
     });
     if (!linked.ok) continue;
+    const indexed = await mutate<string, 'ok'>(env.CALIB, `_device/profile/${name}`, (current) => current ? stop('ok') : store(account.account_id, 'ok'));
+    if (!indexed.ok) continue;
     if (!await appendIndex(env.CALIB, '_device/index/accounts', account.account_id)) return reply({ error: 'quota' }, 429);
     return issueInstallation(env, account, publicKey, issuedAt);
   }
@@ -781,10 +783,24 @@ function parseTargets(value: unknown): TargetRow[] | null {
   return rows;
 }
 
+async function installationLive(env: DeviceEnv, device: LiveDevice): Promise<boolean> {
+  const current = await readJson<InstallationRow>(env.CALIB, `_device/install/${device.installation.device_id}`);
+  return Boolean(current && !current.revoked && !current.provider_revoked);
+}
+
+function holdsProfile(account: AccountRow, name: string): boolean {
+  return account.profile.name === name || account.grants.some((grant) => grant.name === name);
+}
+
 async function handleTargets(request: Request, env: DeviceEnv, device: LiveDevice, name: string, bytes: Uint8Array): Promise<Response> {
-  if (!isValidProfileName(name) || !granted(device.account).includes(name)) return empty(404);
+  if (!isValidProfileName(name) || !holdsProfile(device.account, name)) return empty(404);
+  if (!await installationLive(env, device)) return empty(401);
+  const ownerId = await readJson<string>(env.CALIB, `_device/profile/${name}`);
+  if (!ownerId) return empty(404);
+  const owner = await readJson<AccountRow>(env.CALIB, `_device/account/${ownerId}`);
+  if (!owner || owner.deleted || owner.profile.name !== name) return empty(404);
+  const targets = owner.targets_by_profile[name] ?? [];
   if (request.method === 'GET' || request.method === 'HEAD') {
-    const targets = device.account.targets_by_profile[name] ?? [];
     const response = reply({ targets });
     return request.method === 'HEAD' ? new Response(null, { status: 200, headers: response.headers }) : response;
   }
@@ -792,17 +808,23 @@ async function handleTargets(request: Request, env: DeviceEnv, device: LiveDevic
   const body = jsonObject(bytes);
   if (!body || Object.keys(body).length !== 1) return reply({ error: 'malformed' }, 400);
   if (Array.isArray(body.targets) && body.targets.length > MAX_TARGETS) return reply({ error: 'quota' }, 429);
-  const targets = parseTargets(body.targets);
-  if (!targets) return reply({ error: 'malformed' }, 400);
-  const saved = await mutate<AccountRow, 'ok' | 'reject'>(env.CALIB, `_device/account/${device.account.account_id}`, (current) => {
-    if (!current || current.deleted || !granted(current).includes(name)) return stop('reject');
-    const next = { ...current.targets_by_profile, [name]: targets };
+  const nextTargets = parseTargets(body.targets);
+  if (!nextTargets) return reply({ error: 'malformed' }, 400);
+  const key = `_device/account/${ownerId}`;
+  const saved = await mutate<AccountRow, 'ok' | 'reject'>(env.CALIB, key, (current) => {
+    if (!current || current.deleted || current.profile.name !== name) return stop('reject');
+    const next = { ...current.targets_by_profile, [name]: nextTargets };
     const total = Object.values(next).reduce((sum, rows) => sum + rows.length, 0);
     if (total > MAX_TARGETS) return stop('reject');
     return store({ ...current, targets_by_profile: next }, 'ok');
   });
   if (!saved.ok) return reply({ error: 'rejected' }, 401);
-  return reply({ ok: true, targets });
+  const caller = await readJson<AccountRow>(env.CALIB, `_device/account/${device.account.account_id}`);
+  if (!await installationLive(env, device) || !caller || caller.deleted || !holdsProfile(caller, name)) {
+    await mutate<AccountRow, 'ok'>(env.CALIB, key, (current) => current ? store({ ...current, targets_by_profile: { ...current.targets_by_profile, [name]: targets } }, 'ok') : stop('ok'));
+    return empty(401);
+  }
+  return reply({ ok: true, targets: nextTargets });
 }
 
 async function handleLog(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {

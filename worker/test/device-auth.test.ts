@@ -416,6 +416,53 @@ describe('device access', () => {
     expect(counted.status).toBe(429);
   });
 
+  it('writes a granted target on the profile owner and refuses it if the installation is withdrawn before commit', async () => {
+    const owner = await googleEnroll('owner-crew@example.com', 'owner-crew');
+    const grantee = await googleEnroll('grant-crew@example.com', 'grant-crew');
+    const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+    const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ account_id: string; profile: string }> };
+    const ownerAccount = listed.devices.find((device) => device.profile === owner.body!.profile.name);
+    const granteeAccount = listed.devices.find((device) => device.profile === grantee.body!.profile.name);
+    expect(ownerAccount && granteeAccount).toBeTruthy();
+    const headers = { 'cf-access-jwt-assertion': ownerJwt, origin, 'content-type': 'application/json' };
+    expect((await call('/api/owner/grants', headers, JSON.stringify({
+      account_id: granteeAccount!.account_id, profile: { name: owner.body!.profile.name, displayName: 'Owner' },
+    }), 'POST')).status).toBe(200);
+    const profile = owner.body!.profile.name;
+    const shared = { id: 'personal:shared', name: 'Shared', lat: 1, lon: 2 };
+    expect((await protectedCall(grantee.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [shared] }))).status).toBe(200);
+    expect(await (await protectedCall(owner.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [shared] });
+    expect(await (await protectedCall(grantee.body!.token, 'GET', `/d/profiles/${grantee.body!.profile.name}/targets`)).json()).toEqual({ targets: [] });
+    let release = () => {};
+    let markEntered = () => {};
+    const entered = new Promise<void>((resolve) => { markEntered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: unknown) => Promise<unknown> };
+    const original = bucket.put.bind(bucket);
+    bucket.put = async (key: string, body: string, options?: unknown) => {
+      if (armed && key === `_device/account/${ownerAccount!.account_id}` && body.includes('personal:raced')) {
+        armed = false;
+        markEntered();
+        await gate;
+      }
+      return original(key, body, options);
+    };
+    const pending = protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [{ id: 'personal:raced', name: 'Raced', lat: 0, lon: 0 }] }));
+    await entered;
+    const installKey = [...records.keys()].find((key) => {
+      if (!key.startsWith('_device/install/')) return false;
+      return (JSON.parse(records.get(key)!.body) as { account_id: string }).account_id === ownerAccount!.account_id;
+    });
+    const stored = records.get(installKey!)!;
+    const installation = JSON.parse(stored.body) as { provider_revoked: boolean };
+    installation.provider_revoked = true;
+    records.set(installKey!, { body: JSON.stringify(installation), etag: stored.etag });
+    release();
+    expect((await pending).status).toBe(401);
+    expect(await (await protectedCall(grantee.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [shared] });
+  });
+
   it('rejects a copied assertion, a replay, and an unknown device route', async () => {
     const generated = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
     if (!('privateKey' in generated)) throw new Error('expected a key pair');
