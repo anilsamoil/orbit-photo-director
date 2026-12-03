@@ -91,11 +91,9 @@ Device access lets the app sync without the website session cookie. The W-20 sec
 - If offline Esri layers are needed, confirm permission for the exact sources, prefetch method, and retention. Use the licensed baseline until permission is recorded. See [D-7 and the Esri rights question](../designs/ios-app.md#esri-rights).
 - When to start the crew rollout. G5 requires fourteen days of orbit use with no lockout or lost log.
 
-<a id="7a-log-retention-policy"></a>
+## 7a. Log retention policy
 
-## 7a. Log retention policy proposal
-
-The owner recorded the retention and deletion defaults on 2026-12-01. See the [2026-12-01 decision](DECISIONS.md).
+The owner recorded the retention and deletion defaults on 2026-12-01. See the [2026-12-01 decision](DECISIONS.md#2026-12-01-decision).
 
 On account deletion, delete that account's data and its contributions to shared profiles. Restrict access to older records while verifying who created them. Cap backup and operational-log retention at 30 days. A legally required retention exception is not stated: no basis, affected records, start event, or exact deadline was recorded.
 
