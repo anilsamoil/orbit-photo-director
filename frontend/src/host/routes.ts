@@ -51,17 +51,39 @@ function parseRoutes(raw: unknown): RouteRow[] {
 
 export const ROUTES: readonly RouteRow[] = parseRoutes(table);
 
-export function requestPath(input: string): { pathname: string; query: string[] } {
-  const raw = input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file:')
-    ? new URL(input)
-    : new URL(input, 'http://snap.local');
-  return {
-    pathname: raw.pathname,
-    query: [...raw.searchParams.keys()],
-  };
+const NONCE = /^\d{1,20}$/;
+
+function pageOrigin(): string {
+  if (typeof location !== 'undefined' && location.origin && location.origin !== 'null') return location.origin;
+  return 'http://snap.local';
+}
+
+function queryPairs(search: string): [string, string][] {
+  const raw = search.startsWith('?') ? search.slice(1) : search;
+  if (!raw) return [];
+  return raw.split('&').filter((part) => part.length > 0).map((part) => {
+    const eq = part.indexOf('=');
+    const key = decodeURIComponent(eq === -1 ? part : part.slice(0, eq));
+    const value = decodeURIComponent(eq === -1 ? '' : part.slice(eq + 1).replaceAll('+', ' '));
+    return [key, value];
+  });
+}
+
+export function requestPath(input: string): { pathname: string; query: string[] } | null {
+  const parts = requestParts(input);
+  if (!parts) return null;
+  return { pathname: parts.pathname, query: parts.pairs.map(([key]) => key) };
+}
+
+function requestParts(input: string): { pathname: string; pairs: [string, string][] } | null {
+  const absolute = input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file:');
+  const url = absolute ? new URL(input) : new URL(input, pageOrigin());
+  if (absolute && url.origin !== pageOrigin()) return null;
+  return { pathname: url.pathname, pairs: queryPairs(url.search) };
 }
 
 function segmentMatches(pattern: string, value: string): boolean {
+  if (pattern === ':profile') return /^[A-Za-z0-9_-]{1,64}$/.test(value);
   if (pattern.startsWith(':')) return value.length > 0;
   if (!pattern.includes('*')) return pattern === value;
   const expression = new RegExp(`^${pattern.split('*').map(escapeRegExp).join('[^/]*')}$`);
@@ -87,16 +109,29 @@ export function pathMatches(pattern: string, pathname: string): boolean {
   return expected.every((part, index) => segmentMatches(part, actual[index] ?? ''));
 }
 
+function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
+  const keys = pairs.map(([key]) => key);
+  if (new Set(keys).size !== keys.length) return false;
+  return pairs.every(([key, value]) => {
+    if (!row.query.includes(key)) return false;
+    if (key === 'map-probe' || key === 'map-retry') return NONCE.test(value);
+    if (key === 'map-chunk') return value === '1';
+    return true;
+  });
+}
+
 export function classifyPath(input: string): RouteRow | null {
-  const { pathname } = requestPath(input);
-  return ROUTES.find((row) => pathMatches(row.path, pathname)) ?? null;
+  const parts = requestParts(input);
+  if (!parts) return null;
+  return ROUTES.find((row) => pathMatches(row.path, parts.pathname)) ?? null;
 }
 
 export function classifyRequest(input: string, method = 'GET'): RouteRow | null {
-  const { pathname, query } = requestPath(input);
+  const parts = requestParts(input);
+  if (!parts) return null;
   return ROUTES.find((row) => (
     row.methods.includes(method.toUpperCase())
-    && pathMatches(row.path, pathname)
-    && query.every((key) => row.query.includes(key))
+    && pathMatches(row.path, parts.pathname)
+    && queryAllowed(row, parts.pairs)
   )) ?? null;
 }

@@ -1,4 +1,4 @@
-import { sameOriginFetch } from './host/request';
+import { sameOriginFetch } from './host/facade';
 
 /** Aurora (Kp index) topbar widget — V4-P2 v1.
  *

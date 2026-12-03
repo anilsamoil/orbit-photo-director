@@ -6,6 +6,8 @@
  * refreshes every 60s. The map view is loaded lazily when the user toggles to it.
  */
 
+import './host/install-browser';
+import { hostRequest } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
@@ -213,8 +215,7 @@ function setAuthBanner(state: BannerState): void {
 async function isAccessSessionExpired(): Promise<boolean> {
   accessProbeUnknown = false;
   try {
-    const { browserRequest } = await import('./host/request');
-    const r = await browserRequest(ACCESS_REAUTH_PATH, {
+    const r = await hostRequest(ACCESS_REAUTH_PATH, {
       method: 'GET',
       redirect: 'manual',
       cache: 'no-store',

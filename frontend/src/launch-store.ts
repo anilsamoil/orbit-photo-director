@@ -1,4 +1,4 @@
-import { sameOriginFetch } from './host/request';
+import { sameOriginFetch } from './host/facade';
 import { parseLaunchArtifact, parseLaunchPointer, type LaunchArtifact, type LaunchCatalog, type LaunchPointer } from './launch-schema';
 
 export const LAUNCH_STORAGE_KEY = 'opd-launch-v2';

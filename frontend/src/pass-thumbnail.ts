@@ -28,7 +28,8 @@
  *  of operator input.
  */
 
-import { catalogueTileUrl, tileTemplate } from './host/tiles';
+import { hostTileUrl } from './host/facade';
+import { tileLayer, tileTemplate } from './host/tiles';
 import { fillTileUrl } from './tile-precache';
 import type { PassEntry, Track } from './types';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
@@ -61,7 +62,7 @@ export const PASS_SAMPLE_STEP_SECONDS = 30;
 /** Build the Esri World Imagery tile URL for a (z, x, y) triple.
  *  Same source as the main Map tab's clouds-off basemap (visual consistency). */
 export function esriImageryTileUrl(z: number, x: number, y: number): string {
-  return fillTileUrl(catalogueTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y);
+  return fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y);
 }
 
 /** Build the Esri reference-labels tile URL (place names + boundaries +
@@ -69,7 +70,7 @@ export function esriImageryTileUrl(z: number, x: number, y: number): string {
  *  🏷️ labels overlay. Composited as a transparent layer over the imagery
  *  tile so the operator can name what they're looking at. */
 export function esriReferenceTileUrl(z: number, x: number, y: number): string {
-  return fillTileUrl(catalogueTileUrl('esri-labels', tileTemplate('esri-labels')), z, x, y);
+  return fillTileUrl(hostTileUrl('esri-labels', tileTemplate('esri-labels')), z, x, y);
 }
 
 /** Convert (lon, lat) → fractional (x, y) tile coordinates at zoom z.
@@ -415,7 +416,7 @@ export function renderPassThumbnail(
   // Esri attribution (ToS requirement; free-tier non-commercial use).
   const attr = document.createElement('div');
   attr.className = 'pass-thumbnail-attribution';
-  attr.textContent = '© Esri, Maxar, Earthstar Geographics';
+  attr.textContent = `© ${tileLayer('esri-imagery').attribution}`;
   wrap.appendChild(attr);
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the

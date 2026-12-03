@@ -32,8 +32,11 @@ export type TileLayerId =
   | 'gibs-true-color'
   | 'gibs-blue-marble'
   | 'gibs-black-marble'
-  | 'gibs-geo-ir'
-  | 'realearth-geo-ir'
+  | 'goes-east-ir'
+  | 'goes-west-ir'
+  | 'himawari-ir'
+  | 'meteosat-ir'
+  | 'gibs-hls'
   | 'fcst-clouds'
   | 'natural-earth-coastline';
 
@@ -48,10 +51,13 @@ export interface Host {
   on(event: HostEvent, cb: () => void): () => void;
   snapshot: { read(): Snapshot | null; write(s: Snapshot): boolean; clear(): void };
   outbox: {
-    enqueue(p: CalibPayload): Promise<void>;
+    enqueue(p: CalibPayload, scope?: { key: string; profile?: string }): Promise<void>;
     count(): number;
-    drain(): Promise<number>;
+    drain(baseUrl?: string): Promise<number>;
     list(): CalibPayload[];
   };
   tileUrl(layer: TileLayerId, upstream: string): string;
+  layerEnabled(layer: TileLayerId): boolean;
+  prefetchAllowed(layer: TileLayerId): boolean;
+  cacheAdmission(layer: TileLayerId): boolean;
 }

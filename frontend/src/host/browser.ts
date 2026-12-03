@@ -1,16 +1,14 @@
 import { probeConnectivity } from '../network-probe';
-import { browserRequest } from './request';
 import type { CalibPayload } from '../types';
-import type { Host, HostEvent, HostRequestInit, TileLayerId } from './types';
-import { drainOutbox, enqueue, count, list } from './outbox-store';
+import type { HostPort } from './facade';
+import { drainOutbox, enqueue, enqueueIn, count, list } from './outbox-store';
 import { clearSnapshot, readSnapshot, writeSnapshot } from './snapshot-store';
-import { catalogueTileUrl } from './tiles';
+import { cacheAdmissionOn, catalogueTileUrl, layerEnabledOn, prefetchAllowedOn, tileLayer } from './tiles';
+import type { TileLayerId } from './types';
 
-export const browserHost: Host = {
-  kind: 'browser',
-  capabilities: new Set(['plans.v1', 'tiles.v1']),
-  request(path: string, init?: HostRequestInit): Promise<Response> {
-    return browserRequest(path, init);
+export const browserHost: HostPort = {
+  request(path, init) {
+    return fetch(path, init);
   },
   online(): boolean {
     return typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -18,7 +16,7 @@ export const browserHost: Host = {
   probe(): Promise<boolean> {
     return probeConnectivity();
   },
-  on(event: HostEvent, cb: () => void): () => void {
+  on(event, cb) {
     if (event !== 'connectivity' || typeof window === 'undefined') return () => {};
     const listener = () => cb();
     window.addEventListener('online', listener);
@@ -34,15 +32,25 @@ export const browserHost: Host = {
     clear: () => clearSnapshot(),
   },
   outbox: {
-    enqueue(payload: CalibPayload): Promise<void> {
-      enqueue(payload);
+    enqueue(payload: CalibPayload, scope?: { key: string; profile?: string }): Promise<void> {
+      if (scope) enqueueIn(payload, scope);
+      else enqueue(payload);
       return Promise.resolve();
     },
     count,
-    drain: () => drainOutbox(),
+    drain: (baseUrl?: string) => drainOutbox(baseUrl),
     list,
   },
   tileUrl(layer: TileLayerId, upstream: string): string {
     return catalogueTileUrl(layer, upstream);
+  },
+  layerEnabled(layer: TileLayerId): boolean {
+    return layerEnabledOn('browser', tileLayer(layer));
+  },
+  prefetchAllowed(layer: TileLayerId): boolean {
+    return prefetchAllowedOn('browser', tileLayer(layer));
+  },
+  cacheAdmission(layer: TileLayerId): boolean {
+    return cacheAdmissionOn('browser', tileLayer(layer));
   },
 };

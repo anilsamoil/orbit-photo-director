@@ -1,4 +1,4 @@
-import { browserRequest } from '../../../host/request';
+import { hostRequest } from '../../../host/facade';
 import type { MapFeature } from '../../map-core/feature';
 import { flashFeatures, observationLabel, parseLightningFeed, STALE_MS, type LightningFeed } from './feed';
 
@@ -61,7 +61,7 @@ export const lightning: MapFeature = {
       request = controller;
       const timeout = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await browserRequest('/lightning/latest.json', { cache: 'no-store', signal: controller.signal });
+        const response = await hostRequest('/lightning/latest.json', { cache: 'no-store', signal: controller.signal });
         if (!response.ok) throw new Error('GLM feed unavailable');
         const parsed = parseLightningFeed(await response.json(), core.clock.now());
         if (request !== controller) return;

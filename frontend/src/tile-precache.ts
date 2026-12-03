@@ -24,15 +24,17 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
-import { catalogueTileUrl, tileTemplate } from './host/tiles';
-import { BLACK_MARBLE_2016_TEMPLATE, BLUE_MARBLE_TEMPLATE } from './iss-g1/lighting';
+import { hostTileUrl, installedHost } from './host/facade';
+import { tileTemplate } from './host/tiles';
+import type { TileLayerId } from './host/types';
+import { blackMarbleTemplate, blueMarbleTemplate } from './iss-g1/lighting';
 import type { PassEntry } from './types';
 
 /** GIBS true-color tile URL pattern. {date} is replaced per render.
  *  Lives here (not map.ts) so main.ts can call it without dragging in
  *  the heavy MapLibre import. map.ts re-imports from here. */
 export function gibsTrueColorUrl(dateIso: string): string {
-  return catalogueTileUrl('gibs-true-color', tileTemplate('gibs-true-color').replaceAll('{date}', dateIso));
+  return hostTileUrl('gibs-true-color', tileTemplate('gibs-true-color').replaceAll('{date}', dateIso));
 }
 
 /** Yesterday's date in YYYY-MM-DD; today's GIBS product may not be
@@ -43,7 +45,7 @@ export function yesterdayIso(): string {
 }
 
 export function gibsBlueMarbleUrl(): string {
-  return BLUE_MARBLE_TEMPLATE;
+  return blueMarbleTemplate();
 }
 
 /** Static VIIRS Black Marble snapshots: GIBS publishes 2012 and 2016 only.
@@ -52,7 +54,7 @@ export function gibsBlueMarbleUrl(): string {
  *  opaque navy background, removed by the local viirs-alpha protocol.
  *  Level8 is the native tile ceiling; larger map zooms add no source detail. */
 export function gibsBlackMarbleUrl(yearIso: string): string {
-  return catalogueTileUrl('gibs-black-marble', tileTemplate('gibs-black-marble').replaceAll('{year}', yearIso));
+  return hostTileUrl('gibs-black-marble', tileTemplate('gibs-black-marble').replaceAll('{year}', yearIso));
 }
 
 /** Maxzoom for the static VIIRS Black Marble composite (GIBS).
@@ -124,23 +126,34 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
   return floorTo10MinIso(nowMs - 30 * 60_000);
 }
 
-/** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
-export function gibsGeoIRUrl(layer: string, timeIso: string): string {
-  return catalogueTileUrl(
-    'gibs-geo-ir',
-    tileTemplate('gibs-geo-ir').replaceAll('{layer}', layer).replaceAll('{time}', timeIso),
-  );
+const GEO_IR_ID: Record<string, TileLayerId> = {
+  'GOES-East_ABI_Band13_Clean_Infrared': 'goes-east-ir',
+  'GOES-West_ABI_Band13_Clean_Infrared': 'goes-west-ir',
+  'Himawari_AHI_Band13_Clean_Infrared': 'himawari-ir',
+};
+
+export function geoIRLayerId(sat: { source: string; layer: string }): TileLayerId | null {
+  if (sat.source === 'realearth') return sat.layer === 'Met11-SEVIRI-FD-BAND09-enh' ? 'meteosat-ir' : null;
+  return GEO_IR_ID[sat.layer] ?? null;
 }
 
-/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. Omitting the
- *  time serves the LATEST frame; the cache-bust param (rolls every 10 min)
- *  forces a refresh without pinning a stale frame, since RealEarth always
- *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
+export function geoIRLayerEnabled(sat: { source: string; layer: string }): boolean {
+  const id = geoIRLayerId(sat);
+  return id !== null && installedHost().layerEnabled(id);
+}
+
+/** GIBS geostationary Band-13 Clean-IR tile URL for one satellite product and time. */
+export function gibsGeoIRUrl(layer: string, timeIso: string): string {
+  const id = GEO_IR_ID[layer];
+  if (!id) throw new Error(`unknown geo-IR layer ${layer}`);
+  return hostTileUrl(id, tileTemplate(id).replaceAll('{time}', timeIso));
+}
+
+/** RealEarth (SSEC) web-mercator tile URL for Meteosat. The cache-bust param
+ *  rolls every 10 min so the newest frame is fetched without pinning a stale one. */
 export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
-  return catalogueTileUrl(
-    'realearth-geo-ir',
-    tileTemplate('realearth-geo-ir').replaceAll('{product}', product).replaceAll('{cache}', encodeURIComponent(cacheBust)),
-  );
+  if (product !== 'Met11-SEVIRI-FD-BAND09-enh') throw new Error(`unknown RealEarth product ${product}`);
+  return hostTileUrl('meteosat-ir', tileTemplate('meteosat-ir').replaceAll('{cache}', encodeURIComponent(cacheBust)));
 }
 
 /** Tile URL for a geo-IR satellite at a rolling time. GIBS uses the time as the
@@ -221,7 +234,7 @@ export async function resolveGibsGeoIRFrame(
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
-  if (!sat) return { status: 'unavailable' };
+  if (!sat || !geoIRLayerEnabled(sat)) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.lon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
@@ -245,10 +258,9 @@ export const PRECACHE_TARGET_COUNT = 3;
  *  GIBS caps at z9 so z10 GIBS will overzoom from z9 (still cached). */
 export const PRECACHE_ZOOM_LEVELS = [6, 8, 10];
 
-const ESRI_DARK_GRAY_TILE = catalogueTileUrl('esri-dark', tileTemplate('esri-dark'));
-
-function darkBasemapTileUrl(z: number, x: number, y: number): string {
-  return fillTileUrl(ESRI_DARK_GRAY_TILE, z, x, y);
+function darkBasemapTileUrl(z: number, x: number, y: number): string | null {
+  if (!installedHost().prefetchAllowed('esri-dark')) return null;
+  return fillTileUrl(hostTileUrl('esri-dark', tileTemplate('esri-dark')), z, x, y);
 }
 
 /** GIBS maxzoom matches the source's `maxzoom` in map.ts buildStyle().
@@ -299,10 +311,12 @@ export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: strin
     if (!Number.isFinite(p.target_lat) || !Number.isFinite(p.target_lon)) continue;
     for (const z of PRECACHE_ZOOM_LEVELS) {
       const { x, y } = lonLatToTile(p.target_lon, p.target_lat, z);
-      urls.push(darkBasemapTileUrl(z, x, y));
+      const dark = darkBasemapTileUrl(z, x, y);
+      if (dark) urls.push(dark);
       // GIBS tiles at z>maxzoom overzoom from the maxzoom tile (we set
       // the same maxzoom in map.ts). Pre-caching the source-zoom tile
       // means the overzoom path during LOS finds it cached.
+      if (!installedHost().prefetchAllowed('gibs-true-color')) continue;
       const gibsZ = Math.min(z, GIBS_MAX_ZOOM);
       const gibsTile = lonLatToTile(p.target_lon, p.target_lat, gibsZ);
       urls.push(fillTileUrl(gibsTileUrlPattern, gibsZ, gibsTile.x, gibsTile.y));
@@ -378,15 +392,13 @@ export function buildWorldBaseUrls(): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x++) {
       for (let y = 0; y < n; y++) {
-        urls.push(darkBasemapTileUrl(z, x, y));
+        const dark = darkBasemapTileUrl(z, x, y);
+        if (dark) urls.push(dark);
       }
     }
   }
   return urls;
 }
-
-/** Esri World Imagery tile template ({z}/{y}/{x}); matches map.ts buildStyle. */
-const ESRI_IMAGERY_TILE = catalogueTileUrl('esri-imagery', tileTemplate('esri-imagery'));
 
 /** Build z0-3 world tiles for the SWITCHABLE layers: Esri imagery (the
  *  clouds-OFF basemap), the GIBS true-color cloud overlay, and VIIRS
@@ -404,9 +416,11 @@ export function buildWorldOverlayUrls(): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x++) {
       for (let y = 0; y < n; y++) {
-        urls.push(fillTileUrl(ESRI_IMAGERY_TILE, z, x, y));
-        urls.push(fillTileUrl(cloudsPattern, z, x, y));
-        urls.push(fillTileUrl(viirsPattern, z, x, y));
+        if (installedHost().prefetchAllowed('esri-imagery')) {
+          urls.push(fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y));
+        }
+        if (installedHost().prefetchAllowed('gibs-true-color')) urls.push(fillTileUrl(cloudsPattern, z, x, y));
+        if (installedHost().prefetchAllowed('gibs-black-marble')) urls.push(fillTileUrl(viirsPattern, z, x, y));
       }
     }
   }
@@ -430,8 +444,8 @@ export function buildIssStaticUrls(maxZoom: number): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x += 1) {
       for (let y = 0; y < n; y += 1) {
-        urls.push(fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y));
-        urls.push(fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y));
+        if (installedHost().prefetchAllowed('gibs-blue-marble')) urls.push(fillTileUrl(blueMarbleTemplate(), z, x, y));
+        if (installedHost().prefetchAllowed('gibs-black-marble')) urls.push(fillTileUrl(blackMarbleTemplate(), z, x, y));
       }
     }
   }

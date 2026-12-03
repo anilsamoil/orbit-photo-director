@@ -226,6 +226,24 @@
       "body": "none"
     },
     {
+      "id": "service-worker",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/sw.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "service-worker-register",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/registerSW.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
       "id": "bundled-script",
       "class": "bundled",
       "methods": ["GET"],
@@ -276,6 +294,15 @@
       "methods": ["GET"],
       "path": "/",
       "query": ["u", "map-chunk", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "profile-shell",
+      "class": "navigation",
+      "methods": ["GET"],
+      "path": "/:profile",
+      "query": [],
       "headers": [],
       "body": "none"
     }

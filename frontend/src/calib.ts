@@ -7,14 +7,11 @@ import type { CalibAction, CalibPayload } from './types';
 import { getCurrentProfile } from './main';
 import { DEFAULT_PROFILE_NAME } from './profile';
 import { getAccountProfile } from './profile-session';
-import { browserRequest } from './host/request';
+import { hostRequest, installedHost } from './host/facade';
 import {
   clearQueue as clearStoredQueue,
   currentContext,
-  drainOutbox,
-  enqueueIn,
   inContext,
-  list,
   readFor,
   setOutboxDrain,
   writeFor,
@@ -82,7 +79,7 @@ async function sendCalib(
   const token = account ? null : getToken();
   const dedupe = payload.dedupe_key ?? makeDedupeKey(payload);
   const body = { ...payload, dedupe_key: dedupe };
-  const keep = () => { if (queueFailures) enqueueIn(body, context); };
+  const keep = () => { if (queueFailures) void installedHost().outbox.enqueue(body, context); };
   if (account && payload.profile !== account.name) {
     keep();
     return { ok: false, reason: 'profile_mismatch' };
@@ -92,7 +89,7 @@ async function sendCalib(
     return { ok: false, reason: 'sign_in_required' };
   }
   try {
-    const resp = await browserRequest(`${baseUrl}/api/log`, {
+    const resp = await hostRequest(`${baseUrl}/api/log`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'manual',
@@ -142,10 +139,8 @@ export function queuedCalibCount(): number {
 }
 
 /** Drain queued calibrations on page load. Returns how many were sent successfully. */
-let drainPromise: Promise<number> | null = null;
 export function drainQueue(baseUrl = ''): Promise<number> {
-  if (baseUrl !== '') return drainQueued(baseUrl);
-  return drainOutbox();
+  return installedHost().outbox.drain(baseUrl);
 }
 
 async function drainQueued(baseUrl: string): Promise<number> {
@@ -203,11 +198,11 @@ export function buildPayload(
 // ----- queue helpers (exported for tests) -----
 
 export function enqueue(p: CalibPayload): void {
-  enqueueIn(p, currentContext());
+  void installedHost().outbox.enqueue(p);
 }
 
 export function readQueue(): CalibPayload[] {
-  return list();
+  return installedHost().outbox.list();
 }
 
 export function writeQueue(q: CalibPayload[]): void {
@@ -218,7 +213,4 @@ export function clearQueue(): void {
   clearStoredQueue();
 }
 
-setOutboxDrain((baseUrl) => {
-  if (!drainPromise) drainPromise = drainQueued(baseUrl).finally(() => { drainPromise = null; });
-  return drainPromise;
-});
+setOutboxDrain((baseUrl) => drainQueued(baseUrl));

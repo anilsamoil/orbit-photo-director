@@ -1,4 +1,4 @@
-import { browserRequest } from './host/request';
+import { hostRequest } from './host/facade';
 
 export const MAP_IMPORT_RETRY_KEY = 'opd-map-import-retry';
 export const MAP_IMPORT_URL_KEY = 'opd-map-import-url';
@@ -292,7 +292,7 @@ export async function readModuleSource(url: string): Promise<string> {
     idleTimer = setTimeout(() => controller.abort(), MAP_MODULE_IDLE_TIMEOUT_MS);
   };
   try {
-    const response = await browserRequest(url, { cache: 'no-store', signal: controller.signal });
+    const response = await hostRequest(url, { cache: 'no-store', signal: controller.signal });
     if (!response.ok) throw new TypeError(`Failed to fetch dynamically imported module: ${url}`);
     // Headers have their own short deadline. Download time is bounded by
     // inactivity, not chunk size or bandwidth; trickling cannot evade the cap.
@@ -452,7 +452,7 @@ export async function readChunkStatus(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await browserRequest(chunkProbeUrl(chunkUrl, nonce), {
+    const response = await hostRequest(chunkProbeUrl(chunkUrl, nonce), {
       cache: 'no-store',
       signal: controller.signal,
     });

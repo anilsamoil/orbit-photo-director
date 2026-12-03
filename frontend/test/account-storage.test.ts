@@ -9,9 +9,18 @@ vi.mock('../src/profile-session', () => ({
 }));
 vi.mock('../src/main', () => ({ getCurrentProfile: () => null }));
 
-import { clearSnapshot, readSnapshot, saveSnapshot } from '../src/snapshot';
 import { clearShotlist, getShotlist, toggleShotlist } from '../src/shotlist';
-import { buildPayload, clearQueue, drainQueue, enqueue, postCalib, queuedCalibCount, readQueue } from '../src/calib';
+
+let clearSnapshot: typeof import('../src/snapshot').clearSnapshot;
+let readSnapshot: typeof import('../src/snapshot').readSnapshot;
+let saveSnapshot: typeof import('../src/snapshot').saveSnapshot;
+let buildPayload: typeof import('../src/calib').buildPayload;
+let clearQueue: typeof import('../src/calib').clearQueue;
+let drainQueue: typeof import('../src/calib').drainQueue;
+let enqueue: typeof import('../src/calib').enqueue;
+let postCalib: typeof import('../src/calib').postCalib;
+let queuedCalibCount: typeof import('../src/calib').queuedCalibCount;
+let readQueue: typeof import('../src/calib').readQueue;
 
 const rating = (profile?: string, target_id = 'test'): CalibPayload => ({
   target_id, pass_time: '2026-09-12T12:00:00Z', action: 'rate', rating: 4, ...(profile ? { profile } : {}),
@@ -20,7 +29,14 @@ const pass = (target_id: string) => ({ target_id, target_name: target_id, closes
 const snapshot = (name: string) => ({ manifest: { version: name }, track: {}, top5: [pass(name)], top_24h: [], status: null, savedAt: 1 } as unknown as Snapshot);
 function signIn(name: string, isVerified = true): void { session.account = { name, displayName: name, isVerified }; }
 
-beforeEach(() => { session.account = null; localStorage.clear(); });
+beforeEach(async () => {
+  session.account = null;
+  localStorage.clear();
+  vi.resetModules();
+  await import('../src/host/install-browser');
+  ({ clearSnapshot, readSnapshot, saveSnapshot } = await import('../src/snapshot'));
+  ({ buildPayload, clearQueue, drainQueue, enqueue, postCalib, queuedCalibCount, readQueue } = await import('../src/calib'));
+});
 afterEach(() => { session.account = null; vi.unstubAllGlobals(); });
 
 describe('account-owned offline data', () => {
@@ -124,6 +140,26 @@ describe('account-owned calibration queue', () => {
     expect(await drainQueue()).toBe(0);
     signIn('acct-one');
     expect(await drainQueue()).toBe(1);
+  });
+
+  it('sends one POST when two drains share an explicit base', async () => {
+    signIn('anil');
+    enqueue(rating('anil'));
+    let started = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const fetchMock = vi.fn(async () => {
+      started += 1;
+      await gate;
+      return new Response('{"ok":true}');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const first = drainQueue('https://base.example');
+    const second = drainQueue('https://base.example');
+    expect(started).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('stops an in-flight drain at an account switch and removes only the original confirmed record', async () => {

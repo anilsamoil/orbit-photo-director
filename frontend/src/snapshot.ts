@@ -1,9 +1,5 @@
-import {
-  clearSnapshot as clearStoredSnapshot,
-  readSnapshot as readStoredSnapshot,
-  SNAPSHOT_KEY,
-  writeSnapshot,
-} from './host/snapshot-store';
+import { installedHost } from './host/facade';
+import { SNAPSHOT_KEY } from './host/snapshot-store';
 
 export type { Snapshot } from './host/snapshot-store';
 export { SNAPSHOT_KEY };
@@ -11,11 +7,11 @@ export { SNAPSHOT_KEY };
 import type { Snapshot } from './host/snapshot-store';
 
 export function saveSnapshot(snapshot: Snapshot): boolean {
-  return writeSnapshot(snapshot);
+  return installedHost().snapshot.write(snapshot);
 }
 
 export function readSnapshot(): Snapshot | null {
-  return readStoredSnapshot();
+  return installedHost().snapshot.read();
 }
 
 export function snapshotAgeMinutes(nowMs: number = Date.now()): number {
@@ -25,7 +21,7 @@ export function snapshotAgeMinutes(nowMs: number = Date.now()): number {
 }
 
 export function clearSnapshot(): void {
-  clearStoredSnapshot();
+  installedHost().snapshot.clear();
 }
 
 export const _clearSnapshotForTests = clearSnapshot;

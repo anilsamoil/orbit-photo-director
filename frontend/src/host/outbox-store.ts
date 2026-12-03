@@ -95,11 +95,13 @@ export function clearQueue(): void {
 }
 
 let drainImpl: Drain = async () => 0;
+let flight: Promise<number> | null = null;
 
 export function setOutboxDrain(fn: Drain): void {
   drainImpl = fn;
 }
 
 export function drainOutbox(baseUrl = ''): Promise<number> {
-  return drainImpl(baseUrl);
+  if (!flight) flight = drainImpl(baseUrl).finally(() => { flight = null; });
+  return flight;
 }

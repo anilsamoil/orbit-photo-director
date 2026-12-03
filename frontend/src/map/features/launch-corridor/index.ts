@@ -1,5 +1,5 @@
 import { wrapLon } from '../../../geo';
-import { sameOriginFetch } from '../../../host/request';
+import { sameOriginFetch } from '../../../host/facade';
 import { openLaunchDetails, renderLegacyLaunchCard } from '../../../launch-card';
 import { launchCatalog, subscribeLaunchSlots } from '../../../launch-catalog';
 import {

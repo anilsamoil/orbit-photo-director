@@ -8,7 +8,7 @@
  * targets never share a cloud figure (design review R3). The value is an
  * integer percent 0-100, same scale as the at-pass cloud number.
  */
-import { sameOriginFetch } from './host/request';
+import { sameOriginFetch } from './host/facade';
 
 const FETCH_TIMEOUT_MS = 4000;
 const CACHE_TTL_MS = 5 * 60_000; // matches the Worker edge TTL (300s)

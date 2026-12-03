@@ -22,7 +22,7 @@
  *    - Online it returns a real HTTP response (the static host 404s it), so any
  *      status > 0 means reachable. Offline the fetch rejects.
  */
-import { browserRequest } from './host/request';
+import { hostRequest } from './host/facade';
 
 export const PROBE_PATH = '/__opd_probe';
 
@@ -46,7 +46,7 @@ export async function probeConnectivity(
     // suspenders against any intermediary. Any real HTTP response (even 404)
     // means the network is reachable — only a network error / timeout / abort
     // counts as offline.
-    const resp = await browserRequest(url, { cache: 'no-store', signal: controller.signal });
+    const resp = await hostRequest(url, { cache: 'no-store', signal: controller.signal });
     return resp.status > 0;
   } catch {
     return false;

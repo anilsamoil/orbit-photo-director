@@ -322,7 +322,7 @@ describe('renderPassThumbnail (DOM scaffold)', () => {
     const attr = el.querySelector('.pass-thumbnail-attribution');
     expect(attr).not.toBeNull();
     expect(attr!.textContent).toContain('Esri');
-    expect(attr!.textContent).toContain('Maxar');
+    expect(attr!.textContent).toBe('© Esri, Vantor, Earthstar Geographics, and the GIS User Community');
     expect(attr!.textContent).toContain('Earthstar Geographics');
   });
 

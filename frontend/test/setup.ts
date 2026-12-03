@@ -1,3 +1,4 @@
+import '../src/host/install-browser';
 import { afterEach } from 'vitest';
 
 const pending = new Set<number>();

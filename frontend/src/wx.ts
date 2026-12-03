@@ -16,7 +16,7 @@
  *  - Honest-quiet: a station >150km, an empty box, offline, or an error all
  *    collapse the column to nothing (no clutter for ocean/remote targets).
  */
-import { sameOriginFetch } from './host/request';
+import { sameOriginFetch } from './host/facade';
 import type { PassEntry } from './types';
 
 export interface WxCloudLayer {

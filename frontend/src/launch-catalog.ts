@@ -1,4 +1,4 @@
-import { sameOriginFetch } from './host/request';
+import { sameOriginFetch } from './host/facade';
 import { parseLaunchCatalogPointer, type LaunchCatalog, type LaunchCatalogPointer } from './launch-schema';
 import { launchStore, validateLaunchBytes } from './launch-store';
 import { shotForecastLabel, tiersAt, type TierCatalog } from './launch-tiers';

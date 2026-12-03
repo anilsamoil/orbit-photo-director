@@ -3,20 +3,27 @@
  *  Civil twilight is a solar elevation from -6 degrees to the horizon.
  *  Night emission is zero once the sun is up, so a day-side pixel cannot
  *  show city lights. */
-
-import { catalogueTileUrl, tileTemplate } from '../host/tiles';
+import { hostTileUrl } from '../host/facade';
+import { tileTemplate } from '../host/tiles';
 import { greatCircleAngleDeg } from '../terminator';
 import { WEB_MERCATOR_MAX_LAT_DEG } from './model';
 
 export const TWILIGHT_DEG = 6;
 export const LIGHTING_BUCKET_MS = 60_000;
 
-export const BLUE_MARBLE_TEMPLATE = catalogueTileUrl('gibs-blue-marble', tileTemplate('gibs-blue-marble'));
+export function blueMarbleTemplate(): string {
+  return hostTileUrl('gibs-blue-marble', tileTemplate('gibs-blue-marble'));
+}
 
-export const BLACK_MARBLE_2016_TEMPLATE = catalogueTileUrl(
-  'gibs-black-marble',
-  tileTemplate('gibs-black-marble').replaceAll('{year}', '2016-01-01'),
-);
+export function blackMarbleTemplate(): string {
+  return hostTileUrl(
+    'gibs-black-marble',
+    tileTemplate('gibs-black-marble').replaceAll('{year}', '2016-01-01'),
+  );
+}
+
+export const BLUE_MARBLE_TEMPLATE = tileTemplate('gibs-blue-marble');
+export const BLACK_MARBLE_2016_TEMPLATE = tileTemplate('gibs-black-marble').replaceAll('{year}', '2016-01-01');
 
 export type Rgb = { r: number; g: number; b: number };
 

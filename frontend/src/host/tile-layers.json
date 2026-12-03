@@ -3,72 +3,119 @@
     {
       "id": "esri-dark",
       "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-      "attribution": "Tiles © <a href=\"https://www.esri.com\">Esri</a> &mdash; Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community",
+      "attribution": "Esri, Vantor, Earthstar Geographics, and the GIS User Community",
       "maxzoom": 16,
-      "policy": "online"
+      "policy": "online",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
       "id": "esri-imagery",
       "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      "attribution": "Imagery © <a href=\"https://www.esri.com\">Esri</a> &mdash; Source: Esri, Maxar, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community",
+      "attribution": "Esri, Vantor, Earthstar Geographics, and the GIS User Community",
       "maxzoom": 19,
-      "policy": "online"
+      "policy": "online",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
       "id": "esri-labels",
       "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-      "attribution": "Labels © <a href=\"https://www.esri.com\">Esri</a> &mdash; Source: Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors",
+      "attribution": "Esri, Vantor, Earthstar Geographics, and the GIS User Community",
       "maxzoom": 19,
-      "policy": "online"
+      "policy": "online",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
       "id": "gibs-true-color",
       "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA21_CorrectedReflectance_TrueColor/default/{date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
       "attribution": "Imagery from <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a>",
       "maxzoom": 9,
-      "policy": "durable"
+      "policy": "durable",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
       "id": "gibs-blue-marble",
       "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",
       "attribution": "NASA Blue Marble Next Generation and VIIRS Black Marble 2016",
       "maxzoom": 8,
-      "policy": "baseline"
+      "policy": "baseline",
+      "bundling_allowed": true,
+      "enabled_on_ios": true
     },
     {
       "id": "gibs-black-marble",
       "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/{year}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png",
       "attribution": "Night lights: <a href=\"https://earthdata.nasa.gov\">NASA GIBS VIIRS Black Marble</a> (static 2016)",
       "maxzoom": 8,
-      "policy": "baseline"
+      "policy": "baseline",
+      "bundling_allowed": true,
+      "enabled_on_ios": true
     },
     {
-      "id": "gibs-geo-ir",
-      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
-      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "id": "goes-east-ir",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES-East)",
       "maxzoom": 6,
-      "policy": "session"
+      "policy": "session",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
-      "id": "realearth-geo-ir",
-      "upstream": "https://realearth.ssec.wisc.edu/api/image?products={product}&x={x}&y={y}&z={z}&_v={cache}",
-      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "id": "goes-west-ir",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-West_ABI_Band13_Clean_Infrared/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES-West)",
       "maxzoom": 6,
-      "policy": "session"
+      "policy": "session",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
+    },
+    {
+      "id": "himawari-ir",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/Himawari_AHI_Band13_Clean_Infrared/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (Himawari)",
+      "maxzoom": 6,
+      "policy": "session",
+      "bundling_allowed": false,
+      "enabled_on_ios": false
+    },
+    {
+      "id": "meteosat-ir",
+      "upstream": "https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh&x={x}&y={y}&z={z}&_v={cache}",
+      "attribution": "SSEC RealEarth and EUMETSAT Meteosat",
+      "maxzoom": 6,
+      "policy": "online",
+      "bundling_allowed": false,
+      "enabled_on_ios": false
+    },
+    {
+      "id": "gibs-hls",
+      "upstream": "gibs:HLS",
+      "attribution": "NASA HLS",
+      "maxzoom": 12,
+      "policy": "detail",
+      "bundling_allowed": false,
+      "enabled_on_ios": false
     },
     {
       "id": "fcst-clouds",
       "upstream": "/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png",
       "attribution": "SNAP forecast cloud frames",
       "maxzoom": 3,
-      "policy": "durable"
+      "policy": "durable",
+      "bundling_allowed": false,
+      "enabled_on_ios": true
     },
     {
       "id": "natural-earth-coastline",
       "upstream": "/ne_110m_coastline.geojson",
       "attribution": "Coastlines: <a href=\"https://www.naturalearthdata.com/\">Natural Earth</a>",
       "maxzoom": 0,
-      "policy": "baseline"
+      "policy": "baseline",
+      "bundling_allowed": true,
+      "enabled_on_ios": true
     }
   ]
 }
