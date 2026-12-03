@@ -512,7 +512,8 @@ function bindIrToggle(): void {
       }
     });
     core.on('idle', () => {
-      if (state.gibsProbeInFlight || state.geoIrUnavailable) return;
+      const gibsActive = state.currentGeoIRSat?.source === 'gibs';
+      if (gibsActive && (state.gibsProbeInFlight || state.geoIrUnavailable)) return;
       if (state.irVisible && state.currentGeoIRSat && !state.geoIrAnyLoaded && !state.geoIrFeedDown) {
         state.geoIrFeedDown = true;
         refreshImageryDateBadgeForView();

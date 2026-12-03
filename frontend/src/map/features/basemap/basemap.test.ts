@@ -267,6 +267,22 @@ describe('basemap', () => {
     expect(urls.some((url) => url.includes('Himawari_AHI_Band13_Clean_Infrared'))).toBe(true);
   });
 
+  it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    vendor.setCenter([15, 50]);
+    vendor.fire('moveend', undefined);
+    vendor.fire('idle', undefined);
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · feed unavailable');
+  });
+
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {
     api().bindBasemapClock(createClock());
     api().setCloudTileDate(date);
