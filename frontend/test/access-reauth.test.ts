@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ACCESS_REAUTH_PATH, bannerAuthExpired } from '../src/banner';
+import { runtimeCaching } from '../src/sw-runtime-caching';
 import { createAppShellMatcher, NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
 
 async function readSrc(rel: string): Promise<string> {
@@ -17,12 +18,18 @@ describe('Cloudflare Access re-auth escape hatch', () => {
     // operator can never sign back in. Only denylisted prefixes reach the
     // network. If ACCESS_REAUTH_PATH stops matching one, the escape hatch is
     // silently dead and the app is unrecoverable from inside.
+    const navigation = runtimeCaching.find((route) => typeof route.urlPattern === 'function');
+    if (!navigation || typeof navigation.urlPattern !== 'function') throw new Error('missing navigation route');
+    const installed = navigation.urlPattern as (args: {
+      request: { mode: string } | null;
+      url: { pathname: string; search: string };
+    }) => boolean;
+    expect(installed({ request: { mode: 'navigate' }, url: { pathname: ACCESS_REAUTH_PATH, search: '' } })).toBe(false);
+    expect(installed({ request: { mode: 'navigate' }, url: { pathname: '/cdn-cgi/access/login', search: '' } })).toBe(false);
+    expect(installed({ request: { mode: 'navigate' }, url: { pathname: '/', search: '' } })).toBe(true);
     expect(NAVIGATION_FALLBACK_DENYLIST.some((rx) => rx.test(ACCESS_REAUTH_PATH))).toBe(true);
     const matcher = createAppShellMatcher(NAVIGATION_FALLBACK_DENYLIST);
     expect(matcher({ request: { mode: 'navigate' }, url: { pathname: ACCESS_REAUTH_PATH, search: '' } })).toBe(false);
-    // The generated worker inlines this denylist. A precached navigateFallback
-    // would answer the reload itself and the operator could not sign back in.
-    expect(await swCfg()).toMatch(/createAppShellMatcher\(NAVIGATION_FALLBACK_DENYLIST\)/);
     expect(await swCfg()).not.toMatch(/navigateFallback:\s*'\/index\.html'/);
   });
 

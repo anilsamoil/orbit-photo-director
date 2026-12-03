@@ -1,5 +1,15 @@
 import type { ForecastCloudsIndex, Manifest } from '../../../types';
-import { geoIRTileUrl, geoIRTimeForNow, pickGeoIRSat, type GeoIRSat } from '../../../tile-precache';
+import {
+  GEO_IR_LAST_GOOD_EXPIRY_MS,
+  GIBS_IR_SCAN_DEADLINE_MS,
+  geoIRTileUrl,
+  geoIRTimeForNow,
+  gibsHoldExpired,
+  pickGeoIRSat,
+  resolveGibsGeoIRFrame,
+  type GeoIRLastGood,
+  type GeoIRSat,
+} from '../../../tile-precache';
 import type { Clock } from '../../map-core/clock';
 import type { MapCore } from '../../map-core/core';
 import type { MapFeature } from '../../map-core/feature';
@@ -33,6 +43,17 @@ type Runtime = {
   currentGeoIRTime: string | null;
   geoIrAnyLoaded: boolean;
   geoIrFeedDown: boolean;
+  geoIrUnavailable: boolean;
+  lastGoodByLayer: Record<string, GeoIRLastGood>;
+  irResolveGeneration: number;
+  gibsProbeInFlight: boolean;
+  holdTimer: ReturnType<typeof setTimeout> | null;
+  gibsScan: {
+    layer: string;
+    controller: AbortController;
+    startedAtMs: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null;
   manifest: Manifest | null;
   fcstTilesFailed: boolean;
   fcstCurrentFrameKey: string | null;
@@ -74,6 +95,12 @@ const state: Runtime = {
   currentGeoIRTime: null,
   geoIrAnyLoaded: false,
   geoIrFeedDown: false,
+  geoIrUnavailable: false,
+  lastGoodByLayer: {},
+  irResolveGeneration: 0,
+  gibsProbeInFlight: false,
+  holdTimer: null,
+  gibsScan: null,
   manifest: null,
   fcstTilesFailed: false,
   fcstCurrentFrameKey: null,
@@ -130,6 +157,17 @@ export function resetBasemapForTest(): void {
   state.cloudsVisible = true;
   state.cloudTileDate = null;
   state.deferTileSwap = false;
+  state.currentGeoIRSat = null;
+  state.currentGeoIRTime = null;
+  state.geoIrAnyLoaded = false;
+  state.geoIrFeedDown = false;
+  state.geoIrUnavailable = false;
+  state.lastGoodByLayer = {};
+  state.irResolveGeneration += 1;
+  state.gibsProbeInFlight = false;
+  if (state.holdTimer !== null) clearTimeout(state.holdTimer);
+  state.holdTimer = null;
+  stopGibsScan();
   try {
     localStorage.removeItem(PREF_KEYS.irVisible);
   } catch {}
@@ -248,6 +286,8 @@ function bindCloudToggle(): void {
     reflectCloudsButton();
     if (state.cloudsVisible && state.irVisible) {
       state.irVisible = false;
+      stopGibsScan();
+      clearHoldTimer();
       try {
         localStorage.setItem(PREF_KEYS.irVisible, '0');
       } catch {}
@@ -259,7 +299,109 @@ function bindCloudToggle(): void {
   state.cloudToggleBound = true;
 }
 
-function repickGeoIRForView(): void {
+function clearHoldTimer(): void {
+  if (state.holdTimer === null) return;
+  clearTimeout(state.holdTimer);
+  state.holdTimer = null;
+}
+
+function armHoldDeadline(layer: string, resolvedAtMs: number): void {
+  clearHoldTimer();
+  const delay = resolvedAtMs + GEO_IR_LAST_GOOD_EXPIRY_MS - mapClock().now() + 1;
+  state.holdTimer = setTimeout(() => {
+    state.holdTimer = null;
+    dropExpiredHold(layer);
+  }, Math.max(0, delay));
+}
+
+function dropExpiredHold(layer: string): void {
+  const last = state.lastGoodByLayer[layer];
+  if (!last || !gibsHoldExpired(last.resolvedAtMs, mapClock().now())) return;
+  delete state.lastGoodByLayer[layer];
+  if (state.currentGeoIRSat?.source !== 'gibs' || state.currentGeoIRSat.layer !== layer) return;
+  state.currentGeoIRTime = null;
+  state.geoIrUnavailable = true;
+  state.geoIrFeedDown = false;
+  applyIrVisibility();
+  refreshImageryDateBadgeForView();
+}
+
+function gibsFramePastDeadline(): boolean {
+  const sat = state.currentGeoIRSat;
+  if (!sat || sat.source !== 'gibs' || state.currentGeoIRTime === null) return false;
+  const last = state.lastGoodByLayer[sat.layer];
+  return !last || gibsHoldExpired(last.resolvedAtMs, mapClock().now());
+}
+
+function stopGibsScan(): void {
+  const scan = state.gibsScan;
+  if (scan) {
+    clearTimeout(scan.timer);
+    scan.controller.abort();
+  }
+  state.gibsScan = null;
+  state.gibsProbeInFlight = false;
+}
+
+function applyGibsScanFallback(layer: string): void {
+  const core = state.core;
+  const sat = state.currentGeoIRSat;
+  if (!core || !sat || sat.source !== 'gibs' || sat.layer !== layer) return;
+  const last = state.lastGoodByLayer[layer];
+  const nowMs = mapClock().now();
+  if (last && !gibsHoldExpired(last.resolvedAtMs, nowMs)) {
+    const sameFrame = state.currentGeoIRTime === last.timeIso;
+    state.currentGeoIRTime = last.timeIso;
+    state.geoIrUnavailable = false;
+    armHoldDeadline(layer, last.resolvedAtMs);
+    if (!sameFrame) {
+      state.geoIrAnyLoaded = false;
+      state.geoIrFeedDown = false;
+      try {
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, last.timeIso)]);
+      } catch {}
+    }
+  } else {
+    state.currentGeoIRTime = null;
+    state.geoIrUnavailable = true;
+    state.geoIrFeedDown = false;
+    clearHoldTimer();
+  }
+  applyIrVisibility();
+  refreshImageryDateBadgeForView();
+}
+
+function releaseGibsScan(controller: AbortController): void {
+  const scan = state.gibsScan;
+  if (!scan || scan.controller !== controller) return;
+  clearTimeout(scan.timer);
+  scan.controller.abort();
+  state.gibsScan = null;
+  state.gibsProbeInFlight = false;
+  if (state.irVisible && state.currentGeoIRSat?.layer === scan.layer) applyGibsScanFallback(scan.layer);
+}
+
+function startGibsScan(sat: GeoIRSat): void {
+  if (state.gibsScan?.layer === sat.layer) return;
+  stopGibsScan();
+  const controller = new AbortController();
+  const startedAtMs = mapClock().now();
+  const timer = setTimeout(() => releaseGibsScan(controller), GIBS_IR_SCAN_DEADLINE_MS);
+  state.gibsScan = { layer: sat.layer, controller, startedAtMs, timer };
+  void resolveGibsFrame(sat, controller, startedAtMs);
+}
+
+function rearmDisplayedHold(): void {
+  if (!state.irVisible) return;
+  const sat = state.currentGeoIRSat;
+  if (!sat || sat.source !== 'gibs' || state.currentGeoIRTime === null) return;
+  const last = state.lastGoodByLayer[sat.layer];
+  if (!last || last.timeIso !== state.currentGeoIRTime) return;
+  if (gibsHoldExpired(last.resolvedAtMs, mapClock().now())) return;
+  armHoldDeadline(sat.layer, last.resolvedAtMs);
+}
+
+function repickGeoIRForView(probeGibs: boolean): void {
   const core = state.core;
   if (!core || !state.irVisible) return;
   let lat: number;
@@ -270,35 +412,139 @@ function repickGeoIRForView(): void {
     return;
   }
   const sat = pickGeoIRSat(lat, lng);
-  const time = geoIRTimeForNow(mapClock().now());
-  const changed = (sat?.layer ?? null) !== (state.currentGeoIRSat?.layer ?? null) || time !== state.currentGeoIRTime;
+  const previousLayer = state.currentGeoIRSat?.layer ?? null;
   state.currentGeoIRSat = sat;
-  if (sat && changed) {
-    state.currentGeoIRTime = time;
+  if (!sat) {
+    stopGibsScan();
+    state.currentGeoIRTime = null;
+    state.geoIrUnavailable = false;
+    return;
+  }
+  if (sat.source !== 'gibs') {
+    stopGibsScan();
+    const time = geoIRTimeForNow(mapClock().now());
+    const changed = previousLayer !== sat.layer || time !== state.currentGeoIRTime;
+    state.geoIrUnavailable = false;
+    if (changed) {
+      state.currentGeoIRTime = time;
+      state.geoIrAnyLoaded = false;
+      state.geoIrFeedDown = false;
+      try {
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, time)]);
+      } catch {}
+    }
+    return;
+  }
+  const layerChanged = previousLayer !== sat.layer;
+  if (layerChanged) {
+    state.geoIrAnyLoaded = false;
+    state.geoIrFeedDown = false;
+    state.geoIrUnavailable = false;
+    const held = state.lastGoodByLayer[sat.layer];
+    if (held && !gibsHoldExpired(held.resolvedAtMs, mapClock().now())) {
+      state.currentGeoIRTime = held.timeIso;
+      armHoldDeadline(sat.layer, held.resolvedAtMs);
+      try {
+        core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, held.timeIso)]);
+      } catch {}
+    } else {
+      state.currentGeoIRTime = null;
+    }
+  }
+  const last = state.lastGoodByLayer[sat.layer];
+  if (last && gibsHoldExpired(last.resolvedAtMs, mapClock().now())) {
+    delete state.lastGoodByLayer[sat.layer];
+    state.currentGeoIRTime = null;
+    state.geoIrUnavailable = true;
+    clearHoldTimer();
+  }
+  if (probeGibs || layerChanged) startGibsScan(sat);
+}
+
+async function resolveGibsFrame(sat: GeoIRSat, controller: AbortController, startedAtMs: number): Promise<void> {
+  const core = state.core;
+  if (!core) return;
+  const generation = state.irResolveGeneration + 1;
+  state.irResolveGeneration = generation;
+  state.gibsProbeInFlight = true;
+  let resolution: Awaited<ReturnType<typeof resolveGibsGeoIRFrame>>;
+  try {
+    resolution = await resolveGibsGeoIRFrame(
+      sat.layer,
+      startedAtMs,
+      state.lastGoodByLayer[sat.layer] ?? null,
+      fetch,
+      controller.signal,
+    );
+  } catch {
+    if (state.gibsScan?.controller === controller) releaseGibsScan(controller);
+    return;
+  }
+  const arrivedAt = mapClock().now();
+  if (arrivedAt - startedAtMs >= GIBS_IR_SCAN_DEADLINE_MS) {
+    releaseGibsScan(controller);
+    return;
+  }
+  if (controller.signal.aborted || generation !== state.irResolveGeneration) return;
+  if (gibsHoldExpired(startedAtMs, arrivedAt)) return;
+  if (state.gibsScan?.controller === controller) {
+    clearTimeout(state.gibsScan.timer);
+    state.gibsScan = null;
+  }
+  state.gibsProbeInFlight = false;
+  if (!state.irVisible || state.currentGeoIRSat?.layer !== sat.layer) return;
+  const confirmed = resolution.status === 'live' && !gibsHoldExpired(Date.parse(resolution.timeIso), startedAtMs)
+    ? { timeIso: resolution.timeIso, resolvedAtMs: startedAtMs }
+    : resolution.status === 'held'
+      && !gibsHoldExpired(resolution.lastGood.resolvedAtMs, startedAtMs)
+      && !gibsHoldExpired(resolution.lastGood.resolvedAtMs, arrivedAt)
+      ? resolution.lastGood
+      : null;
+  if (!confirmed) {
+    delete state.lastGoodByLayer[sat.layer];
+    state.currentGeoIRTime = null;
+    state.geoIrUnavailable = true;
+    state.geoIrFeedDown = false;
+    clearHoldTimer();
+    applyIrVisibility();
+    refreshImageryDateBadgeForView();
+    return;
+  }
+  state.lastGoodByLayer[sat.layer] = confirmed;
+  armHoldDeadline(sat.layer, confirmed.resolvedAtMs);
+  state.geoIrUnavailable = false;
+  const changed = state.currentGeoIRTime !== confirmed.timeIso;
+  state.currentGeoIRTime = confirmed.timeIso;
+  if (changed) {
     state.geoIrAnyLoaded = false;
     state.geoIrFeedDown = false;
     try {
-      core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, time)]);
+      core.setRasterTiles('geo-ir', [geoIRTileUrl(sat, confirmed.timeIso)]);
     } catch {}
-  } else if (!sat) {
-    state.currentGeoIRTime = null;
   }
+  applyIrVisibility();
+  refreshImageryDateBadgeForView();
 }
 
 function applyIrVisibility(): void {
   const core = state.core;
   if (!core) return;
-  const showRaster = state.irVisible && state.currentGeoIRSat !== null;
+  const showRaster = state.irVisible
+    && state.currentGeoIRSat !== null
+    && state.currentGeoIRTime !== null
+    && !state.geoIrUnavailable
+    && !gibsFramePastDeadline();
   try {
     core.setVisibility('geo-ir-layer', showRaster ? 'visible' : 'none');
   } catch {}
 }
 
 function refreshIr(): void {
-  repickGeoIRForView();
+  repickGeoIRForView(true);
   applyIrVisibility();
   applyCloudsVisibility();
   refreshImageryDateBadgeForView();
+  rearmDisplayedHold();
 }
 
 function armIrErrorHandler(): void {
@@ -320,7 +566,7 @@ function bindIrToggle(): void {
   reflectIrButton();
   mapClock().every(120_000, () => {
     if (!state.irVisible) return;
-    repickGeoIRForView();
+    repickGeoIRForView(true);
     applyIrVisibility();
     refreshImageryDateBadgeForView();
   });
@@ -328,7 +574,7 @@ function bindIrToggle(): void {
   if (core) {
     core.on('moveend', () => {
       if (!state.irVisible) return;
-      repickGeoIRForView();
+      repickGeoIRForView(false);
       applyIrVisibility();
       refreshImageryDateBadgeForView();
     });
@@ -342,6 +588,9 @@ function bindIrToggle(): void {
       }
     });
     core.on('idle', () => {
+      const gibsActive = state.currentGeoIRSat?.source === 'gibs';
+      const awaitingFrame = state.gibsProbeInFlight && state.currentGeoIRTime === null;
+      if (gibsActive && (awaitingFrame || state.geoIrUnavailable)) return;
       if (state.irVisible && state.currentGeoIRSat && !state.geoIrAnyLoaded && !state.geoIrFeedDown) {
         state.geoIrFeedDown = true;
         refreshImageryDateBadgeForView();
@@ -351,6 +600,10 @@ function bindIrToggle(): void {
   btn.addEventListener('click', () => {
     if (state.irErrorLogged) state.irErrorLogged = false;
     state.irVisible = !state.irVisible;
+    if (!state.irVisible) {
+      stopGibsScan();
+      clearHoldTimer();
+    }
     try {
       localStorage.setItem(PREF_KEYS.irVisible, state.irVisible ? '1' : '0');
     } catch {}
@@ -365,6 +618,12 @@ function bindIrToggle(): void {
     refreshIr();
   });
   state.irToggleBound = true;
+}
+
+export function gibsIrLegendLine(label: string, frameIso: string, nowMs: number, scrubbed: boolean): string {
+  const time = `frame ${frameIso.slice(11, 16)} UTC · ${formatImageryAge(Date.parse(frameIso), nowMs)}`;
+  const scrub = scrubbed ? ' · LIVE now (not the scrubbed time)' : '';
+  return `IR · ${label} · ${time}${scrub} · misses low cloud`;
 }
 
 /** Age of the shown cloud imagery. Never negative. */
@@ -396,17 +655,18 @@ export function ensureImageryDateBadge(container: HTMLElement, manifest: Manifes
     container.appendChild(badge);
   }
   if (state.irVisible) {
-    if (!state.currentGeoIRSat) {
+    const sat = state.currentGeoIRSat;
+    if (!sat) {
       badge.textContent = 'IR: no geostationary coverage here';
-    } else if (state.geoIrFeedDown) {
-      badge.textContent = `IR · ${state.currentGeoIRSat.label} · feed unavailable`;
+    } else if (state.geoIrUnavailable || state.geoIrFeedDown) {
+      badge.textContent = `IR · ${sat.label} · feed unavailable`;
+    } else if (sat.source === 'gibs' && state.currentGeoIRTime) {
+      badge.textContent = gibsIrLegendLine(sat.label, state.currentGeoIRTime, mapClock().now(), mapClock().isScrubbed());
+    } else if (sat.source === 'gibs' && state.gibsProbeInFlight) {
+      badge.textContent = `IR · ${sat.label} · loading`;
     } else {
-      const frame = state.currentGeoIRTime;
-      const time = state.currentGeoIRSat.source === 'gibs' && frame
-        ? `frame ${frame.slice(11, 16)} UTC · ${formatImageryAge(Date.parse(frame), mapClock().now())}`
-        : 'latest · frame time unavailable';
       const scrub = mapClock().isScrubbed() ? ' · LIVE now (not the scrubbed time)' : '';
-      badge.textContent = `IR · ${state.currentGeoIRSat.label} · ${time}${scrub} · misses low cloud`;
+      badge.textContent = `IR · ${sat.label} · latest · frame time unavailable${scrub} · misses low cloud`;
     }
     badge.hidden = false;
     return;
@@ -451,7 +711,7 @@ function refreshImageryDateBadgeForView(): void {
  *  Terminator, night lights, and labels stay with their own callers. */
 export function refreshBasemap(): void {
   refreshForecastCloudLayer();
-  repickGeoIRForView();
+  repickGeoIRForView(true);
   applyIrVisibility();
   refreshImageryDateBadgeForView();
 }

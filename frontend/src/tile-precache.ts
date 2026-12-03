@@ -146,6 +146,90 @@ export function geoIRTileUrl(sat: GeoIRSat, timeIso: string): string {
     : gibsGeoIRUrl(sat.layer, timeIso);
 }
 
+export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
+
+export const GIBS_IR_PROBE_QUERY = 'opdProbe=1';
+
+export const GIBS_IR_SCAN_DEADLINE_MS = 45_000;
+
+export function gibsHoldExpired(resolvedAtMs: number, nowMs: number): boolean {
+  return nowMs - resolvedAtMs > GEO_IR_LAST_GOOD_EXPIRY_MS;
+}
+
+const GIBS_IR_PROBE_NEWEST_LAG_MIN = 20;
+const GIBS_IR_PROBE_OLDEST_LAG_MIN = 90;
+const GIBS_IR_PROBE_STEP_MIN = 10;
+
+export type GeoIRLastGood = {
+  timeIso: string;
+  resolvedAtMs: number;
+};
+
+export type GibsIRResolution =
+  | { status: 'live'; timeIso: string; lastGood: GeoIRLastGood }
+  | { status: 'held'; timeIso: string; lastGood: GeoIRLastGood }
+  | { status: 'unavailable' };
+
+export function gibsIRProbeTimes(nowMs: number): string[] {
+  const times: string[] = [];
+  for (
+    let lagMin = GIBS_IR_PROBE_NEWEST_LAG_MIN;
+    lagMin <= GIBS_IR_PROBE_OLDEST_LAG_MIN;
+    lagMin += GIBS_IR_PROBE_STEP_MIN
+  ) {
+    times.push(floorTo10MinIso(nowMs - lagMin * 60_000));
+  }
+  return times;
+}
+
+export function gibsGeoIRProbeTile(lon: number): { z: number; x: number; y: number } {
+  const z = GIBS_GEO_IR_MAX_ZOOM;
+  return { z, ...lonLatToTile(lon, 0, z) };
+}
+
+function gibsSatByLayer(layer: string): (GeoIRSat & { lon: number }) | null {
+  for (const sat of GEO_IR_SATS) {
+    if (sat.source === 'gibs' && sat.layer === layer) return sat;
+  }
+  return null;
+}
+
+async function gibsProbeOk(fetchImpl: typeof fetch, url: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    const response = await fetchImpl(`${url}?${GIBS_IR_PROBE_QUERY}`, { cache: 'no-store', signal });
+    const pending = response.body?.cancel?.();
+    if (pending) await pending.catch(() => undefined);
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    return response.status === 200;
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    return false;
+  }
+}
+
+export async function resolveGibsGeoIRFrame(
+  layer: string,
+  nowMs: number,
+  lastGood: GeoIRLastGood | null,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<GibsIRResolution> {
+  const sat = gibsSatByLayer(layer);
+  if (!sat) return { status: 'unavailable' };
+  const tile = gibsGeoIRProbeTile(sat.lon);
+  for (const timeIso of gibsIRProbeTimes(nowMs)) {
+    const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
+    if (await gibsProbeOk(fetchImpl, url, signal)) {
+      return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
+    }
+  }
+  if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
+    return { status: 'held', timeIso: lastGood.timeIso, lastGood };
+  }
+  return { status: 'unavailable' };
+}
+
 /** Number of top Queue targets to pre-cache. Higher = more coverage but
  *  more LRU eviction of user-pan tiles. 3 = the imminent passes that are
  *  visible on a single Queue screen. */

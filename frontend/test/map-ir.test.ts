@@ -54,6 +54,24 @@ function panTo(lng: number, lat: number): void {
   renderedMap().fire('moveend');
 }
 
+function stubMapFetches(): void {
+  stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+  const artifacts = globalThis.fetch;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url);
+    if (url.includes('Band13_Clean_Infrared') && frame?.[1]) {
+      const published = Date.parse(frame[1]) <= Date.now() - 30 * 60_000;
+      return new Response(null, { status: published ? 200 : 404 });
+    }
+    return artifacts(input, init);
+  });
+}
+
+async function settleIr(): Promise<void> {
+  for (let step = 0; step < 40; step += 1) await Promise.resolve();
+}
+
 /** map.ts reads the IR pref at import, so a persisted session needs a fresh
  *  module graph loaded after the pref is stored. */
 async function importWithStoredPrefs(prefs: Record<string, string>): Promise<void> {
@@ -67,7 +85,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-05-04T12:10:00Z'));
   buildMapDock();
-  stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+  stubMapFetches();
   vi.resetModules();
   resetMaplibreDouble();
   mapModule = await import('../src/map');
@@ -158,8 +176,10 @@ describe('Feature C, live IR overlay', () => {
     expect(irTiles()).toEqual([]);
     expect(badge()).toBe(DAILY_BADGE);
     click('toggle-ir');
+    await settleIr();
     expect(irTiles()).toEqual([[GOES_EAST_1140]]);
     panTo(140, 0);
+    await settleIr();
     expect(irTiles()).toEqual([[GOES_EAST_1140], [HIMAWARI_1140]]);
     expect(badge()).toBe('IR · Himawari · frame 11:40 UTC · ~30m old · misses low cloud');
   });
@@ -174,6 +194,7 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).toBe('IR: no geostationary coverage here');
     expect(irTiles()).toEqual([[METEOSAT_LATEST_1140]]);
     panTo(-75, 0);
+    await settleIr();
     expect(renderedMap().visibilityOf('geo-ir-layer')).toBe('visible');
     expect(irTiles()).toEqual([[METEOSAT_LATEST_1140], [GOES_EAST_1140]]);
   });
@@ -182,6 +203,7 @@ describe('Feature C, live IR overlay', () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     renderedMap().center = { lng: -75, lat: 0 };
     click('toggle-ir');
+    await settleIr();
     expect(badge()).toBe('IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud');
   });
 
@@ -213,11 +235,14 @@ describe('Feature C, live IR overlay', () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     renderedMap().center = { lng: -75, lat: 0 };
     click('toggle-ir');
+    await settleIr();
     expect(irTiles()).toEqual([[GOES_EAST_1140]]);
     vi.advanceTimersByTime(8 * 60_000);
+    await settleIr();
     expect(irTiles()).toEqual([[GOES_EAST_1140]]);
     expect(badge()).toBe('IR · GOES-East · frame 11:40 UTC · ~38m old · misses low cloud');
     vi.advanceTimersByTime(2 * 60_000);
+    await settleIr();
     expect(irTiles()).toEqual([[GOES_EAST_1140], [GOES_EAST_1150]]);
     expect(badge()).toBe('IR · GOES-East · frame 11:50 UTC · ~30m old · misses low cloud');
   });
