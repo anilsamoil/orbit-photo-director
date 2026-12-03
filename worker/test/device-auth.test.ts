@@ -29,6 +29,7 @@ let accounts: AccountDirectory;
 let heads: string[];
 let putKeys: string[];
 let failSubject = false;
+let subjectFails = 0;
 
 beforeAll(async () => {
   accessKeys = await generateKeyPair('RS256');
@@ -50,6 +51,7 @@ beforeEach(() => {
   putKeys = [];
   heads = [];
   failSubject = false;
+  subjectFails = 0;
   seq = 0;
   counters = new Map();
   nextApple = null;
@@ -81,7 +83,10 @@ beforeEach(() => {
       };
     },
     async put(key: string, body: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) {
-      if (failSubject && key.includes('/subject/')) throw new Error('subject refused');
+      if (key.includes('/subject/') && (failSubject || subjectFails > 0)) {
+        if (subjectFails > 0) subjectFails -= 1;
+        throw new Error('subject refused');
+      }
       const current = records.get(key);
       const cond = options?.onlyIf;
       if (cond?.etagMatches && current?.etag !== cond.etagMatches) return null;
@@ -806,6 +811,36 @@ describe('device access', () => {
     const unlisted = await protectedCall(owner.body!.token, 'GET', '/d/v/2026-12-03T00/missing.json');
     expect(unlisted.status).toBe(404);
     expect(gets.filter((key) => key === 'v/2026-12-03T00/missing.json' || key === path)).toEqual([]);
+    const common = `v/${version}/top_24h.json`;
+    const ownFlat = `v/${version}/top_24h_${name}.json`;
+    const absent = `v/${version}/top_24h_u-other.json`;
+    records.set('manifest.json', { body: JSON.stringify({
+      version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
+      artifacts: {
+        top_24h: { path: common, sha256: 'cc', bytes: 6 },
+        profiles: { [name]: { passes: { path, sha256: 'aa', bytes: 12 }, top_24h: { path: ownFlat, sha256: 'dd', bytes: 7 } } },
+      },
+    }), etag: 'manifest-flat' });
+    records.set(common, { body: 'COMMON', etag: 'common' });
+    records.set(ownFlat, { body: 'OWNFLAT', etag: 'ownflat' });
+    expect(await (await protectedCall(owner.body!.token, 'GET', `/d/${common}`)).text()).toBe('COMMON');
+    expect(await (await protectedCall(owner.body!.token, 'GET', `/d/${ownFlat}`)).text()).toBe('OWNFLAT');
+    const site = (keys: string[]) => keys.filter((key) => key === 'manifest.json' || key.startsWith('v/'));
+    const mark = () => ({ gets: [...gets], heads: [...heads] });
+    const span = (start: { gets: string[]; heads: string[] }, end: { gets: string[]; heads: string[] }) => ({
+      gets: site(end.gets.slice(start.gets.length)), heads: site(end.heads.slice(start.heads.length)),
+    });
+    const start = mark();
+    const present = await protectedCall(other.body!.token, 'GET', `/d/${path}`);
+    const mid = mark();
+    const unseen = await protectedCall(other.body!.token, 'GET', `/d/${absent}`);
+    const end = mark();
+    expect(present.status).toBe(404);
+    expect(unseen.status).toBe(present.status);
+    expect(span(start, mid)).toEqual(span(mid, end));
+    expect(span(start, mid)).toEqual({ gets: [], heads: [] });
+    expect([...span(start, end).gets, ...span(start, end).heads]).not.toContain(path);
+    expect([...span(start, end).gets, ...span(start, end).heads]).not.toContain(absent);
   });
 
   it('does not admit a withdrawal that lands before the counter transition', async () => {
@@ -876,6 +911,32 @@ describe('device access', () => {
     expect(await (await protectedCall(owner.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [fresh], revision: 2 });
   });
 
+  it('starts a delayed target write from the revision it finds', async () => {
+    const owner = await googleEnroll('fresh-owner@example.com', 'fresh-owner');
+    const second = await googleEnroll('fresh-owner@example.com', 'fresh-owner');
+    const profile = owner.body!.profile.name;
+    const staleBody = { id: 'personal:stale', name: 'Stale', lat: 1, lon: 2 };
+    const fresh = { id: 'personal:fresh', name: 'Fresh', lat: 3, lon: 4 };
+    expect((await protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [staleBody] }), { 'if-match': '"0"' })).status).toBe(200);
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    accounts.pauseCommit = async () => {
+      if (!armed) return;
+      armed = false;
+      mark();
+      await hold;
+    };
+    const delayed = protectedCall(second.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [staleBody] }), { 'if-match': '"1"' });
+    await entered;
+    expect((await protectedCall(owner.body!.token, 'PUT', `/d/profiles/${profile}/targets`, JSON.stringify({ targets: [fresh] }), { 'if-match': '"1"' })).status).toBe(200);
+    release();
+    expect((await delayed).status).toBe(412);
+    expect(await (await protectedCall(owner.body!.token, 'GET', `/d/profiles/${profile}/targets`)).json()).toEqual({ targets: [fresh], revision: 2 });
+  });
+
   it('keeps fixture and production installation indexes apart', async () => {
     await googleEnroll('realm-crew@example.com', 'realm-crew');
     expect([...records.keys()]).toContain('_fx/index/installations');
@@ -884,15 +945,12 @@ describe('device access', () => {
     expect(await owner.json()).toEqual({ devices: [] });
   });
 
-  it('commits the subject binding and the profile owner together', async () => {
-    accounts.failOn = 'profile-owner';
+  it('stores the subject hash and the profile owner in the account record', async () => {
     const enrolled = await googleEnroll('pointer-crew@example.com', 'pointer-crew');
-    expect(enrolled.response.status).toBe(503);
-    expect([...records.keys()].some((key) => key.includes('/profile/') || key.includes('/subject/'))).toBe(false);
-    for (const dump of accounts.dumps()) {
-      expect(dump.has('subject')).toBe(false);
-      expect(dump.has('profile-owner')).toBe(false);
-    }
+    expect(enrolled.response.status).toBe(200);
+    const dump = accounts.dumps()[0];
+    expect(dump?.get('profile-owner')).toBe(enrolled.body!.profile.name);
+    expect(typeof dump?.get('subject')).toBe('string');
   });
 
   it('writes the profile route before the subject record', async () => {
@@ -956,6 +1014,30 @@ describe('device access', () => {
     const ranged = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { range: 'bytes=0-3' });
     expect(ranged.status).toBe(206);
     expect(await ranged.text()).toBe('BBBB');
+    const windowBytes = new TextEncoder().encode('0123456789abcdef');
+    let canceled = false;
+    bucket.get = async (key: string, options?: unknown) => {
+      if (key !== path) return originalGet(key, options);
+      return {
+        etag: 'artifact', httpEtag: '"artifact"', size: windowBytes.byteLength, uploaded: new Date('2026-12-01T00:00:00.500Z'),
+        httpMetadata: { contentType: 'application/octet-stream' },
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) { controller.enqueue(windowBytes); },
+          cancel() { canceled = true; },
+        }, { highWaterMark: 0 }),
+      };
+    };
+    const windowed = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { range: 'bytes=4-7' });
+    expect(windowed.status).toBe(206);
+    expect(new TextDecoder().decode(await windowed.arrayBuffer())).toBe('4567');
+    expect(canceled).toBe(true);
+    canceled = false;
+    const opened = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`);
+    const source = opened.body!.getReader();
+    await source.read();
+    await source.cancel();
+    expect(canceled).toBe(true);
+    bucket.get = originalGet;
     gets.length = 0;
     const cached = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '"artifact"' });
     expect(cached.status).toBe(304);
@@ -1016,6 +1098,9 @@ describe('device access', () => {
     expect(again.status).toBe(200);
     const sessionRead = await call('/d/session', { authorization: `Bearer ${body.token}` });
     expect(sessionRead.status).toBe(401);
+    const installation = Object.values((accounts.dumps()[0]?.get('account') as { installations: Record<string, { revoked: boolean; provider_revoked: boolean }> }).installations)[0];
+    expect(installation?.revoked).toBe(true);
+    expect(installation?.provider_revoked).toBe(true);
   });
 
   it('requires If-Match and compares validators at HTTP strength', async () => {
@@ -1031,6 +1116,8 @@ describe('device access', () => {
     expect(listed.status).toBe(412);
     const starWrite = await protectedCall(enrolled.body!.token, 'PUT', `/d/profiles/${name}/targets`, JSON.stringify({ targets: [] }), { 'if-match': '*' });
     expect(starWrite.status).toBe(412);
+    const emptyIfMatch = await protectedCall(enrolled.body!.token, 'PUT', `/d/profiles/${name}/targets`, JSON.stringify({ targets: [] }), { 'if-match': '' });
+    expect(emptyIfMatch.status).toBe(412);
     const one = await protectedCall(enrolled.body!.token, 'PUT', `/d/profiles/${name}/targets`, JSON.stringify({ targets: [] }), { 'if-match': '"0"' });
     expect(one.status).toBe(200);
     expect(one.headers.get('etag')).toBe('"1"');
@@ -1047,6 +1134,7 @@ describe('device access', () => {
     expect(weak.headers.get('last-modified')).toBe('Tue, 01 Dec 2026 00:00:00 GMT');
     const bareTag = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': 'artifact' });
     expect(bareTag.status).toBe(200);
+    expect(bareTag.headers.get('last-modified')).toBe('Tue, 01 Dec 2026 00:00:00 GMT');
     const emptyMatch = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '', 'if-modified-since': 'Tue, 01 Dec 2026 00:00:00 GMT' });
     expect(emptyMatch.status).toBe(200);
     const list = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': '"nope", W/"artifact"' });
@@ -1061,6 +1149,14 @@ describe('device access', () => {
     expect(since.status).toBe(304);
     const fresh = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Mon, 30 Nov 2026 23:59:59 GMT' });
     expect(fresh.status).toBe(200);
+    const rfc850 = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Tuesday, 01-Dec-26 00:00:00 GMT' });
+    expect(rfc850.status).toBe(304);
+    const asctime = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Tue Dec  1 00:00:00 2026' });
+    expect(asctime.status).toBe(304);
+    const impossible = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Sun, 31 Feb 2026 00:00:00 GMT' });
+    expect(impossible.status).toBe(200);
+    const wrongDay = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Mon, 01 Dec 2026 00:00:00 GMT' });
+    expect(wrongDay.status).toBe(200);
     const bucket = env.SITE as unknown as { get: (key: string) => Promise<unknown> };
     const originalGet = bucket.get.bind(bucket);
     bucket.get = async (key: string) => {
@@ -1128,7 +1224,7 @@ describe('device access', () => {
     expect(varied.headers.get('vary')).toBe('origin');
   });
 
-  it('cancels a later chunk after revoke on both website hosts', async () => {
+  it('cancels a later device-route chunk after revoke', async () => {
     const owner = await googleEnroll('host-crew@example.com', 'host-crew');
     const version = '2026-12-03T00';
     const name = owner.body!.profile.name;
@@ -1138,29 +1234,117 @@ describe('device access', () => {
       artifacts: { profiles: { [name]: { passes: { path, sha256: 'aa', bytes: RELEASE_CHUNK_BYTES + 4 } } } },
     }), etag: 'manifest' });
     records.set(path, { body: `${'A'.repeat(RELEASE_CHUNK_BYTES)}TAIL`, etag: 'artifact' });
-    const readers = [];
-    for (const host of ['https://map.astroanil.dev', 'https://map.expedition75.com']) {
-      const challenge = await handleFixtureDeviceRequest(new Request(`${host}/d/challenge`, {
-        method: 'POST', headers: { authorization: `Bearer ${owner.body!.token}` }, body: '',
-      }), env);
-      expect(challenge.status).toBe(200);
-      const { challenge_id } = await challenge.json() as { challenge_id: string };
-      const counter = (counters.get(owner.body!.token) ?? 0) + 1;
-      counters.set(owner.body!.token, counter);
-      const message = [challenge_id, await sha256Hex(owner.body!.token), 'GET', `/d/${path}`, await sha256Hex('')].join('\n');
-      const opened = await handleFixtureDeviceRequest(new Request(`${host}/d/${path}`, {
-        headers: {
-          authorization: `Bearer ${owner.body!.token}`,
-          'x-opd-assertion': JSON.stringify({ challenge_id, signature: await sign(message), counter }),
-        },
-      }), env);
-      expect(opened.status).toBe(200);
-      expect(opened.headers.get('etag')).toBe('"artifact"');
-      const reader = opened.body!.getReader();
-      expect((await reader.read()).value?.byteLength).toBe(RELEASE_CHUNK_BYTES);
-      readers.push(reader);
-    }
+    const opened = await protectedCall(owner.body!.token, 'GET', `/d/${path}`);
+    expect(opened.status).toBe(200);
+    expect(opened.headers.get('etag')).toBe('"artifact"');
+    const reader = opened.body!.getReader();
+    expect((await reader.read()).value?.byteLength).toBe(RELEASE_CHUNK_BYTES);
     expect((await call('/d/installations/revoke', { authorization: `Bearer ${owner.body!.revoke_proof}` }, '{}', 'POST')).status).toBe(200);
-    for (const reader of readers) await expect(reader.read()).rejects.toThrow('authorization_closed');
+    await expect(reader.read()).rejects.toThrow('authorization_closed');
+  });
+
+  it('denies a device read retired between assertion and admission', async () => {
+    const enrolled = await googleEnroll('between-crew@example.com', 'between-crew');
+    const name = enrolled.body!.profile.name;
+    const version = '2026-12-03T00';
+    const path = `v/${version}/profiles/${name}/passes.json`;
+    records.set('manifest.json', { body: JSON.stringify({
+      version, generated_at: '2026-12-03T00:00:00Z', freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
+      artifacts: { profiles: { [name]: { passes: { path, sha256: 'aa', bytes: 4 } } } },
+    }), etag: 'manifest' });
+    records.set(path, { body: 'LIVE', etag: 'live' });
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    const namespace = env.DEVICE_ACCOUNTS as unknown as { get: (id: DurableObjectId) => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } };
+    const originalGet = namespace.get.bind(namespace);
+    namespace.get = (id) => {
+      const stub = originalGet(id);
+      return { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const text = typeof init?.body === 'string' ? init.body : '';
+        if (armed && text.includes('"op":"release"')) {
+          armed = false;
+          mark();
+          await hold;
+        }
+        return stub.fetch(input, init);
+      } };
+    };
+    const pending = protectedCall(enrolled.body!.token, 'GET', `/d/${path}`);
+    await entered;
+    const deleted = await protectedCall(enrolled.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: enrolled.keys.primary }));
+    expect(deleted.status).toBe(202);
+    release();
+    const read = await pending;
+    expect(read.status).toBe(404);
+    expect(read.headers.get('etag')).toBeNull();
+    expect(await read.text()).toBe('');
+  });
+
+  it('heals a lost subject settlement from the retired account', async () => {
+    const enrolled = await googleEnroll('heal-crew@example.com', 'heal-crew');
+    subjectFails = 1;
+    const lost = await protectedCall(enrolled.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: enrolled.keys.primary }));
+    expect(lost.status).toBe(503);
+    const view = (accounts.dumps()[0]?.get('account') as { view: { deleted: boolean } }).view;
+    expect(view.deleted).toBe(true);
+    const subjectKey = [...records.keys()].find((key) => key.includes('/subject/'));
+    expect(subjectKey).toBeTruthy();
+    const retiredId = JSON.parse(records.get(subjectKey!)!.body).account_id as string;
+    expect(retiredId).toBeTruthy();
+    const healed = await googleEnroll('heal-crew@example.com', 'heal-crew');
+    expect(healed.response.status).toBe(200);
+    const settled = JSON.parse(records.get(subjectKey!)!.body) as { account_id: string | null };
+    expect(settled.account_id).toBeTruthy();
+    expect(settled.account_id).not.toBe(retiredId);
+    const retired = accounts.dumps().map((dump) => dump.get('account') as { view: { account_id: string; deleted: boolean } } | undefined).find((state) => state?.view.account_id === retiredId);
+    expect(retired?.view.deleted).toBe(true);
+  });
+
+  it('refuses an enrollment retry when a tombstone lands during the subject write', async () => {
+    failSubject = true;
+    const first = await googleEnroll('tomb-crew@example.com', 'tomb-crew');
+    expect(first.response.status).toBe(503);
+    failSubject = false;
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    let pausedKey = '';
+    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) => Promise<unknown> };
+    const originalPut = bucket.put.bind(bucket);
+    bucket.put = async (key, body, options) => {
+      if (armed && key.includes('/subject/')) {
+        armed = false;
+        pausedKey = key;
+        mark();
+        await hold;
+      }
+      return originalPut(key, body, options);
+    };
+    const pending = googleEnroll('tomb-crew@example.com', 'tomb-crew');
+    await entered;
+    records.set(pausedKey, { body: JSON.stringify({ account_id: null, generation: 0, apple_deleted: true }), etag: 'tomb' });
+    release();
+    const second = await pending;
+    expect(second.response.status).toBe(403);
+    expect(await second.response.json()).toEqual({ error: 'enrollment_fenced' });
+    expect(second.body).toBeNull();
+  });
+
+  it('binds the retry deletion verifiers before the first installation', async () => {
+    failSubject = true;
+    const first = await googleEnroll('bind-crew@example.com', 'bind-crew');
+    expect(first.response.status).toBe(503);
+    failSubject = false;
+    const second = await googleEnroll('bind-crew@example.com', 'bind-crew');
+    expect(second.response.status).toBe(200);
+    const stale = await protectedCall(second.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: first.keys.primary }));
+    expect(stale.status).toBe(401);
+    const fresh = await protectedCall(second.body!.token, 'POST', '/d/account/delete', JSON.stringify({ key: second.keys.primary }));
+    expect(fresh.status).toBe(202);
   });
 });

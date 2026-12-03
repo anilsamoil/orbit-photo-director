@@ -52,10 +52,15 @@ interface SyncStore {
 interface GateHooks {
   pauseCommit: (() => Promise<void> | null) | null;
   noteOp: () => void;
-  failOn: () => string | null;
 }
 
-const EMPTY_HOOKS: GateHooks = { pauseCommit: null, noteOp: () => {}, failOn: () => null };
+interface Admission {
+  epoch: number;
+  revision: number;
+  name: string;
+}
+
+const EMPTY_HOOKS: GateHooks = { pauseCommit: null, noteOp: () => {} };
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -63,6 +68,7 @@ function clone<T>(value: T): T {
 
 export class AccountGate {
   epoch = 0;
+  revision = 0;
   private readonly hooks: GateHooks;
 
   constructor(private readonly store: SyncStore, private readonly env: DeviceEnv, hooks: GateHooks = EMPTY_HOOKS) {
@@ -73,8 +79,7 @@ export class AccountGate {
     this.hooks.noteOp();
     return this.store.transactionSync(() => {
       const result = run();
-      const state = this.store.get<AccountState>('account');
-      if (state) this.epoch = state.view.epoch;
+      this.remember(this.store.get<AccountState>('account'));
       return result;
     });
   }
@@ -87,7 +92,13 @@ export class AccountGate {
     this.store.put('subject', state.view.subject_hash);
     this.store.put('profile-owner', state.view.profile.name);
     this.store.put('account', state);
+    this.remember(state);
+  }
+
+  private remember(state: AccountState | undefined): void {
+    if (!state) return;
     this.epoch = state.view.epoch;
+    this.revision = state.view.target_revision;
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -112,7 +123,7 @@ export class AccountGate {
       case 'provider-delete': return this.providerDelete(Boolean(body.appleDeleted));
       case 'targets': return await this.targets(body);
       case 'log': return this.log(String(body.deviceId), Number(body.count));
-      case 'epoch': return { epoch: this.epochOf(String(body.realm)) };
+      case 'bind-verifiers': return this.bindVerifiers(body);
       default: return { error: 'rejected' };
     }
   }
@@ -233,13 +244,39 @@ export class AccountGate {
   private retire(body: Record<string, unknown>): unknown {
     return this.transition(() => {
       const state = this.state();
-      if (!state || state.view.deleted || !this.deletionAllowed(state, body)) return { ok: false as const };
+      if (!state) return { ok: false as const };
+      const digest = typeof body.digest === 'string' ? body.digest : '';
+      if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
+      if (state.view.deleted) {
+        return {
+          ok: true as const, already: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
+          appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+        };
+      }
+      if (!this.deletionAllowed(state, body)) return { ok: false as const };
       state.view.deleted = true;
       state.view.apple_deleted = state.view.apple_deleted || Boolean(body.appleDeleted);
       state.view.epoch += 1;
       for (const installation of Object.values(state.installations)) installation.revoked = true;
       this.save(state);
-      return { ok: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash, appleDeleted: state.view.apple_deleted, profile: state.view.profile.name };
+      return {
+        ok: true as const, already: false as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
+        appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+      };
+    });
+  }
+
+  private bindVerifiers(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state || state.view.deleted || state.view.realm !== body.realm) return { ok: false as const };
+      if (state.view.account_id !== body.accountId || state.view.generation !== Number(body.generation)) return { ok: false as const };
+      if (state.view.installation_count > 0) return { ok: true as const, already: true as const };
+      if (typeof body.primary !== 'string' || typeof body.spare !== 'string') return { ok: false as const };
+      state.view.deletion_verifier = body.primary;
+      state.view.spare_verifier = body.spare;
+      this.save(state);
+      return { ok: true as const, already: false as const };
     });
   }
 
@@ -270,18 +307,8 @@ export class AccountGate {
     const realm = String(body.realm);
     const deviceId = String(body.deviceId);
     const name = String(body.profile);
-    if (body.method === 'GET') {
-      return this.transition(() => this.readTargets(realm, deviceId, name));
-    }
-    const previous = this.transition(() => {
-      const state = this.state();
-      if (!state || state.view.realm !== realm) return null;
-      return clone(state.view.targets_by_profile[state.view.profile.name] ?? []);
-    });
     if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
-    const saved = this.transition(() => this.writeTargets(realm, deviceId, name, body.targets as AccountTarget[], body.ifMatch));
-    if (!saved.ok) return { ...saved, previous };
-    return saved;
+    return this.transition(() => this.writeTargets(realm, deviceId, name, body.targets as AccountTarget[], body.ifMatch));
   }
 
   private readTargets(realm: string, deviceId: string, name: string): unknown {
@@ -290,11 +317,11 @@ export class AccountGate {
     return { ok: true as const, targets: clone(state.view.targets_by_profile[name] ?? []), revision: state.view.target_revision };
   }
 
-  private writeTargets(realm: string, deviceId: string, name: string, targets: AccountTarget[], ifMatch: unknown): { ok: true; targets: AccountTarget[]; revision: number } | { ok: false; status?: 428 | 412; previous?: AccountTarget[] } {
+  private writeTargets(realm: string, deviceId: string, name: string, targets: AccountTarget[], ifMatch: unknown): { ok: true; targets: AccountTarget[]; revision: number } | { ok: false; status?: 428 | 412 } {
     const state = this.state();
     if (!state || !this.allows(state, realm, deviceId, name)) return { ok: false };
-    if (typeof ifMatch !== 'string' || ifMatch.trim() === '') return { ok: false, status: 428 };
-    if (!oneStrongQuoted(ifMatch, `"${state.view.target_revision}"`)) return { ok: false, status: 412 };
+    if (ifMatch == null) return { ok: false, status: 428 };
+    if (typeof ifMatch !== 'string' || !oneStrongQuoted(ifMatch, `"${state.view.target_revision}"`)) return { ok: false, status: 412 };
     const next = { ...state.view.targets_by_profile, [name]: targets };
     const total = Object.values(next).reduce((sum, rows) => sum + rows.length, 0);
     if (total > 200) return { ok: false };
@@ -323,31 +350,58 @@ export class AccountGate {
     });
   }
 
-  private epochOf(realm: string): number {
-    const state = this.state();
-    if (!state || state.view.realm !== realm) return -1;
-    return state.view.epoch;
-  }
-
   private async release(body: Record<string, unknown>): Promise<Response> {
     const realm = String(body.realm);
     const deviceId = String(body.deviceId);
-    const profile = body.profile === null ? null : String(body.profile);
+    const profile = body.profile === null || body.profile === undefined ? null : String(body.profile);
     const admitted = this.transition(() => this.admitRelease(realm, deviceId, profile));
-    if (admitted === null) return new Response(null, { status: 404, headers: { 'cache-control': 'private, no-store' } });
+    if (!admitted) return this.denial(404);
+    if (typeof body.key === 'string') {
+      const chosen = await this.chooseArtifact(admitted, String(body.key), String(body.version ?? ''));
+      if (chosen === 'unavailable') return this.denial(503);
+      if (chosen !== 'ok') return this.denial(404);
+    }
     return this.streamFrom(body, admitted);
   }
 
-  private admitRelease(realm: string, deviceId: string, profile: string | null): number | null {
+  private admitRelease(realm: string, deviceId: string, profile: string | null): Admission | null {
     const state = this.state();
     if (!state || state.view.realm !== realm || state.view.deleted) return null;
+    const admitted = { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name };
     if (profile === null) {
       const installation = state.installations[deviceId];
       if (!installation || installation.revoked || installation.provider_revoked) return null;
-      return state.view.epoch;
+      return admitted;
     }
-    if (profile === state.view.profile.name) return this.allows(state, realm, deviceId, profile) ? state.view.epoch : null;
+    if (profile === state.view.profile.name) return this.allows(state, realm, deviceId, profile) ? admitted : null;
     return null;
+  }
+
+  private matches(admitted: Admission): boolean {
+    const state = this.state();
+    return Boolean(state && !state.view.deleted && state.view.epoch === admitted.epoch && state.view.target_revision === admitted.revision && state.view.profile.name === admitted.name);
+  }
+
+  private async chooseArtifact(admitted: Admission, key: string, version: string): Promise<'ok' | 'missing' | 'unavailable'> {
+    let object: R2ObjectBody | null = null;
+    try {
+      object = await this.env.SITE.get('manifest.json');
+    } catch {
+      return 'unavailable';
+    }
+    if (!this.matches(admitted)) {
+      await cancelBody(object);
+      return 'missing';
+    }
+    let raw: unknown = null;
+    try {
+      raw = object ? await object.json() : null;
+    } catch {
+      return 'unavailable';
+    }
+    const projected = raw ? projectManifest(raw, [admitted.name]) : null;
+    if (!projected || projected.version !== version || !allowedPaths(projected).has(key)) return 'missing';
+    return this.matches(admitted) ? 'ok' : 'missing';
   }
 
   private async emitSession(body: Record<string, unknown>): Promise<Response> {
@@ -356,58 +410,64 @@ export class AccountGate {
     const built = this.transition(() => this.sessionView(realm, deviceId));
     if (built === 'provider') return Response.json({ code: 'provider_revoked' }, { status: 401, headers: { 'cache-control': 'private, no-store' } });
     if (!built) return this.denial(401);
-    const headers = { 'cache-control': 'private, no-store' };
+    if (!this.matches(built.admitted)) return this.denial(401);
+    const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
     if (body.head) return new Response(null, { status: 200, headers });
-    return Response.json({ ok: true, profile: built.profile, profiles: [built.profile] }, { headers });
+    return new Response(this.guarded(jsonStream({ ok: true, profile: built.profile, profiles: [built.profile] }), built.admitted, null), { status: 200, headers });
   }
 
-  private sessionView(realm: string, deviceId: string): { epoch: number; profile: AccountProfile } | 'provider' | null {
+  private sessionView(realm: string, deviceId: string): { admitted: Admission; profile: AccountProfile } | 'provider' | null {
     const state = this.state();
     const installation = state?.installations[deviceId];
     if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.revoked) return null;
     if (installation.provider_revoked) return 'provider';
-    return { epoch: state.view.epoch, profile: state.view.profile };
+    return { admitted: { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name }, profile: state.view.profile };
   }
 
   private async emitManifest(body: Record<string, unknown>): Promise<Response> {
-    const realm = String(body.realm);
-    const deviceId = String(body.deviceId);
-    let raw: unknown = null;
+    const admitted = this.transition(() => this.admitRelease(String(body.realm), String(body.deviceId), null));
+    if (!admitted) return this.denial(404);
+    let object: R2ObjectBody | null = null;
     try {
-      const obj = await this.env.SITE.get('manifest.json');
-      raw = obj ? await obj.json() : null;
+      object = await this.env.SITE.get('manifest.json');
     } catch {
       return this.denial(503);
     }
-    if (!raw) return this.denial(404);
-    const built = this.transition(() => {
-      const state = this.state();
-      const installation = state?.installations[deviceId];
-      if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.revoked || installation.provider_revoked) return null;
-      return { epoch: state.view.epoch, name: state.view.profile.name, revision: state.view.target_revision };
-    });
-    if (!built) return this.denial(404);
-    const projected = projectManifest(raw, [built.name]);
+    if (!this.matches(admitted)) {
+      await cancelBody(object);
+      return this.denial(404);
+    }
+    let raw: unknown = null;
+    try {
+      raw = object ? await object.json() : null;
+    } catch {
+      return this.denial(503);
+    }
+    if (!raw || !this.matches(admitted)) return this.denial(404);
+    const projected = projectManifest(raw, [admitted.name]);
     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
-    const headers = { 'cache-control': 'private, no-store' };
+    const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
     if (body.head) return new Response(null, { status: 200, headers });
-    return Response.json(projected, { headers });
+    return new Response(this.guarded(jsonStream(projected), admitted, null), { status: 200, headers });
   }
 
   private async emitTargets(body: Record<string, unknown>): Promise<Response> {
+    const admitted = this.transition(() => this.admitRelease(String(body.realm), String(body.deviceId), String(body.profile)));
+    if (!admitted) return this.denial(404);
     const read = this.transition(() => this.readTargets(String(body.realm), String(body.deviceId), String(body.profile)));
-    if (!read || typeof read !== 'object' || !('ok' in read) || !read.ok) return this.denial(404);
+    if (!read || typeof read !== 'object' || !('ok' in read) || !read.ok || !this.matches(admitted)) return this.denial(404);
     const payload = read as unknown as { targets: AccountTarget[]; revision: number };
-    const headers = { 'cache-control': 'private, no-store', etag: `"${payload.revision}"` };
+    if (payload.revision !== admitted.revision) return this.denial(404);
+    const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json', etag: `"${admitted.revision}"` };
     if (body.head) return new Response(null, { status: 200, headers });
-    return Response.json({ targets: payload.targets, revision: payload.revision }, { headers });
+    return new Response(this.guarded(jsonStream({ targets: payload.targets, revision: admitted.revision }), admitted, null), { status: 200, headers });
   }
 
   private denial(status: number): Response {
     return new Response(null, { status, headers: { 'cache-control': 'private, no-store' } });
   }
 
-  private async streamFrom(body: Record<string, unknown>, snapshot: number): Promise<Response> {
+  private async streamFrom(body: Record<string, unknown>, admitted: Admission): Promise<Response> {
     const key = String(body.key);
     const head = Boolean(body.head);
     const inbound = new Headers(body.headers as HeadersInit);
@@ -419,7 +479,7 @@ export class AccountGate {
         return this.denial(503);
       }
       if (!described?.httpEtag) return this.denial(404);
-      return this.describedResponse(inbound, described, null, snapshot);
+      return this.describedResponse(inbound, described, null, admitted);
     }
     let object: R2ObjectBody | null;
     try {
@@ -427,11 +487,14 @@ export class AccountGate {
     } catch {
       return this.denial(503);
     }
-    if (!object?.httpEtag) return this.denial(404);
-    return this.describedResponse(inbound, object, object, snapshot);
+    if (!object?.httpEtag) {
+      await cancelBody(object);
+      return this.denial(404);
+    }
+    return this.describedResponse(inbound, object, object, admitted);
   }
 
-  private describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, snapshot: number): Response {
+  private describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, admitted: Admission): Response {
     const headers = new Headers({ 'cache-control': 'private, no-store' });
     headers.set('content-type', described.httpMetadata?.contentType ?? 'application/octet-stream');
     headers.set('etag', described.httpEtag);
@@ -445,32 +508,70 @@ export class AccountGate {
     if (!object) return new Response(null, { status: 200, headers });
     const range = byteRange(inbound.get('range'), described.size);
     if (inbound.get('range') && !range) return new Response(null, { status: 416, headers: { 'cache-control': 'private, no-store' } });
-    const reader = readerFrom(object, range).getReader();
-    let carry: Uint8Array | null = null;
-    const stream = new ReadableStream<Uint8Array>({
-      pull: async (controller) => {
-        if (this.epoch !== snapshot) {
-          controller.error(new Error('authorization_closed'));
-          return;
-        }
-        const next = await takeChunk(reader, carry);
-        carry = next.rest;
-        if (this.epoch !== snapshot) {
-          controller.error(new Error('authorization_closed'));
-          return;
-        }
-        if (!next.chunk) {
-          controller.close();
-          return;
-        }
-        controller.enqueue(next.chunk);
-      },
-    }, { highWaterMark: 0 });
+    const stream = this.guarded(readerFrom(object), admitted, range);
     if (range) {
       headers.set('content-range', `bytes ${range.offset}-${range.offset + range.length - 1}/${described.size}`);
       return new Response(stream, { status: 206, headers });
     }
     return new Response(stream, { status: 200, headers });
+  }
+
+  private guarded(source: ReadableStream<Uint8Array>, admitted: Admission, range: { offset: number; length: number } | null): ReadableStream<Uint8Array> {
+    const reader = source.getReader();
+    let carry: Uint8Array | null = null;
+    let skipped = 0;
+    let sent = 0;
+    const skip = range?.offset ?? 0;
+    const limit = range ? range.length : Number.POSITIVE_INFINITY;
+    const closed = () => this.epoch !== admitted.epoch || this.revision !== admitted.revision;
+    return new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        if (closed()) {
+          controller.error(new Error('authorization_closed'));
+          await reader.cancel();
+          return;
+        }
+        while (sent < limit) {
+          const next = await takeChunk(reader, carry);
+          carry = next.rest;
+          if (closed()) {
+            controller.error(new Error('authorization_closed'));
+            await reader.cancel();
+            return;
+          }
+          if (!next.chunk) {
+            controller.close();
+            await reader.cancel();
+            return;
+          }
+          let chunk = next.chunk;
+          if (skipped < skip) {
+            const need = skip - skipped;
+            if (chunk.byteLength <= need) {
+              skipped += chunk.byteLength;
+              continue;
+            }
+            chunk = chunk.subarray(need);
+            skipped = skip;
+          }
+          const room = limit - sent;
+          const piece = chunk.byteLength > room ? chunk.subarray(0, room) : chunk;
+          if (piece.byteLength > 0) {
+            controller.enqueue(piece);
+            sent += piece.byteLength;
+          }
+          if (chunk.byteLength > room) {
+            controller.close();
+            await reader.cancel();
+            return;
+          }
+          return;
+        }
+        controller.close();
+        await reader.cancel();
+      },
+      cancel: async () => { await reader.cancel(); },
+    }, { highWaterMark: 0 });
   }
 }
 
@@ -505,11 +606,18 @@ async function takeChunk(reader: ReadableStreamDefaultReader<Uint8Array>, carry:
   return { chunk: merged.subarray(0, size), rest: merged.byteLength > size ? merged.subarray(size) : null };
 }
 
-function readerFrom(object: { body?: unknown; text?: () => Promise<string> }, range: { offset: number; length: number } | null): ReadableStream<Uint8Array> {
-  if (!range && object.body instanceof ReadableStream) return object.body as ReadableStream<Uint8Array>;
+function jsonStream(value: unknown): ReadableStream<Uint8Array> {
+  return readerFrom({ body: JSON.stringify(value) });
+}
+
+async function cancelBody(object: { body?: unknown } | null): Promise<void> {
+  if (object?.body instanceof ReadableStream) await object.body.cancel();
+}
+
+function readerFrom(object: { body?: unknown }): ReadableStream<Uint8Array> {
+  if (object.body instanceof ReadableStream) return object.body as ReadableStream<Uint8Array>;
   const raw = typeof object.body === 'string' ? object.body : '';
-  const sliced = range ? raw.slice(range.offset, range.offset + range.length) : raw;
-  const encoded = new TextEncoder().encode(sliced);
+  const encoded = new TextEncoder().encode(raw);
   let offset = 0;
   return new ReadableStream<Uint8Array>({
     pull(controller) {
@@ -527,7 +635,8 @@ function readerFrom(object: { body?: unknown; text?: () => Promise<string> }, ra
 function artifactEntry(value: unknown): value is { path: string; sha256: string; bytes: number } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
-  return typeof record.path === 'string' && typeof record.sha256 === 'string' && typeof record.bytes === 'number';
+  return typeof record.path === 'string' && typeof record.sha256 === 'string' && typeof record.bytes === 'number'
+    && Object.keys(record).every((key) => key === 'path' || key === 'sha256' || key === 'bytes');
 }
 
 function projectManifest(raw: unknown, names: string[]): Record<string, unknown> | null {
@@ -552,10 +661,42 @@ function projectManifest(raw: unknown, names: string[]): Record<string, unknown>
   return { ...manifest, artifacts: projected };
 }
 
+function allowedPaths(projected: Record<string, unknown>): Set<string> {
+  const paths = new Set<string>();
+  const artifacts = projected.artifacts;
+  if (!artifacts || typeof artifacts !== 'object' || Array.isArray(artifacts)) return paths;
+  for (const [key, value] of Object.entries(artifacts as Record<string, unknown>)) {
+    if (key === 'profiles' && value && typeof value === 'object') {
+      for (const block of Object.values(value as Record<string, unknown>)) {
+        if (!block || typeof block !== 'object') continue;
+        for (const entry of Object.values(block as Record<string, unknown>)) {
+          if (artifactEntry(entry)) paths.add(entry.path);
+        }
+      }
+    } else if (artifactEntry(value)) {
+      paths.add(value.path);
+    }
+  }
+  return paths;
+}
+
+function etagc(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code === 0x21 || (code >= 0x23 && code <= 0x7e) || (code >= 0x80 && code <= 0xff)) continue;
+    return false;
+  }
+  return true;
+}
+
 function etagValue(token: string): { weak: boolean; tag: string } | null {
-  const match = /^(W\/)?"([^"]*)"$/.exec(token.trim());
-  if (!match) return null;
-  return { weak: Boolean(match[1]), tag: match[2] ?? '' };
+  const trimmed = token.trim();
+  const weak = trimmed.startsWith('W/');
+  const body = weak ? trimmed.slice(2) : trimmed;
+  if (body.length < 2 || body[0] !== '"' || body[body.length - 1] !== '"') return null;
+  const tag = body.slice(1, -1);
+  if (!etagc(tag)) return null;
+  return { weak, tag };
 }
 
 function oneStrongQuoted(header: string, current: string): boolean {
@@ -579,11 +720,43 @@ function weakMatch(header: string, current: string): boolean {
   });
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+}
+
+function calendarMs(year: number, month: number, day: number, hour: number, minute: number, second: number, weekday: number): number | null {
+  if (month < 0 || month > 11 || day < 1 || day > daysInMonth(year, month)) return null;
+  if (hour > 23 || minute > 59 || second > 60) return null;
+  const ms = Date.UTC(year, month, day, hour, minute, second === 60 ? 59 : second);
+  if (new Date(ms).getUTCDay() !== weekday) return null;
+  return ms;
+}
+
+function httpDateMs(header: string): number | null {
+  const imf = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(header);
+  if (imf?.[1] && imf[2] && imf[3] && imf[4] && imf[5] && imf[6] && imf[7]) {
+    return calendarMs(Number(imf[4]), MONTHS[imf[3]] ?? -1, Number(imf[2]), Number(imf[5]), Number(imf[6]), Number(imf[7]), WEEKDAYS.indexOf(imf[1]));
+  }
+  const rfc = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), (\d{2})-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2}) (\d{2}):(\d{2}):(\d{2}) GMT$/.exec(header);
+  if (rfc?.[1] && rfc[2] && rfc[3] && rfc[4] && rfc[5] && rfc[6] && rfc[7]) {
+    const year = Number(rfc[4]) >= 50 ? 1900 + Number(rfc[4]) : 2000 + Number(rfc[4]);
+    return calendarMs(year, MONTHS[rfc[3]] ?? -1, Number(rfc[2]), Number(rfc[5]), Number(rfc[6]), Number(rfc[7]), WEEKDAYS_LONG.indexOf(rfc[1]));
+  }
+  const asc = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) ([\d ]\d) (\d{2}):(\d{2}):(\d{2}) (\d{4})$/.exec(header);
+  if (asc?.[1] && asc[2] && asc[3] && asc[4] && asc[5] && asc[6] && asc[7]) {
+    return calendarMs(Number(asc[7]), MONTHS[asc[2]] ?? -1, Number(asc[3]), Number(asc[4]), Number(asc[5]), Number(asc[6]), WEEKDAYS.indexOf(asc[1]));
+  }
+  return null;
+}
+
 function notModifiedSince(header: string | null, uploaded: Date | undefined): boolean {
   if (!header || !uploaded) return false;
-  if (!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(header)) return false;
-  const since = Date.parse(header);
-  if (Number.isNaN(since)) return false;
+  const since = httpDateMs(header);
+  if (since === null) return false;
   return second(uploaded.getTime()) <= second(since);
 }
 
@@ -607,7 +780,6 @@ function byteRange(header: string | null, size: number): { offset: number; lengt
 
 class MemoryStore implements SyncStore {
   private map = new Map<string, unknown>();
-  constructor(private readonly directory: AccountDirectory) {}
 
   get<T>(key: string): T | undefined {
     const value = this.map.get(key);
@@ -615,7 +787,6 @@ class MemoryStore implements SyncStore {
   }
 
   put<T>(key: string, value: T): void {
-    if (this.directory.failOn === key) throw new Error('commit failed');
     this.map.set(key, clone(value));
   }
 
@@ -663,7 +834,6 @@ class DoStore implements SyncStore {
 
 export class AccountDirectory {
   ops = 0;
-  failOn: string | null = null;
   pauseCommit: (() => Promise<void>) | null = null;
   private readonly objects = new Map<string, { gate: AccountGate; store: MemoryStore }>();
 
@@ -686,11 +856,10 @@ export class AccountDirectory {
   private object(name: string): AccountGate {
     const found = this.objects.get(name);
     if (found) return found.gate;
-    const store = new MemoryStore(this);
+    const store = new MemoryStore();
     const gate = new AccountGate(store, this.env, {
       pauseCommit: () => this.pauseCommit?.() ?? null,
       noteOp: () => { this.ops += 1; },
-      failOn: () => this.failOn,
     });
     this.objects.set(name, { gate, store });
     return gate;

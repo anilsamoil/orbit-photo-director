@@ -124,8 +124,8 @@ function realmOf(env: DeviceEnv): 'production' | 'fixture' {
   return env.realm === 'fixture' ? 'fixture' : 'production';
 }
 
-function indexKey(env: DeviceEnv, name: 'accounts' | 'installations'): string {
-  return `${prefix(env)}/index/${name}`;
+function indexKey(env: DeviceEnv): string {
+  return `${prefix(env)}/index/installations`;
 }
 
 function accountName(env: DeviceEnv, accountId: string): string {
@@ -458,8 +458,16 @@ async function issueInstallation(
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   const revokeRow = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/revoke/${await sha256Hex(revokeProof)}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   if (!routed.ok || !revokeRow.ok) return storageFailed();
-  if (!await appendIndex(env.CALIB, indexKey(env, 'installations'), `${account.account_id}:${deviceId}`)) return reply({ error: 'quota' }, 429);
+  if (!await appendIndex(env.CALIB, indexKey(env), `${account.account_id}:${deviceId}`)) return reply({ error: 'quota' }, 429);
   return reply({ token, revoke_proof: revokeProof, device_id: deviceId, profile: account.profile });
+}
+
+async function bindVerifiers(env: DeviceEnv, account: AccountView, verifiers: { primary: string; spare: string }): Promise<boolean> {
+  const bound = await accountOp<{ ok: boolean }>(env, account.account_id, {
+    op: 'bind-verifiers', realm: realmOf(env), accountId: account.account_id, generation: account.generation,
+    primary: verifiers.primary, spare: verifiers.spare,
+  });
+  return bound.ok === true;
 }
 
 async function createAccount(
@@ -474,8 +482,19 @@ async function createAccount(
     if (subjectRow?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
     if (subjectRow?.account_id) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
+      if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
+        const settled = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+          if (current?.account_id !== subjectRow.account_id || current.generation !== subjectRow.generation) return stop('lost');
+          const apple = current.apple_deleted === true || loaded.account?.apple_deleted === true;
+          return store({ account_id: null, generation: current.generation, apple_deleted: apple }, 'ok');
+        });
+        if (!settled.ok) continue;
+        continue;
+      }
       if (!loaded.ok || !loaded.account || loaded.account.deleted || loaded.account.realm !== realmOf(env)) return reply({ error: 'rejected' }, 401);
+      if (loaded.account.account_id !== subjectRow.account_id || loaded.account.generation !== subjectRow.generation) return reply({ error: 'rejected' }, 401);
       if (notBefore !== null && notBefore < loaded.account.credential_issued_at) return reply({ error: 'rejected' }, 401);
+      if (!await bindVerifiers(env, loaded.account, verifiers)) return storageFailed();
       return issueInstallation(env, loaded.account, publicKey, issuedAt);
     }
     const generation = (subjectRow?.generation ?? 0) + 1;
@@ -487,9 +506,12 @@ async function createAccount(
         const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
           if (current?.apple_deleted) return stop('lost');
           if (current?.account_id && current.account_id !== resumed) return stop('lost');
+          if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
+          if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
           return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
         });
         if (!linked.ok) continue;
+        if (!await bindVerifiers(env, loaded.account, verifiers)) return storageFailed();
         return issueInstallation(env, loaded.account, publicKey, issuedAt);
       }
     }
@@ -511,7 +533,7 @@ async function createAccount(
       return store({ account_id: accountId, generation, apple_deleted: false }, 'ok');
     });
     if (!linked.ok) continue;
-    if (!await appendIndex(env.CALIB, indexKey(env, 'accounts'), accountId)) return reply({ error: 'quota' }, 429);
+    if (!await bindVerifiers(env, created.account, verifiers)) return storageFailed();
     return issueInstallation(env, created.account, publicKey, issuedAt);
   }
   return storageFailed();
@@ -729,58 +751,11 @@ async function gate(request: Request, env: DeviceEnv, body: Uint8Array, mode: 't
   return { device: loaded.device };
 }
 
-function artifactEntry(value: unknown): value is { path: string; sha256: string; bytes: number } {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  return typeof record.path === 'string' && typeof record.sha256 === 'string' && typeof record.bytes === 'number'
-    && Object.keys(record).every((key) => key === 'path' || key === 'sha256' || key === 'bytes');
-}
-
-function projectManifest(raw: unknown, names: string[]): Record<string, unknown> | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const manifest = raw as Record<string, unknown>;
-  if (typeof manifest.version !== 'string' || !manifest.artifacts || typeof manifest.artifacts !== 'object' || Array.isArray(manifest.artifacts)) return null;
-  const artifacts = manifest.artifacts as Record<string, unknown>;
-  const projected: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(artifacts)) {
-    if (key === 'profiles') {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-      const kept: Record<string, unknown> = {};
-      for (const name of names) {
-        const block = (value as Record<string, unknown>)[name];
-        if (block && typeof block === 'object' && !Array.isArray(block)) kept[name] = block;
-      }
-      projected.profiles = kept;
-    } else if (artifactEntry(value)) {
-      projected[key] = value;
-    }
-  }
-  return { ...manifest, artifacts: projected };
-}
-
-function allowedPaths(projected: Record<string, unknown>): Set<string> {
-  const paths = new Set<string>();
-  const artifacts = projected.artifacts as Record<string, unknown>;
-  for (const [key, value] of Object.entries(artifacts)) {
-    if (key === 'profiles' && value && typeof value === 'object') {
-      for (const block of Object.values(value as Record<string, unknown>)) {
-        if (!block || typeof block !== 'object') continue;
-        for (const entry of Object.values(block as Record<string, unknown>)) {
-          if (artifactEntry(entry)) paths.add(entry.path);
-        }
-      }
-    } else if (artifactEntry(value)) {
-      paths.add(value.path);
-    }
-  }
-  return paths;
-}
-
 function scopedProfile(siteKey: string): string | null {
   const directory = /\/profiles\/([a-z0-9][a-z0-9-]{0,31})\//.exec(siteKey);
   if (directory?.[1]) return directory[1];
   const file = siteKey.split('/').pop() ?? '';
-  const flat = /^[a-z0-9]+_([a-z0-9][a-z0-9-]{0,31})\.json$/.exec(file);
+  const flat = /^(?:passes|top5|top_24h|status)_([a-z0-9][a-z0-9-]{0,31})\.json$/.exec(file);
   return flat?.[1] ?? null;
 }
 
@@ -796,16 +771,6 @@ async function handleArtifact(request: Request, env: DeviceEnv, device: LiveDevi
   const siteKey = `v/${match[1]}/${match[2]}`;
   const scoped = scopedProfile(siteKey);
   if (scoped && scoped !== device.account.profile.name) return empty(404);
-  let raw: unknown;
-  try {
-    const manifest = await env.SITE.get('manifest.json');
-    raw = manifest ? await manifest.json() : null;
-  } catch {
-    return storageFailed();
-  }
-  const projected = raw ? projectManifest(raw, [device.account.profile.name]) : null;
-  if (!projected || projected.version !== match[1] || !allowedPaths(projected).has(siteKey)) return empty(404);
-  const releaseAccount = device.account.account_id;
   const headers: Record<string, string> = {};
   const range = request.headers.get('range');
   const matchHeader = request.headers.get('if-none-match');
@@ -813,8 +778,8 @@ async function handleArtifact(request: Request, env: DeviceEnv, device: LiveDevi
   if (range) headers.range = range;
   if (matchHeader !== null) headers['if-none-match'] = matchHeader;
   if (modifiedSince !== null) headers['if-modified-since'] = modifiedSince;
-  return accountRelease(env, releaseAccount, {
-    deviceId: device.installation.device_id, profile: scoped, key: siteKey, head, headers,
+  return accountRelease(env, device.account.account_id, {
+    deviceId: device.installation.device_id, profile: device.account.profile.name, key: siteKey, version: match[1], head, headers,
   });
 }
 
@@ -880,9 +845,15 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
     op: 'retire', digest, deviceId: device.installation.device_id, generation: device.account.generation,
   });
   if (!retired.ok) return reply({ error: 'rejected' }, 401);
-  await mutate<SubjectRow, 'ok'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, () => store({
-    account_id: null, generation: retired.generation ?? device.account.generation, apple_deleted: retired.appleDeleted === true,
-  }, 'ok'));
+  const generation = retired.generation ?? device.account.generation;
+  const settled = await mutate<SubjectRow, 'ok' | 'moved' | 'stale'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
+    if (current?.account_id && current.account_id !== device.account.account_id) return stop('moved');
+    if (current?.account_id === device.account.account_id && current.generation !== generation) return stop('stale');
+    const apple = current?.apple_deleted === true || retired.appleDeleted === true;
+    if (current && current.account_id == null && current.generation === generation && current.apple_deleted === apple) return store(current, 'ok');
+    return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+  });
+  if (!settled.ok) return storageFailed();
   return reply({ ok: true, status: 'pending' }, 202);
 }
 
@@ -962,22 +933,26 @@ async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Re
   const subjectRecord = await subjectKey(env, 'apple', APPLE_ISS, payload.sub);
   let committed = false;
   if (payload.event === 'account-deleted') {
-    if (subject?.account_id) {
-      const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subject.account_id, { op: 'read', realm: realmOf(env) });
-      if (loaded.account) {
-        const retired = await accountOp<{ ok: boolean }>(env, loaded.account.account_id, { op: 'provider-delete', appleDeleted: true });
-        if (retired.ok) {
-          const fenced = await mutate<SubjectRow, 'ok'>(env.CALIB, subjectRecord.key, () => store({
-            account_id: null, generation: loaded.account?.generation ?? subject.generation, apple_deleted: true,
-          }, 'ok'));
-          committed = fenced.ok;
-        }
+    for (let attempt = 0; attempt < 3 && !committed; attempt += 1) {
+      const current = await readJson<SubjectRow>(env.CALIB, subjectRecord.key);
+      if (current?.account_id) {
+        const retired = await accountOp<{ ok: boolean }>(env, current.account_id, { op: 'provider-delete', appleDeleted: true });
+        if (!retired.ok) return storageFailed();
+        const fenced = await mutate<SubjectRow, 'ok' | 'moved'>(env.CALIB, subjectRecord.key, (row) => {
+          if (row?.account_id && row.account_id !== current.account_id) return stop('moved');
+          if ((row?.generation ?? 0) !== (current.generation ?? 0)) return stop('moved');
+          return store({ account_id: null, generation: current.generation ?? 0, apple_deleted: true }, 'ok');
+        });
+        if (fenced.ok) committed = true;
+        else if (fenced.reason !== 'moved') return storageFailed();
+      } else {
+        const fenced = await mutate<SubjectRow, 'ok' | 'moved'>(env.CALIB, subjectRecord.key, (row) => {
+          if (row?.account_id) return stop('moved');
+          return store({ account_id: null, generation: row?.generation ?? current?.generation ?? 0, apple_deleted: true }, 'ok');
+        });
+        if (fenced.ok) committed = true;
+        else if (fenced.reason !== 'moved') return storageFailed();
       }
-    } else {
-      const fenced = await mutate<SubjectRow, 'ok'>(env.CALIB, subjectRecord.key, (current) => store({
-        account_id: null, generation: current?.generation ?? 0, apple_deleted: true,
-      }, 'ok'));
-      committed = fenced.ok;
     }
   } else if (subject?.account_id) {
     const withdrawn = await accountOp<{ ok: boolean }>(env, subject.account_id, { op: 'withdraw' });
@@ -986,7 +961,8 @@ async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Re
     committed = true;
   }
   if (!committed) return storageFailed();
-  await mutate<NoticeRow, 'ok'>(env.CALIB, noticeKey, (current) => current ? store(current, 'ok') : store({ event: payload.event as string }, 'ok'));
+  const noticed = await mutate<NoticeRow, 'ok'>(env.CALIB, noticeKey, (current) => current ? store(current, 'ok') : store({ event: payload.event as string }, 'ok'));
+  if (!noticed.ok) return storageFailed();
   return reply({ ok: true, event: payload.event });
 }
 
@@ -1102,7 +1078,7 @@ async function ownerRoutes(request: Request, env: DeviceEnv): Promise<Response> 
     if (denied) return denied;
     const url = new URL(request.url);
     if (url.pathname === '/api/owner/devices' && request.method === 'GET') {
-      const ids = await readJson<string[]>(env.CALIB, indexKey(env, 'installations')) ?? [];
+      const ids = await readJson<string[]>(env.CALIB, indexKey(env)) ?? [];
       const devices = [];
       for (const pair of ids) {
         const [accountId, deviceId] = pair.split(':');
@@ -1123,7 +1099,7 @@ async function ownerRoutes(request: Request, env: DeviceEnv): Promise<Response> 
     const revoke = /^\/api\/owner\/devices\/([a-f0-9]{32})\/revoke$/.exec(url.pathname);
     if (revoke?.[1]) {
       if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
-      const ids = await readJson<string[]>(env.CALIB, indexKey(env, 'installations')) ?? [];
+      const ids = await readJson<string[]>(env.CALIB, indexKey(env)) ?? [];
       const pair = ids.find((item) => item.endsWith(`:${revoke[1]}`));
       const [accountId, deviceId] = pair?.split(':') ?? [];
       if (!accountId || !deviceId) return empty(404);
