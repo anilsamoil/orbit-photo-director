@@ -658,14 +658,11 @@ function etagValue(token: string): { weak: boolean; tag: string } | null {
   return { weak, tag };
 }
 
-const EMPTY_LIST_LIMIT = 8;
-
 function splitEtags(header: string): string[] | null {
   const source = header.trim();
   if (source === '*') return ['*'];
   const tags: string[] = [];
   let index = 0;
-  let empties = 0;
   let needSeparator = false;
   const skip = () => {
     while (source[index] === ' ' || source[index] === '\t') index += 1;
@@ -674,8 +671,6 @@ function splitEtags(header: string): string[] | null {
     skip();
     if (index >= source.length) break;
     if (source[index] === ',') {
-      empties += 1;
-      if (empties > EMPTY_LIST_LIMIT) return null;
       index += 1;
       needSeparator = false;
       continue;

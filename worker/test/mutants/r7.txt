@@ -1,13 +1,22 @@
-W-20 r10 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
+W-20 r11 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
 
-final device-account.ts blob: 25ac903214b362cfb9a2a98aeb4292a821b4ac56
+final device-account.ts clean blob: 6f506988a9e816fa849b6469f69aaa6f52c4664d
 
 ## unfenced tombstone ignores the reserved generation
 file: worker/src/device-auth.ts
-clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
+clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
 mutated: a07574b7acd664753ea4346ceca65424e5a98a37
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=verbose
-failing assertion: test/device-auth.test.ts:1534 expect(second.response.status).toBe(503)
+patch:
+@@ -503,7 +503,6 @@ async function createAccount(
+         const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+           if (current?.apple_deleted) return stop('lost');
+           if (current?.account_id && current.account_id !== resumed) return stop('lost');
+-          if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
+           if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
+           return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
+         });
+failing assertion: test/device-auth.test.ts:1545 expect(second.response.status).toBe(503)
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 45 skipped (46)
@@ -17,10 +26,26 @@ Tests  1 passed | 45 skipped (46)
 
 ## delayed settlement overwrites a newer tombstone
 file: worker/src/device-auth.ts
-clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
+clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
 mutated: 22199214886bb0cf1a6911bacf332980046030a4
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone in place' --reporter=verbose
-failing assertion: test/device-auth.test.ts:1474 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone)
+patch:
+@@ -843,12 +843,8 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {
+   });
+   if (!retired.ok) return reply({ error: 'rejected' }, 401);
+   const generation = retired.generation ?? device.account.generation;
+-  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
+-    if (current?.account_id === device.account.account_id && current.generation === generation) {
+-      const apple = current.apple_deleted === true || retired.appleDeleted === true;
+-      return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+-    }
+-    return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
++  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, () => {
++    return store({ account_id: null, generation, apple_deleted: false }, 'ok');
+   });
+   if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
+   return reply({ ok: true, status: 'pending' }, 202);
+failing assertion: test/device-auth.test.ts:1485 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone)
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 45 skipped (46)
@@ -30,9 +55,19 @@ Tests  1 passed | 45 skipped (46)
 
 ## target If-Match uses the list parser
 file: worker/src/device-account.ts
-clean: 25ac903214b362cfb9a2a98aeb4292a821b4ac56
-mutated: 825f97e773351c8886e8fd836cce966a7b6d7de9
+clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
+mutated: 937f830e891e8289bdb9ecf12b44d3766ab165de
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=verbose
+patch:
+@@ oneStrongQuoted
+ function oneStrongQuoted(header: string, current: string): boolean {
+-  const offered = etagValue(header);
++  const tags = splitEtags(header);
++  if (!tags || tags.length !== 1 || tags[0] === '*') return false;
++  const offered = etagValue(tags[0] ?? '');
+   const stored = etagValue(current);
+   return Boolean(offered && stored && !offered.weak && offered.tag === stored.tag);
+ }
 failing assertion: test/device-auth.test.ts:1121 expect(trailingComma.status).toBe(412)
 red: exit 1
 Test Files  1 failed (1)

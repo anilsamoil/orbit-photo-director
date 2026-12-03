@@ -1183,6 +1183,17 @@ describe('device access', () => {
     expect(await impossible.text()).toBe('WEAK');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2051-01-01T00:00:00Z'));
+    const separators = `${Array.from({ length: 9 }, (_, index) => `"n${index}"`).join(', ')}, "artifact"`;
+    const longList = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': separators });
+    expect(longList.status).toBe(304);
+    const oneComma = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': ',' });
+    expect(oneComma.status).toBe(200);
+    expect(await oneComma.text()).toBe('WEAK');
+    const onlyCommas = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': ',,,' });
+    expect(onlyCommas.status).toBe(200);
+    expect(await onlyCommas.text()).toBe('WEAK');
+    const leadingComma = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-none-match': ', "artifact"' });
+    expect(leadingComma.status).toBe(304);
     const year00 = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Friday, 01-Jan-00 00:00:00 GMT' });
     expect(year00.status).toBe(304);
     const year01 = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined, { 'if-modified-since': 'Saturday, 01-Jan-01 00:00:00 GMT' });
