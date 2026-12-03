@@ -723,6 +723,36 @@ function allowedPaths(projected: Record<string, unknown>): Set<string> {
   return paths;
 }
 
+async function releaseAllowed(env: DeviceEnv, device: LiveDevice, profileName: string | null): Promise<boolean> {
+  if (profileName && await readJson(env.CALIB, `_device/retired/${profileName}`)) return false;
+  if (await readJson(env.CALIB, `_device/deleted/${device.tokenHash}`)) return false;
+  const installation = await readJson<InstallationRow>(env.CALIB, `_device/install/${device.installation.device_id}`);
+  if (!installation || installation.revoked || installation.provider_revoked) return false;
+  const account = await readJson<AccountRow>(env.CALIB, `_device/account/${device.account.account_id}`);
+  if (!account || account.deleted) return false;
+  return profileName === null || holdsProfile(account, profileName);
+}
+
+function gatedChunks(bytes: Uint8Array, allow: () => Promise<boolean>): ReadableStream<Uint8Array> {
+  const size = 8;
+  let offset = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      if (!await allow()) {
+        controller.error(new Error('authorization_closed'));
+        return;
+      }
+      if (offset >= bytes.byteLength) {
+        controller.close();
+        return;
+      }
+      const end = Math.min(offset + size, bytes.byteLength);
+      controller.enqueue(bytes.subarray(offset, end));
+      offset = end;
+    },
+  }, { highWaterMark: 0 });
+}
+
 async function handleManifest(env: DeviceEnv, device: LiveDevice, head: boolean): Promise<Response> {
   let raw: unknown;
   try {
@@ -732,7 +762,10 @@ async function handleManifest(env: DeviceEnv, device: LiveDevice, head: boolean)
     return storageFailed();
   }
   if (!raw) return empty(404);
-  const projected = projectManifest(raw, granted(device.account));
+  if (!await releaseAllowed(env, device, null)) return empty(404);
+  const account = await readJson<AccountRow>(env.CALIB, `_device/account/${device.account.account_id}`);
+  if (!account) return empty(404);
+  const projected = projectManifest(raw, granted(account));
   if (!projected) return reply({ error: 'malformed' }, 502);
   const response = reply(projected);
   return head ? new Response(null, { status: 200, headers: response.headers }) : response;
@@ -756,13 +789,17 @@ async function handleArtifact(request: Request, env: DeviceEnv, device: LiveDevi
   if (!projected || projected.version !== match[1]) return empty(404);
   const siteKey = `v/${match[1]}/${match[2]}`;
   if (!allowedPaths(projected).has(siteKey)) return empty(404);
+  const profileName = profile?.[1] ?? null;
   try {
     const obj = await env.SITE.get(siteKey);
     if (!obj) return empty(404);
+    const bytes = new TextEncoder().encode(await obj.text());
+    if (!await releaseAllowed(env, device, profileName)) return empty(404);
     const headers = new Headers();
     headers.set('cache-control', 'private, no-store');
     headers.set('content-type', obj.httpMetadata?.contentType ?? 'application/octet-stream');
-    return new Response(head ? null : obj.body, { status: 200, headers });
+    if (head) return new Response(null, { status: 200, headers });
+    return new Response(gatedChunks(bytes, () => releaseAllowed(env, device, profileName)), { status: 200, headers });
   } catch {
     return storageFailed();
   }
@@ -853,6 +890,7 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
 }
 
 async function retireAccount(env: DeviceEnv, account: AccountRow, appleDeleted: boolean): Promise<void> {
+  await mutate<{ at: number }, 'ok'>(env.CALIB, `_device/retired/${account.profile.name}`, (current) => current ? store(current, 'ok') : store({ at: Date.now() }, 'ok'));
   await mutate<AccountRow, 'ok'>(env.CALIB, `_device/account/${account.account_id}`, (current) => current ? store({ ...current, deleted: true, grants: [] }, 'ok') : stop('ok'));
   await mutate<SubjectRow, 'ok'>(env.CALIB, `_device/subject/${account.subject_hash}`, (current) => store({
     account_id: null, generation: account.generation, apple_deleted: appleDeleted || current?.apple_deleted === true,
