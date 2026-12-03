@@ -616,7 +616,7 @@ export default {
     }
 
     if (isUngatedDevicePath(url.pathname)) {
-      return withCors(await handleDeviceRequest(request, env), origin);
+      return handleDeviceRequest(request, env);
     }
 
     if (!isMachineProfilePath(url.pathname)) {

@@ -33,7 +33,7 @@ class_name = "DeviceAccount"
 
 [[migrations]]
 tag = "v1-device-accounts"
-new_classes = ["DeviceAccount"]
+new_sqlite_classes = ["DeviceAccount"]
 
 # Set the calibration shared secret via:
 #   wrangler secret put CALIB_TOKEN
