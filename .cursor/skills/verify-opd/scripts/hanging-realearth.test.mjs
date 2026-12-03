@@ -45,14 +45,14 @@ test('painted replacement completes with its own RealEarth source still pending'
           set(map) {
             current = map;
             map.on('render', () => {
-              if (!map.getSource('geo-ir')) return;
+              if (!map.getSource('geo-ir-meteosat-0')) return;
               const gl = map.painter.context.gl;
               const rgba = new Uint8Array(4);
               gl.readPixels(Math.floor(gl.drawingBufferWidth / 2), Math.floor(gl.drawingBufferHeight / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
               window.__hangingFrame = {
-                loaded: map.loaded(), sourceLoaded: map.isSourceLoaded('geo-ir'),
-                tiles: map.getStyle().sources['geo-ir'].tiles,
-                visible: map.getLayoutProperty('geo-ir-layer', 'visibility') !== 'none',
+                loaded: map.loaded(), sourceLoaded: map.isSourceLoaded('geo-ir-meteosat-0'),
+                tiles: map.getStyle().sources['geo-ir-meteosat-0'].tiles,
+                visible: map.getLayoutProperty('geo-ir-meteosat-0-layer', 'visibility') !== 'none',
                 painted: rgba[3] > 0, rgba: [...rgba],
               };
             });

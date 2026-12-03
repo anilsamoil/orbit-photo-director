@@ -113,9 +113,11 @@ import { parseProfileFromURL } from '../profile';
 import {
   GIBS_GEO_IR_MAX_ZOOM,
   GIBS_MAX_ZOOM,
+  GEO_IR_SOURCES,
   VIIRS_BLACK_MARBLE_MAX_ZOOM,
+  geoIRTileUrl,
   geoIRTimeForNow,
-  gibsGeoIRUrl,
+  geoIRWinBounds,
   gibsTrueColorUrl,
   yesterdayIso,
 } from '../tile-precache';
@@ -194,8 +196,11 @@ bindFollowMarker({
   position: () => issMarkerPosition(),
 });
 
+const GEO_IR_ATTRIBUTION =
+  'Live IR: <a href="https://earthdata.nasa.gov">NASA GIBS</a> (GOES-East, GOES-West, Himawari) + <a href="https://realearth.ssec.wisc.edu">SSEC RealEarth</a> (Meteosat-11, Meteosat IODC)';
+
 export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
-  return {
+  const style: StyleSpec = {
     sources: {
       'carto-dark': {
         type: 'raster',
@@ -289,14 +294,6 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       
       
       
-      'geo-ir': {
-        type: 'raster',
-        tiles: [gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow())],
-        tileSize: 256,
-        maxzoom: GIBS_GEO_IR_MAX_ZOOM,
-        attribution:
-          'Live IR: <a href="https://earthdata.nasa.gov">NASA GIBS</a> (GOES/Himawari) + <a href="https://realearth.ssec.wisc.edu">SSEC RealEarth</a> (Meteosat)',
-      },
       
       
       
@@ -341,18 +338,13 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
         source: 'gibs-clouds',
         paint: { 'raster-opacity': 0.55 }, 
       },
-      {
-        
-        
-        
-        
-        
-        id: 'geo-ir-layer',
-        type: 'raster',
-        source: 'geo-ir',
-        layout: { visibility: 'none' },
+      ...GEO_IR_SOURCES.map((source) => ({
+        id: source.layerId,
+        type: 'raster' as const,
+        source: source.sourceId,
+        layout: { visibility: 'none' as const },
         paint: { 'raster-opacity': 0.82 },
-      },
+      })),
       {
         
         
@@ -369,6 +361,19 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       },
     ],
   };
+  const frame = geoIRTimeForNow();
+  for (const source of GEO_IR_SOURCES) {
+    const [west, south, east, north] = geoIRWinBounds(source);
+    style.sources[source.sourceId] = {
+      type: 'raster',
+      tiles: [geoIRTileUrl(source, frame)],
+      tileSize: 256,
+      maxzoom: GIBS_GEO_IR_MAX_ZOOM,
+      bounds: [west, south, east, north],
+      attribution: GEO_IR_ATTRIBUTION,
+    };
+  }
+  return style;
 }
 
 

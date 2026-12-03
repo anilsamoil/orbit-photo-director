@@ -57,6 +57,7 @@ export interface MapCore {
   setRasterTiles(id: RasterSourceId, tiles: string[]): void;
   removeSource(id: SatTrackSourceId): void;
 
+  bounds(): BBox;
   center(): LngLat;
   zoom(): number;
   bearing(): number;
@@ -129,6 +130,7 @@ export function createMapCore(vendor: VendorMap, clock: Clock): MapCore {
       if (vendor.hasSource(id)) vendor.removeSource(id);
     },
 
+    bounds: () => vendor.bounds(),
     center: () => vendor.center(),
     zoom: () => vendor.zoom(),
     bearing: () => vendor.bearing(),

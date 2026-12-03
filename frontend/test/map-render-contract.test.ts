@@ -37,13 +37,17 @@ afterEach(() => {
 });
 
 describe('renderMap bring-up', () => {
-  it('stacks nineteen layers bottom-first, basemap under overlays under labels', async () => {
+  it('stacks twenty-three layers bottom-first, basemap under overlays under labels', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     expect(renderedMap().layerOrder).toEqual([
       'esri-imagery-layer',
       'carto-dark-layer',
       'gibs-clouds-layer',
-      'geo-ir-layer',
+      'geo-ir-goes-west-layer',
+      'geo-ir-goes-east-layer',
+      'geo-ir-meteosat-0-layer',
+      'geo-ir-meteosat-iodc-layer',
+      'geo-ir-himawari-layer',
       'ne-coastline-layer',
       'night-lights-global-dim-layer',
       'terminator-night-fill-layer',
@@ -102,7 +106,11 @@ describe('renderMap bring-up', () => {
       ['esri-imagery-layer', 'esri-imagery'],
       ['carto-dark-layer', 'carto-dark'],
       ['gibs-clouds-layer', 'gibs-clouds'],
-      ['geo-ir-layer', 'geo-ir'],
+      ['geo-ir-goes-west-layer', 'geo-ir-goes-west'],
+      ['geo-ir-goes-east-layer', 'geo-ir-goes-east'],
+      ['geo-ir-meteosat-0-layer', 'geo-ir-meteosat-0'],
+      ['geo-ir-meteosat-iodc-layer', 'geo-ir-meteosat-iodc'],
+      ['geo-ir-himawari-layer', 'geo-ir-himawari'],
       ['ne-coastline-layer', 'ne-coastline'],
       ['night-lights-global-dim-layer', null],
       ['terminator-night-fill-layer', 'terminator-night-fill'],
@@ -130,7 +138,11 @@ describe('renderMap bring-up', () => {
     const map = renderedMap();
     expect(map.layerOrder.filter((id) => map.visibilityOf(id) === 'none')).toEqual([
       'esri-imagery-layer',
-      'geo-ir-layer',
+      'geo-ir-goes-west-layer',
+      'geo-ir-goes-east-layer',
+      'geo-ir-meteosat-0-layer',
+      'geo-ir-meteosat-iodc-layer',
+      'geo-ir-himawari-layer',
       'night-lights-global-dim-layer',
       'viirs-night-lights-layer',
       'launch-hazard-fill-layer',

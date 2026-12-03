@@ -18,7 +18,11 @@ const BASEMAP_LAYERS = [
   'carto-dark-layer',
   'esri-imagery-layer',
   'gibs-clouds-layer',
-  'geo-ir-layer',
+  'geo-ir-goes-west-layer',
+  'geo-ir-goes-east-layer',
+  'geo-ir-meteosat-0-layer',
+  'geo-ir-meteosat-iodc-layer',
+  'geo-ir-himawari-layer',
 ] as const;
 
 function basemapVisibility(): Record<string, string | undefined> {
@@ -53,7 +57,11 @@ describe('basemap swap', () => {
       'carto-dark-layer': 'visible',
       'esri-imagery-layer': 'none',
       'gibs-clouds-layer': 'visible',
-      'geo-ir-layer': 'none',
+      'geo-ir-goes-west-layer': 'none',
+      'geo-ir-goes-east-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'none',
+      'geo-ir-meteosat-iodc-layer': 'none',
+      'geo-ir-himawari-layer': 'none',
     });
   });
 
@@ -63,7 +71,11 @@ describe('basemap swap', () => {
       'carto-dark-layer': 'none',
       'esri-imagery-layer': 'visible',
       'gibs-clouds-layer': 'none',
-      'geo-ir-layer': 'none',
+      'geo-ir-goes-west-layer': 'none',
+      'geo-ir-goes-east-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'none',
+      'geo-ir-meteosat-iodc-layer': 'none',
+      'geo-ir-himawari-layer': 'none',
     });
   });
 
@@ -74,7 +86,11 @@ describe('basemap swap', () => {
       'carto-dark-layer': 'visible',
       'esri-imagery-layer': 'none',
       'gibs-clouds-layer': 'visible',
-      'geo-ir-layer': 'none',
+      'geo-ir-goes-west-layer': 'none',
+      'geo-ir-goes-east-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'none',
+      'geo-ir-meteosat-iodc-layer': 'none',
+      'geo-ir-himawari-layer': 'none',
     });
   });
 
@@ -85,7 +101,11 @@ describe('basemap swap', () => {
       'carto-dark-layer': 'visible',
       'esri-imagery-layer': 'none',
       'gibs-clouds-layer': 'none',
-      'geo-ir-layer': 'visible',
+      'geo-ir-goes-west-layer': 'none',
+      'geo-ir-goes-east-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'visible',
+      'geo-ir-meteosat-iodc-layer': 'none',
+      'geo-ir-himawari-layer': 'none',
     });
   });
 
@@ -97,7 +117,11 @@ describe('basemap swap', () => {
       'carto-dark-layer': 'visible',
       'esri-imagery-layer': 'none',
       'gibs-clouds-layer': 'visible',
-      'geo-ir-layer': 'none',
+      'geo-ir-goes-west-layer': 'none',
+      'geo-ir-goes-east-layer': 'none',
+      'geo-ir-meteosat-0-layer': 'none',
+      'geo-ir-meteosat-iodc-layer': 'none',
+      'geo-ir-himawari-layer': 'none',
     });
   });
 

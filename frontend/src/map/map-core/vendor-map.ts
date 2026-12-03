@@ -81,6 +81,7 @@ export interface VendorMap {
   setGeoJson(id: GeoJsonSourceId, data: GeoJSON.FeatureCollection): void;
   setRasterTiles(id: RasterSourceId, tiles: string[]): void;
 
+  bounds(): BBox;
   center(): LngLat;
   zoom(): number;
   bearing(): number;

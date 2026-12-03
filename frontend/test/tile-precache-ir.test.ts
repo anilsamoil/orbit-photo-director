@@ -9,11 +9,14 @@ import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 import { describe, it, expect } from 'vitest';
 import { runtimeCaching } from '../src/sw-runtime-caching';
 import {
-  pickGeoIRSat,
+  GEO_IR_SOURCES,
   floorTo10MinIso,
+  geoIROwner,
+  geoIRSourcesCovering,
   geoIRTimeForNow,
-  gibsGeoIRUrl,
   geoIRTileUrl,
+  geoIRWinBounds,
+  gibsGeoIRUrl,
   GIBS_GEO_IR_MAX_ZOOM,
   gibsIRProbeTimes,
   gibsGeoIRProbeTile,
@@ -21,51 +24,59 @@ import {
   type GeoIRLastGood,
 } from '../src/tile-precache';
 
-describe('pickGeoIRSat', () => {
-  it('Americas → GOES-East', () => {
-    expect(pickGeoIRSat(29, -95)?.label).toBe('GOES-East'); // Houston
-    expect(pickGeoIRSat(-10, -60)?.label).toBe('GOES-East'); // Amazon
+const source = (id: (typeof GEO_IR_SOURCES)[number]['id']) => GEO_IR_SOURCES.find((item) => item.id === id)!;
+
+describe('geoIROwner', () => {
+  it('gives each overlap to the nearer sub-satellite point', () => {
+    expect(geoIROwner(0, -90)?.label).toBe('GOES-East');
+    expect(geoIROwner(0, -120)?.label).toBe('GOES-West');
+    expect(geoIROwner(0, 10)?.label).toBe('Meteosat-11');
+    expect(geoIROwner(0, 30)?.label).toBe('Meteosat IODC');
+    expect(geoIROwner(0, 170)?.label).toBe('Himawari');
+    expect(geoIROwner(0, -170)?.label).toBe('GOES-West');
   });
-  it('east Pacific → GOES-West', () => {
-    expect(pickGeoIRSat(0, -150)?.label).toBe('GOES-West');
+  it('has no owner poleward of 70° or for a non-finite point', () => {
+    expect(geoIROwner(85, -95)).toBeNull();
+    expect(geoIROwner(-80, 130)).toBeNull();
+    expect(geoIROwner(NaN, 0)).toBeNull();
   });
-  it('Asia / west Pacific → Himawari', () => {
-    expect(pickGeoIRSat(35, 130)?.label).toBe('Himawari'); // Japan
-    expect(pickGeoIRSat(0, 179)?.label).toBe('Himawari'); // just west of dateline
+});
+
+describe('geoIRWinBounds', () => {
+  it('clips each source to the longitudes where its view angle is lowest', () => {
+    expect(geoIRWinBounds(source('goes-west'))).toEqual([-180, -70, -106, 70]);
+    expect(geoIRWinBounds(source('goes-east'))).toEqual([-106, -70, -37.5, 70]);
+    expect(geoIRWinBounds(source('meteosat-0'))).toEqual([-37.5, -70, 22.75, 70]);
+    expect(geoIRWinBounds(source('meteosat-iodc'))).toEqual([22.75, -70, 92.75, 70]);
+    expect(geoIRWinBounds(source('himawari'))).toEqual([92.75, -70, 180, 70]);
   });
-  it('Europe / Africa → Meteosat-11 (RealEarth fills the old GIBS gap)', () => {
-    expect(pickGeoIRSat(50, 15)?.label).toBe('Meteosat-11'); // central Europe
-    expect(pickGeoIRSat(-18, 25)?.label).toBe('Meteosat-11'); // Victoria Falls area
-  });
-  it('tags each satellite with its tile source', () => {
-    expect(pickGeoIRSat(29, -95)?.source).toBe('gibs'); // GOES-East
-    expect(pickGeoIRSat(50, 15)?.source).toBe('realearth'); // Meteosat
-  });
-  it('poleward of 70° is still null (geostationary limb unusable)', () => {
-    expect(pickGeoIRSat(85, -95)).toBeNull();
-    expect(pickGeoIRSat(-80, 130)).toBeNull();
-  });
-  it('rejects non-finite input', () => {
-    expect(pickGeoIRSat(NaN, 0)).toBeNull();
+  it('returns every source whose band meets a view across a seam', () => {
+    expect(geoIRSourcesCovering({ west: -130, south: -10, east: -80, north: 10 }).map((item) => item.id)).toEqual([
+      'goes-west',
+      'goes-east',
+    ]);
+    expect(geoIRSourcesCovering({ west: -10, south: 80, east: 10, north: 85 })).toEqual([]);
   });
 });
 
 describe('geoIRTileUrl (source-aware)', () => {
   it('GIBS satellites → GIBS WMTS template with the frame time', () => {
-    const sat = pickGeoIRSat(29, -95)!; // GOES-East, gibs
-    const url = geoIRTileUrl(sat, '2026-06-22T12:00:00Z');
+    const url = geoIRTileUrl(source('goes-east'), '2026-06-22T12:00:00Z');
     expect(url).toContain('gibs.earthdata.nasa.gov');
     expect(url).toContain('/2026-06-22T12:00:00Z/');
     expect(url).toContain('{z}/{y}/{x}.png');
   });
   it('Meteosat → RealEarth template, latest frame + cache-bust (no pinned time)', () => {
-    const sat = pickGeoIRSat(50, 15)!; // Meteosat, realearth
-    const url = geoIRTileUrl(sat, '2026-06-22T12:00:00Z');
+    const url = geoIRTileUrl(source('meteosat-0'), '2026-06-22T12:00:00Z');
     expect(url).toContain('realearth.ssec.wisc.edu/api/image');
     expect(url).toContain('products=Met11-SEVIRI-FD-BAND09');
     expect(url).toContain('x={x}&y={y}&z={z}');
-    expect(url).toContain('_v='); // rolling cache-bust → refresh
-    expect(url).not.toContain('/default/'); // not the GIBS time-path scheme
+    expect(url).toContain('_v=');
+    expect(url).not.toContain('/default/');
+  });
+  it('IODC uses the live RealEarth Met8 product id', () => {
+    const url = geoIRTileUrl(source('meteosat-iodc'), '2026-06-22T12:00:00Z');
+    expect(url).toContain('products=Met8-SEVIRI-FD-BAND09-enh');
   });
 });
 
@@ -199,7 +210,7 @@ describe('resolveGibsGeoIRFrame', () => {
     expect(urls.length).toBeGreaterThan(0);
     expect(urls.every((url) => url.includes('opdProbe=1'))).toBe(true);
     const painted = geoIRTileUrl(
-      { layer: GOES_WEST, label: 'GOES-West', source: 'gibs' },
+      { layer: GOES_WEST, feed: 'gibs' },
       lastGood.timeIso,
     );
     expect(painted).not.toContain('opdProbe=1');

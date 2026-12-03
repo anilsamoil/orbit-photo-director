@@ -506,6 +506,10 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
     },
 
+    bounds: () => {
+      const box = map.getBounds();
+      return { west: box.getWest(), south: box.getSouth(), east: box.getEast(), north: box.getNorth() };
+    },
     center: () => toLngLat(map.getCenter()),
     zoom: () => map.getZoom(),
     bearing: () => map.getBearing(),

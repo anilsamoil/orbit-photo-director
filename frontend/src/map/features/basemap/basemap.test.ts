@@ -21,7 +21,11 @@ const LAYERS: LayerSpec[] = [
   { id: 'esri-imagery-layer', type: 'raster', source: 'esri-imagery' },
   { id: 'gibs-clouds-layer', type: 'raster', source: 'gibs-clouds' },
   { id: 'fcst-clouds-layer', type: 'raster', source: 'fcst-clouds' },
-  { id: 'geo-ir-layer', type: 'raster', source: 'geo-ir' },
+  { id: 'geo-ir-goes-west-layer', type: 'raster', source: 'geo-ir-goes-west' },
+  { id: 'geo-ir-goes-east-layer', type: 'raster', source: 'geo-ir-goes-east' },
+  { id: 'geo-ir-meteosat-0-layer', type: 'raster', source: 'geo-ir-meteosat-0' },
+  { id: 'geo-ir-meteosat-iodc-layer', type: 'raster', source: 'geo-ir-meteosat-iodc' },
+  { id: 'geo-ir-himawari-layer', type: 'raster', source: 'geo-ir-himawari' },
 ];
 
 const MANIFEST: Manifest = {
@@ -53,7 +57,11 @@ function mounted(): VendorDouble {
       ['esri-imagery', { type: 'raster', tiles: ['https://e/{z}/{x}/{y}.png'], tileSize: 256 }],
       ['gibs-clouds', { type: 'raster', tiles: ['https://g/{z}/{x}/{y}.png'], tileSize: 256 }],
       ['fcst-clouds', { type: 'raster', tiles: ['https://f/{z}/{x}/{y}.png'], tileSize: 256 }],
-      ['geo-ir', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
+      ['geo-ir-goes-west', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
+      ['geo-ir-goes-east', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
+      ['geo-ir-meteosat-0', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
+      ['geo-ir-meteosat-iodc', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
+      ['geo-ir-himawari', { type: 'raster', tiles: ['https://ir/{z}/{x}/{y}.png'], tileSize: 256 }],
     ],
   });
   const clock = createClock();
@@ -92,7 +100,7 @@ describe('basemap', () => {
     expect(shown(vendor, 'gibs-clouds-layer')).toBe('visible');
     expect(shown(vendor, 'carto-dark-layer')).toBe('visible');
     expect(shown(vendor, 'esri-imagery-layer')).toBe('none');
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(document.getElementById('toggle-clouds')?.getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -111,7 +119,7 @@ describe('basemap', () => {
     click('toggle-ir');
     expect(document.getElementById('toggle-ir')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.getElementById('toggle-clouds')?.getAttribute('aria-pressed')).toBe('false');
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-meteosat-0-layer')).toBe('visible');
     expect(shown(vendor, 'gibs-clouds-layer')).toBe('none');
     expect(shown(vendor, 'carto-dark-layer')).toBe('visible');
     expect(shown(vendor, 'esri-imagery-layer')).toBe('none');
@@ -163,18 +171,18 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe(
       'IR · GOES-West · frame 20:40 UTC · ~20m old · misses low cloud',
     );
-    const heldTiles = vendor.tilesSetOn.get('geo-ir')?.length ?? 0;
+    const heldTiles = vendor.tilesSetOn.get('geo-ir-goes-west')?.length ?? 0;
     gate.status = 404;
     vi.setSystemTime(new Date(Date.parse('2026-12-03T21:00:00Z') + 3 * 60 * 60 * 1000 + 1));
     vi.advanceTimersByTime(120_000);
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
-    expect(vendor.tilesSetOn.get('geo-ir')?.length ?? 0).toBe(heldTiles);
+    expect(vendor.tilesSetOn.get('geo-ir-goes-west')?.length ?? 0).toBe(heldTiles);
   });
 
   it('hides the IR layer at the hold deadline while a probe is still pending', async () => {
@@ -196,19 +204,19 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     mode = 'hang';
     api().refreshBasemap();
     await settleIr();
     expect(waiters.length).toBeGreaterThan(0);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 + 1);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
     mode = 'miss';
     for (const release of waiters) release({ status: 404, body: null });
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
@@ -273,9 +281,9 @@ describe('basemap', () => {
     await settleIr();
     pending[0]?.({ status: 200, body: null });
     await settleIr();
-    const tiles = vendor.tilesSetOn.get('geo-ir') ?? [];
-    expect(tiles.at(-1)?.[0]).toContain('Himawari_AHI_Band13_Clean_Infrared');
-    expect(tiles.some((entry) => entry[0]?.includes('GOES-West_ABI_Band13_Clean_Infrared'))).toBe(false);
+    const himawariTiles = vendor.tilesSetOn.get('geo-ir-himawari') ?? [];
+    expect(himawariTiles.at(-1)?.[0]).toContain('Himawari_AHI_Band13_Clean_Infrared');
+    expect(vendor.tilesSetOn.get('geo-ir-goes-west') ?? []).toEqual([]);
     const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
     expect(text).toContain('Himawari');
     expect(text).not.toContain('GOES-West');
@@ -298,9 +306,9 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
-    const shownTiles = () => vendor.tilesSetOn.get('geo-ir')?.length ?? 0;
+    const shownTiles = () => vendor.tilesSetOn.get('geo-ir-goes-west')?.length ?? 0;
     const before = shownTiles();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     hang = true;
     api().refreshBasemap();
@@ -309,14 +317,14 @@ describe('basemap', () => {
     const late = pending[0];
     await vi.advanceTimersByTimeAsync(60_000);
     expect(late?.signal?.aborted).toBe(true);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     late?.resolve({ status: 200, body: null });
     await settleIr();
     expect(shownTiles()).toBe(before);
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 - 60_000 + 1);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
   });
 
   it('rejects a reply that arrives after the deadline before the timer runs', async () => {
@@ -334,12 +342,12 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     vi.setSystemTime(new Date(Date.parse('2026-12-03T21:00:00Z') + 60_000));
     gate.release({ status: 200, body: null });
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
-    expect(vendor.tilesSetOn.get('geo-ir')?.length ?? 0).toBe(0);
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
+    expect(vendor.tilesSetOn.get('geo-ir-goes-west')?.length ?? 0).toBe(0);
     expect(host.querySelector('.map-imagery-date')?.textContent ?? '').not.toContain('frame ');
   });
 
@@ -359,27 +367,27 @@ describe('basemap', () => {
     await settleIr();
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
 
     hang = false;
     click('toggle-ir');
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     hang = true;
     vendor.setCenter([140, 0]);
     vendor.fire('moveend', undefined);
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('loading');
     await vi.advanceTimersByTimeAsync(45_000);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Himawari · feed unavailable');
     vendor.setCenter([-137, 0]);
     vendor.fire('moveend', undefined);
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     const text = host.querySelector('.map-imagery-date')?.textContent ?? '';
     expect(text).toContain('GOES-West');
     expect(text).toContain('frame 20:40 UTC');
@@ -415,17 +423,17 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     click('toggle-ir');
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     await vi.advanceTimersByTimeAsync(30_000);
     hang = true;
     click('toggle-ir');
     await settleIr();
-    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('visible');
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     await vi.advanceTimersByTimeAsync(3 * 60 * 60 * 1000 - 30_000 + 1);
-    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(shown(vendor, 'geo-ir-goes-west-layer')).toBe('none');
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 

@@ -36,6 +36,8 @@ export class RecordingMap {
   readonly canvasContainer = document.createElement('div');
   /** Where the camera sits. Set it, then `fire('moveend')`, to model a pan. */
   center = { lng: 0, lat: 0 };
+  /** When set, this is the view the IR overlay covers. A null box is the center point. */
+  viewBounds: { west: number; south: number; east: number; north: number } | null = null;
   private visibility = new Map<string, string>();
   private loadHandlers: Handler[] = [];
 
@@ -156,6 +158,21 @@ export class RecordingMap {
 
   getCanvasContainer(): HTMLElement {
     return this.canvasContainer;
+  }
+
+  getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number } {
+    const box = this.viewBounds ?? {
+      west: this.center.lng,
+      south: this.center.lat,
+      east: this.center.lng,
+      north: this.center.lat,
+    };
+    return {
+      getWest: () => box.west,
+      getSouth: () => box.south,
+      getEast: () => box.east,
+      getNorth: () => box.north,
+    };
   }
 
   getCenter(): { lng: number; lat: number } {

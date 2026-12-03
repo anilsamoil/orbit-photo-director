@@ -27,12 +27,16 @@ function layerRows(): LayerRow[] {
 }
 
 describe('buildStyle', () => {
-  it('declares the seven raster and vector sources the map runs on', () => {
+  it('declares the raster and vector sources the map runs on', () => {
     expect(Object.keys(buildStyle().sources).sort()).toEqual([
       'carto-dark',
       'esri-imagery',
       'esri-labels-reference',
-      'geo-ir',
+      'geo-ir-goes-east',
+      'geo-ir-goes-west',
+      'geo-ir-himawari',
+      'geo-ir-meteosat-0',
+      'geo-ir-meteosat-iodc',
       'gibs-clouds',
       'ne-coastline',
       'viirs-night-lights',
@@ -43,19 +47,30 @@ describe('buildStyle', () => {
     expect(maplibreStyle(buildStyle()).version).toBe(8);
   });
 
-  it('paints five layers, bottom first, each wired to its own source', () => {
+  it('paints the basemap layers, bottom first, each wired to its own source', () => {
     expect(layerRows()).toEqual([
       ['esri-imagery-layer', 'esri-imagery', 'none'],
       ['carto-dark-layer', 'carto-dark', 'visible'],
       ['gibs-clouds-layer', 'gibs-clouds', 'visible'],
-      ['geo-ir-layer', 'geo-ir', 'none'],
+      ['geo-ir-goes-west-layer', 'geo-ir-goes-west', 'none'],
+      ['geo-ir-goes-east-layer', 'geo-ir-goes-east', 'none'],
+      ['geo-ir-meteosat-0-layer', 'geo-ir-meteosat-0', 'none'],
+      ['geo-ir-meteosat-iodc-layer', 'geo-ir-meteosat-iodc', 'none'],
+      ['geo-ir-himawari-layer', 'geo-ir-himawari', 'none'],
       ['ne-coastline-layer', 'ne-coastline', 'visible'],
     ]);
   });
 
   it('ships the two opt-in rasters hidden so MapLibre fetches zero tiles', () => {
     const hidden = layerRows().filter(([, , visibility]) => visibility === 'none');
-    expect(hidden.map(([id]) => id)).toEqual(['esri-imagery-layer', 'geo-ir-layer']);
+    expect(hidden.map(([id]) => id)).toEqual([
+      'esri-imagery-layer',
+      'geo-ir-goes-west-layer',
+      'geo-ir-goes-east-layer',
+      'geo-ir-meteosat-0-layer',
+      'geo-ir-meteosat-iodc-layer',
+      'geo-ir-himawari-layer',
+    ]);
   });
 
   it('keeps the basemap opaque and the cloud rasters semi-transparent', () => {
@@ -68,7 +83,11 @@ describe('buildStyle', () => {
       'esri-imagery-layer': 1.0,
       'carto-dark-layer': 1.0,
       'gibs-clouds-layer': 0.55,
-      'geo-ir-layer': 0.82,
+      'geo-ir-goes-west-layer': 0.82,
+      'geo-ir-goes-east-layer': 0.82,
+      'geo-ir-meteosat-0-layer': 0.82,
+      'geo-ir-meteosat-iodc-layer': 0.82,
+      'geo-ir-himawari-layer': 0.82,
     });
   });
 
@@ -96,7 +115,11 @@ describe('buildStyle', () => {
       'esri-imagery': 19,
       'ne-coastline': null,
       'viirs-night-lights': 8,
-      'geo-ir': 6,
+      'geo-ir-goes-west': 6,
+      'geo-ir-goes-east': 6,
+      'geo-ir-meteosat-0': 6,
+      'geo-ir-meteosat-iodc': 6,
+      'geo-ir-himawari': 6,
       'esri-labels-reference': 19,
     });
   });

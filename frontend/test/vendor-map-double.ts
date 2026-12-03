@@ -108,6 +108,10 @@ export function createVendorDouble(initial: { layers?: LayerSpec[]; sources?: [S
       tilesSetOn.set(id, [...(tilesSetOn.get(id) ?? []), tiles]);
     },
 
+    bounds: () => {
+      const [lng, lat] = camera.center;
+      return { west: lng, south: lat, east: lng, north: lat };
+    },
     center: () => camera.center,
     zoom: () => camera.zoom,
     bearing: () => camera.bearing,
