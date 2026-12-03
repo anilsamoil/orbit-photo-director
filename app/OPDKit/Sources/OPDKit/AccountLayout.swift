@@ -13,8 +13,8 @@ public enum AccountLayout {
     "accounts/\(encode(account.rawValue))"
   }
 
-  static func staging(_ account: AccountID, _ attempt: UInt64) -> String {
-    "\(accountDirectory(account))/staging/\(padded(attempt))"
+  static func staging(_ account: AccountID, _ generation: String) -> String {
+    "\(accountDirectory(account))/staging/\(generation)"
   }
 
   static func generations(_ account: AccountID) -> String {
@@ -25,16 +25,16 @@ public enum AccountLayout {
     "\(generations(account))/\(id)"
   }
 
-  static func commits(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/commits"
-  }
-
-  static func commit(_ account: AccountID, _ sequence: UInt64) -> String {
-    "\(commits(account))/\(padded(sequence)).json"
+  static func authorization(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/authorization.json"
   }
 
   static func currentPointer(_ account: AccountID) -> String {
     "\(accountDirectory(account))/current.json"
+  }
+
+  static func pointerNext(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/pointer.next"
   }
 
   static func diagnostic(_ account: AccountID) -> String {
@@ -49,13 +49,25 @@ public enum AccountLayout {
     "\(accountDirectory(account))/pause.json"
   }
 
-  static func profileFile(generationID: String, account: AccountID, profile: String, removed: Bool) -> String {
-    let suffix = removed ? "absent" : "json"
-    return "\(generation(account, generationID))/profile/\(encode(profile)).\(suffix)"
+  static func profileFile(generationID: String, account: AccountID, profile: String) -> String {
+    "\(generation(account, generationID))/profile/\(encode(profile)).json"
   }
 
   static func padded(_ value: UInt64) -> String {
-    String(format: "%016llu", value)
+    var digits: [Character] = []
+    var rest = value
+    for _ in 0..<16 {
+      digits.append(Character(UnicodeScalar(UInt8(ascii: "0") + UInt8(rest % 10))))
+      rest /= 10
+    }
+    return String(digits.reversed())
+  }
+
+  static func safeGeneration(_ id: String) -> Bool {
+    guard (1...64).contains(id.count), !id.hasPrefix("-") else { return false }
+    return id.unicodeScalars.allSatisfy { scalar in
+      (48...57).contains(scalar.value) || (97...102).contains(scalar.value) || scalar.value == 45
+    }
   }
 
   static let session = "session.json"

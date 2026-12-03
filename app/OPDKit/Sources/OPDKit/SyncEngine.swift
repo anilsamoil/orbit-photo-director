@@ -8,15 +8,15 @@ public enum SyncTrigger: String, Sendable, Equatable {
   case backgroundRefresh
 }
 
-/// Result of one sync attempt for the active account.
+/// Result of one sync attempt. `activation` is the session the attempt was admitted under.
 public enum SyncOutcome: Sendable, Equatable {
-  case installed(PlanVersion)
-  case unchanged(PlanVersion)
-  case rejected(reason: String, updateNeeded: Bool)
-  case backedOff(until: Date)
+  case installed(PlanVersion, activation: UInt64)
+  case unchanged(PlanVersion, activation: UInt64)
+  case rejected(reason: String, updateNeeded: Bool, activation: UInt64)
+  case backedOff(until: Date, activation: UInt64)
   case deferredStorage
-  case discardedStaleActivation
-  case pausedUnauthorized
+  case discardedStaleActivation(activation: UInt64)
+  case pausedUnauthorized(activation: UInt64)
   case noActiveSession
 }
 
@@ -54,23 +54,33 @@ public actor SyncEngine {
     case .foreground, .connectivity, .timer, .backgroundRefresh:
       break
     }
-    if await !store.storageAvailable() { return .deferredStorage }
-    let session = try await store.activation()
-    guard let account = session.accountID, let profile = session.profileID else { return .noActiveSession }
-    if await store.isPaused(account: account) { return .pausedUnauthorized }
-    if let until = try await store.backoffUntil(account: account), await store.now() < until {
-      return .backedOff(until: until)
+    switch try await store.admitSync() {
+    case .deferred:
+      return .deferredStorage
+    case .noSession:
+      return .noActiveSession
+    case .paused(let token):
+      return .pausedUnauthorized(activation: token)
+    case .backedOff(let until, let token):
+      return .backedOff(until: until, activation: token)
+    case .started(let attempt, let token, let account, let profile):
+      return try await run(attempt, token: token, account: account, profile: profile, stopAfter: stopAfter)
     }
-    let attempt: AttemptID
-    do {
-      attempt = try await store.beginAttempt(account: account, activation: session.token)
-    } catch {
-      return .discardedStaleActivation
-    }
+  }
+
+  private func run(
+    _ attempt: AttemptID,
+    token: UInt64,
+    account: AccountID,
+    profile: ProfileID,
+    stopAfter: InstallStep?
+  ) async throws -> SyncOutcome {
     var artifactKey = ""
     var phase = Phase.manifest
     do {
       let started = try await transport.authorization(for: account)
+      let recorded = try await store.confirmGrants(attempt, token, account, started)
+      if recorded == .superseded { return .discardedStaleActivation(activation: token) }
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
@@ -94,36 +104,36 @@ public actor SyncEngine {
       }
       if stopAfter == .profile { throw InstallInterruption() }
       let finished = try await transport.authorization(for: account)
-      let effect = try await store.commitDownload(
+      if !sameGrants(started, finished) {
+        let rewrite = try await store.confirmGrants(attempt, token, account, finished)
+        if rewrite == .superseded { return .discardedStaleActivation(activation: token) }
+        return try await rejected(
+          PlanRejection(reason: "grant-changed", updateNeeded: false, backsOff: false),
+          attempt: attempt,
+          activation: token,
+          account: account
+        )
+      }
+      let effect = try await store.publish(
         attempt: attempt,
-        activation: session.token,
+        activation: token,
         account: account,
         profile: profile,
         manifestBytes: manifestBytes,
         artifacts: artifacts,
-        download: download,
-        grantsAtStart: started,
-        grantsAtEnd: finished,
-        haltAt: stopAfter
+        download: download
       )
-      return try await finish(effect, attempt: attempt, activation: session.token, account: account)
+      return try await finish(effect, attempt: attempt, activation: token, account: account)
     } catch is InstallInterruption {
       throw InstallInterruption()
     } catch let rejection as PlanRejection {
-      try? await store.discardStaging(account: account, attempt: attempt)
-      return try await rejected(rejection, attempt: attempt, activation: session.token, account: account)
+      await store.discardStaging(account: account, attempt: attempt)
+      return try await rejected(rejection, attempt: attempt, activation: token, account: account)
     } catch let error as PlanTransportError {
-      try? await store.discardStaging(account: account, attempt: attempt)
-      return try await transportFailure(
-        error,
-        attempt: attempt,
-        activation: session.token,
-        account: account,
-        phase: phase,
-        artifactKey: artifactKey
-      )
+      await store.discardStaging(account: account, attempt: attempt)
+      return try await transportFailure(error, attempt: attempt, activation: token, account: account, phase: phase, artifactKey: artifactKey)
     } catch {
-      try? await store.discardStaging(account: account, attempt: attempt)
+      await store.discardStaging(account: account, attempt: attempt)
       throw error
     }
   }
@@ -136,11 +146,12 @@ public actor SyncEngine {
   ) async throws -> SyncOutcome {
     switch effect {
     case .installed(let version):
-      return .installed(version)
+      return .installed(version, activation: activation)
     case .unchanged(let version):
-      return .unchanged(version)
+      return .unchanged(version, activation: activation)
     case .staleActivation:
-      return .discardedStaleActivation
+      await store.discardStaging(account: account, attempt: attempt)
+      return .discardedStaleActivation(activation: activation)
     case .rejected(let rejection):
       return try await rejected(rejection, attempt: attempt, activation: activation, account: account)
     }
@@ -153,8 +164,8 @@ public actor SyncEngine {
     account: AccountID
   ) async throws -> SyncOutcome {
     let write = try await store.failAttempt(attempt, activation, account, rejection)
-    if write == .superseded { return .discardedStaleActivation }
-    return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded)
+    if write == .superseded { return .discardedStaleActivation(activation: activation) }
+    return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded, activation: activation)
   }
 
   private func transportFailure(
@@ -168,7 +179,9 @@ public actor SyncEngine {
     switch (phase, error) {
     case (_, .unauthorized):
       let write = try await store.pauseAttempt(attempt, activation, account)
-      return write == .superseded ? .discardedStaleActivation : .pausedUnauthorized
+      return write == .superseded
+        ? .discardedStaleActivation(activation: activation)
+        : .pausedUnauthorized(activation: activation)
     case (.profile, .unavailable):
       return try await rejected(
         PlanRejection(reason: "profile-unavailable", updateNeeded: false, backsOff: true),
@@ -200,6 +213,10 @@ public actor SyncEngine {
         account: account
       )
     }
+  }
+
+  private func sameGrants(_ lhs: AccountAuthorization, _ rhs: AccountAuthorization) -> Bool {
+    lhs.revision == rhs.revision && Set(lhs.profileIDs) == Set(rhs.profileIDs)
   }
 
   private enum Phase {

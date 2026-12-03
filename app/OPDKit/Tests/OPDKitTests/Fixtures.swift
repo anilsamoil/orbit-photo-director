@@ -57,19 +57,34 @@ func publishedPlan(version raw: String, profile: Data, track: Data = knownTrack)
   )
 }
 
-func profileBody(_ ids: [String], removed: [String] = []) -> Data {
-  let targets = ids.map { #"{"id":"\#($0)"}"# }.joined(separator: ",")
+func profileBody(
+  _ ids: [String],
+  profile: String = "alpha",
+  removed: [String] = [],
+  updatedAt: String = "2026-12-03T00:00:00.123Z"
+) -> Data {
+  let targets = ids.map { id in
+    #"{"createdAt":"\#(updatedAt)","id":"personal:\#(profile):\#(id)","lat":12.5,"lon":40.25,"name":"\#(id)","priority":5}"#
+  }.joined(separator: ",")
   let removedIDs = removed.map { "\"\($0)\"" }.joined(separator: ",")
   return Data(
-    #"{"removedCuratedIds":[\#(removedIDs)],"removedCuratedUpdatedAt":"2026-12-03T00:00:00Z","targets":[\#(targets)]}"#.utf8
+    #"{"removedCuratedIds":[\#(removedIDs)],"removedCuratedUpdatedAt":"\#(updatedAt)","targets":[\#(targets)]}"#.utf8
   )
+}
+
+func tamperedTrack() throws -> Data {
+  var bad = knownTrack
+  let marker = Data("\"line1\":\"".utf8)
+  let range = try #require(knownTrack.range(of: marker))
+  bad[range.upperBound] = UInt8(ascii: "9")
+  return bad
 }
 
 actor FixtureTransport: PlanTransport {
   private struct Slot: Sendable {
     var manifest: Data
     var artifacts: [String: Data]
-    var profile: Result<Data, PlanTransportError>
+    var profiles: [String: Result<Data, PlanTransportError>]
     var authorization: AccountAuthorization
   }
 
@@ -94,12 +109,17 @@ actor FixtureTransport: PlanTransport {
     grants: [ProfileID]? = nil,
     revision: String = "1"
   ) {
-    slots[account.rawValue] = Slot(
+    var slot = slots[account.rawValue] ?? Slot(
       manifest: fixture.manifest,
       artifacts: fixture.artifacts,
-      profile: .success(body ?? fixture.profile),
+      profiles: [:],
       authorization: AccountAuthorization(revision: revision, profileIDs: grants ?? [profile])
     )
+    slot.manifest = fixture.manifest
+    slot.artifacts = fixture.artifacts
+    slot.profiles[profile.rawValue] = .success(body ?? fixture.profile)
+    slot.authorization = AccountAuthorization(revision: revision, profileIDs: grants ?? [profile])
+    slots[account.rawValue] = slot
     manifestError = nil
   }
 
@@ -107,8 +127,8 @@ actor FixtureTransport: PlanTransport {
     manifestError = error
   }
 
-  func setProfile(_ result: Result<Data, PlanTransportError>, account: AccountID) {
-    slots[account.rawValue]?.profile = result
+  func setProfile(_ result: Result<Data, PlanTransportError>, account: AccountID, profile: ProfileID) {
+    slots[account.rawValue]?.profiles[profile.rawValue] = result
   }
 
   func setBeforeProfile(_ hook: (@Sendable () async -> Void)?) {
@@ -169,8 +189,7 @@ actor FixtureTransport: PlanTransport {
   }
 
   func profileState(for account: AccountID, profile: ProfileID) async throws -> Data {
-    _ = profile
-    let snapshot = slots[account.rawValue]?.profile ?? .failure(.unavailable)
+    let snapshot = slots[account.rawValue]?.profiles[profile.rawValue] ?? .failure(.notFound)
     if let hook = beforeProfile {
       beforeProfile = nil
       await hook()

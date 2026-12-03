@@ -45,20 +45,10 @@ enum InstallStep: Equatable, Sendable {
 
 struct InstallInterruption: Error, Equatable {}
 
-enum ProfileWrite: Equatable, Sendable {
-  case document(Data)
-  case removed
-}
-
-struct VerifiedInstall: Equatable, Sendable {
-  var version: PlanVersion
-  var generatedAt: String
-  var tleEpoch: String
-  var manifestBytes: Data
-  var artifactSHA256: [String: String]
-  var profileID: ProfileID
-  var profileRemoved: Bool
-  var profileBytes: Data?
+enum ProfileDownload: Equatable, Sendable {
+  case body(Data)
+  case notFound
+  case confirmedAbsent
 }
 
 enum CommitEffect: Equatable, Sendable {
@@ -75,35 +65,36 @@ enum AttemptWrite: Equatable, Sendable {
 
 struct AttemptID: Equatable, Sendable {
   var raw: UInt64
-}
-
-enum DurableHalt: Equatable, Sendable {
-  case artifactWritten
-  case sealed
-  case renamed
-  case pointed
-  case pruning
-}
-
-enum ProfileDownload: Equatable, Sendable {
-  case body(Data)
-  case notFound
-  case confirmedAbsent
-}
-
-enum ProfileBinding: Equatable, Sendable {
-  case document(generation: String, sha256: String)
-  case removed
-}
-
-struct CommitRecord: Equatable, Sendable {
-  var sequence: UInt64
   var generation: String
+}
+
+enum Admission: Equatable, Sendable {
+  case deferred
+  case noSession
+  case paused(UInt64)
+  case backedOff(Date, UInt64)
+  case started(AttemptID, UInt64, AccountID, ProfileID)
+}
+
+struct DocumentRef: Equatable, Sendable {
+  var generation: String
+  var sha256: String
+}
+
+struct PublishedRecord: Equatable, Sendable {
+  var generation: String
+  var previous: String?
   var manifestSHA256: String
   var version: PlanVersion
-  var grantRevision: String
-  var granted: [String]
-  var profiles: [String: ProfileBinding]
+  var profiles: [String: DocumentRef]
+}
+
+struct StoredAuthorization: Equatable, Sendable {
+  var revision: String
+  var grants: [String: String]
+  var versionFloor: PlanVersion?
+
+  static let empty = StoredAuthorization(revision: "", grants: [:], versionFloor: nil)
 }
 
 /// The grant revision and profile set that authorized a download.

@@ -45,23 +45,37 @@ func manifestRejectsAMissingFieldAndATraversalPath() throws {
   }
 }
 
-@Test("profile state keeps the body only when targets and removed-curated agree")
+@Test("profile state keeps a producer target and rejects an id-only target")
 func profileDocumentRejectsAPartialBody() throws {
-  let parsed = try ProfileDocumentParser.parse(profileBody(["reef"]))
+  let alpha = try requireProfile("alpha")
+  let parsed = try ProfileDocumentParser.parse(profileBody(["reef"]), profile: alpha)
   #expect(parsed.targetCount == 1)
   #expect(parsed.removedCuratedIDs == [])
+  #expect(parsed.removedCuratedUpdatedAt == "2026-12-03T00:00:00.123Z")
   #expect(throws: PlanRejection.self) {
-    try ProfileDocumentParser.parse(Data(#"{"targets":[]}"#.utf8))
+    try ProfileDocumentParser.parse(Data(#"{"targets":[]}"#.utf8), profile: alpha)
   }
   #expect(throws: PlanRejection.self) {
-    try ProfileDocumentParser.parse(Data("not-json".utf8))
-  }
-  #expect(throws: PlanRejection.self) {
-    try ProfileDocumentParser.parse(Data(#"{"targets":[{}],"removedCuratedIds":null,"removedCuratedUpdatedAt":null}"#.utf8))
+    try ProfileDocumentParser.parse(Data("not-json".utf8), profile: alpha)
   }
   #expect(throws: PlanRejection.self) {
     try ProfileDocumentParser.parse(
-      Data(#"{"targets":[{"id":"reef"}],"removedCuratedIds":[],"removedCuratedUpdatedAt":"soon"}"#.utf8)
+      Data(#"{"targets":[{}],"removedCuratedIds":null,"removedCuratedUpdatedAt":null}"#.utf8),
+      profile: alpha
+    )
+  }
+  #expect(throws: PlanRejection.self) {
+    try ProfileDocumentParser.parse(
+      Data(
+        #"{"targets":[{"id":"personal:alpha:reef"}],"removedCuratedIds":[],"removedCuratedUpdatedAt":"2026-12-03T00:00:00.123Z"}"#.utf8
+      ),
+      profile: alpha
+    )
+  }
+  #expect(throws: PlanRejection.self) {
+    try ProfileDocumentParser.parse(
+      Data(#"{"targets":[{"id":"reef"}],"removedCuratedIds":[],"removedCuratedUpdatedAt":"soon"}"#.utf8),
+      profile: alpha
     )
   }
   #expect(PlanVersion("20261203T120000Z") != nil)

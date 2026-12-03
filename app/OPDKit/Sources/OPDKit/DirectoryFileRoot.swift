@@ -1,18 +1,47 @@
 import Foundation
+import Synchronization
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
 #endif
 
+enum DiskEvent: Equatable, Sendable {
+  case protect(String)
+  case bytes(String)
+  case beforeRead(String)
+  case beforeRename(String)
+  case afterRename(String)
+  case beforeRemove(String)
+}
+
+final class DiskProbe: Sendable {
+  private let hook: Mutex<(@Sendable (DiskEvent) throws -> Void)?>
+
+  init() {
+    hook = Mutex(nil)
+  }
+
+  func set(_ body: (@Sendable (DiskEvent) throws -> Void)?) {
+    hook.withLock { $0 = body }
+  }
+
+  func emit(_ event: DiskEvent) throws {
+    let body = hook.withLock { $0 }
+    try body?(event)
+  }
+}
+
 /// Disk root injected into the plan store. Creation waits until a write is allowed.
 public struct DirectoryFileRoot: Sendable {
   public let root: URL
+  let probe: DiskProbe
   private let availability: StorageGate
 
   public init(root: URL, availability: StorageGate = StorageGate(true)) {
     self.root = root
     self.availability = availability
+    self.probe = DiskProbe()
   }
 
   public func protectedStorageAvailable() -> Bool {
@@ -25,11 +54,12 @@ public struct DirectoryFileRoot: Sendable {
 
   func write(_ data: Data, to relative: String) throws {
     try requireWritable()
-    try FileIO.write(root: root, relative: relative, data: data)
+    try FileIO.write(root: root, relative: relative, data: data, probe: probe)
   }
 
   func read(_ relative: String) throws -> Data {
-    try FileIO.read(root: root, relative: relative)
+    try probe.emit(.beforeRead(relative))
+    return try FileIO.read(root: root, relative: relative)
   }
 
   func exists(_ relative: String) -> Bool {
@@ -38,6 +68,7 @@ public struct DirectoryFileRoot: Sendable {
 
   func remove(_ relative: String) throws {
     try requireWritable()
+    try probe.emit(.beforeRemove(relative))
     try FileIO.remove(root: root, relative: relative)
   }
 
@@ -47,7 +78,12 @@ public struct DirectoryFileRoot: Sendable {
 
   func rename(_ from: String, to: String) throws {
     try requireWritable()
-    try FileIO.rename(root: root, from: from, to: to)
+    try FileIO.rename(root: root, from: from, to: to, probe: probe)
+  }
+
+  func renameOver(_ from: String, onto: String) throws {
+    try requireWritable()
+    try FileIO.renameOver(root: root, from: from, to: onto, probe: probe)
   }
 
   private func requireWritable() throws {
@@ -73,7 +109,7 @@ enum StoreFailure: Error, Equatable {
 }
 
 private enum FileIO {
-  static func write(root: URL, relative: String, data: Data) throws {
+  static func write(root: URL, relative: String, data: Data, probe: DiskProbe) throws {
     let parts = try components(relative)
     let parent = try openDirectory(root: root, parts: parts.dropLast(), create: true)
     defer { _ = close(parent) }
@@ -86,11 +122,13 @@ private enum FileIO {
       _ = close(fd)
       if !ok { _ = unlinkat(parent, temporary, 0) }
     }
+    try protect(fd, relative, probe)
+    try probe.emit(.bytes(relative))
     try writeAll(fd, data)
-    try protect(fd)
-    if exists(parent, name) { _ = unlinkat(parent, name, 0) }
+    try probe.emit(.beforeRename(relative))
     guard renameat(parent, temporary, parent, name) == 0 else { throw StoreFailure.io("rename") }
     ok = true
+    try probe.emit(.afterRename(relative))
   }
 
   static func read(root: URL, relative: String) throws -> Data {
@@ -151,7 +189,7 @@ private enum FileIO {
     return names.sorted()
   }
 
-  static func rename(root: URL, from: String, to: String) throws {
+  static func rename(root: URL, from: String, to: String, probe: DiskProbe) throws {
     let sourceParts = try components(from)
     let destParts = try components(to)
     let sourceParent = try openDirectory(root: root, parts: sourceParts.dropLast(), create: false)
@@ -159,10 +197,26 @@ private enum FileIO {
     let destParent = try openDirectory(root: root, parts: destParts.dropLast(), create: true)
     defer { _ = close(destParent) }
     let destName = destParts.last ?? ""
+    try probe.emit(.beforeRename(to))
     if exists(destParent, destName) { throw StoreFailure.io("destination exists") }
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destName) == 0 else {
       throw StoreFailure.io("rename")
     }
+    try probe.emit(.afterRename(to))
+  }
+
+  static func renameOver(root: URL, from: String, to: String, probe: DiskProbe) throws {
+    let sourceParts = try components(from)
+    let destParts = try components(to)
+    let sourceParent = try openDirectory(root: root, parts: sourceParts.dropLast(), create: false)
+    defer { _ = close(sourceParent) }
+    let destParent = try openDirectory(root: root, parts: destParts.dropLast(), create: true)
+    defer { _ = close(destParent) }
+    try probe.emit(.beforeRename(to))
+    guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
+      throw StoreFailure.io("rename")
+    }
+    try probe.emit(.afterRename(to))
   }
 
   private static func writeAll(_ fd: Int32, _ data: Data) throws {
@@ -180,7 +234,8 @@ private enum FileIO {
     }
   }
 
-  private static func protect(_ fd: Int32) throws {
+  private static func protect(_ fd: Int32, _ relative: String, _ probe: DiskProbe) throws {
+    try probe.emit(.protect(relative))
     #if os(iOS)
     let setProtectionClass: Int32 = 64
     let completeUntilFirstUnlock: Int32 = 3
@@ -193,6 +248,7 @@ private enum FileIO {
   }
 
   private static func openDirectory(root: URL, parts: ArraySlice<String>, create: Bool) throws -> Int32 {
+    try refuseAncestorSymlinks(root.path)
     if !directoryExists(root.path) {
       guard create else { throw StoreFailure.io("missing root") }
       if mkdir(root.path, S_IRWXU) != 0, errno != EEXIST { throw StoreFailure.io("root") }
@@ -211,6 +267,17 @@ private enum FileIO {
       fd = next
     }
     return fd
+  }
+
+  private static func refuseAncestorSymlinks(_ path: String) throws {
+    guard path.hasPrefix("/") else { throw StoreFailure.io("path") }
+    var current = ""
+    for part in path.split(separator: "/") {
+      current += "/\(part)"
+      var info = stat()
+      if lstat(current, &info) != 0 { return }
+      if (info.st_mode & S_IFMT) == S_IFLNK { throw StoreFailure.io("symlink") }
+    }
   }
 
   private static func exists(_ parent: Int32, _ name: String) -> Bool {

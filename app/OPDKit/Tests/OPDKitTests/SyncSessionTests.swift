@@ -24,7 +24,7 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
     _ = try? await store.setActiveSession(account: other, profile: beta)
   }
   let switched = try await engine.sync(.connectivity)
-  #expect(switched == .discardedStaleActivation)
+  #expect(switched == .discardedStaleActivation(activation: 1))
   #expect(try await store.installedPlan(for: account)?.version == current.version)
   #expect(try await store.installedPlan(for: other) == nil)
   #expect(try await store.servingSnapshot() == nil)
@@ -36,7 +36,7 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
     _ = try? await store.setActiveSession(account: account, profile: alpha)
   }
   let returned = try await engine.sync(.foreground)
-  #expect(returned == .discardedStaleActivation)
+  #expect(returned == .discardedStaleActivation(activation: 3))
   #expect(try await store.installedPlan(for: account)?.version == current.version)
   let serving = try #require(try await store.servingSnapshot())
   #expect(serving.accountID == account)
@@ -57,7 +57,7 @@ func profileSwitchKeepsTheOutgoingCopyOutOfTheSession() async throws {
   let beta = try requireProfile("beta")
   let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   let alphaBody = profileBody(["reef"])
-  let betaBody = profileBody(["dock"])
+  let betaBody = profileBody(["dock"], profile: "beta")
   let transport = FixtureTransport()
   await transport.prepare(fixture, account: account, profile: alpha, body: alphaBody, grants: [alpha, beta])
   let engine = SyncEngine(store: opened.store, transport: transport)
@@ -101,9 +101,9 @@ func partialProfileDoesNotReplaceTheInstalledCopy() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile)
   _ = try await engine.sync(.foreground)
   await transport.prepare(newer, account: account, profile: profile)
-  await transport.setProfile(.success(Data("not-json".utf8)), account: account)
+  await transport.setProfile(.success(Data("not-json".utf8)), account: account, profile: profile)
   let rejected = try await engine.sync(.foreground)
-  #expect(rejected == .rejected(reason: "unreadable-profile", updateNeeded: true))
+  #expect(rejected == .rejected(reason: "unreadable-profile", updateNeeded: true, activation: 1))
   let serving = try #require(try await opened.store.servingSnapshot())
   #expect(serving.plan.version == current.version)
   if case .document(let document) = serving.profile {
@@ -113,14 +113,15 @@ func partialProfileDoesNotReplaceTheInstalledCopy() async throws {
   }
 
   try await opened.store.setActiveSession(account: account, profile: profile)
-  await transport.setProfile(.failure(.unavailable), account: account)
+  await transport.setProfile(.failure(.unavailable), account: account, profile: profile)
   let failed = try await engine.sync(.connectivity)
-  #expect(failed == .rejected(reason: "profile-unavailable", updateNeeded: false))
+  #expect(failed == .rejected(reason: "profile-unavailable", updateNeeded: false, activation: 2))
   #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
   let fetches = (await transport.counts()).manifest
   #expect(fetches == 3)
   let held = try await engine.sync(.timer)
-  if case .backedOff = held {
+  if case .backedOff(_, activation: let token) = held {
+    #expect(token == 2)
   } else {
     Issue.record("profile failure did not back off")
   }
@@ -141,9 +142,9 @@ func ambiguousProfileNotFoundKeepsTheInstalledCopy() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile)
   _ = try await engine.sync(.foreground)
   await transport.prepare(newer, account: account, profile: profile)
-  await transport.setProfile(.failure(.notFound), account: account)
+  await transport.setProfile(.failure(.notFound), account: account, profile: profile)
   let outcome = try await engine.sync(.foreground)
-  #expect(outcome == .rejected(reason: "ambiguous-profile", updateNeeded: false))
+  #expect(outcome == .rejected(reason: "ambiguous-profile", updateNeeded: false, activation: 1))
   #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == profileBody(["reef"]))
@@ -167,9 +168,9 @@ func backoffAndUnauthorizedPauseSkipTheTransport() async throws {
   var now = epoch
   for delay in [30, 60, 120, 240, 480, 900, 900] {
     let failed = try await engine.sync(.foreground)
-    #expect(failed == .rejected(reason: "transport-unavailable", updateNeeded: false))
+    #expect(failed == .rejected(reason: "transport-unavailable", updateNeeded: false, activation: 1))
     let held = try await engine.sync(.timer)
-    #expect(held == .backedOff(until: now.addingTimeInterval(TimeInterval(delay))))
+    #expect(held == .backedOff(until: now.addingTimeInterval(TimeInterval(delay)), activation: 1))
     opened.clock.advance(by: TimeInterval(delay))
     now = now.addingTimeInterval(TimeInterval(delay))
   }
@@ -177,14 +178,15 @@ func backoffAndUnauthorizedPauseSkipTheTransport() async throws {
 
   await transport.failManifest(.unauthorized)
   let paused = try await engine.sync(.connectivity)
-  #expect(paused == .pausedUnauthorized)
+  #expect(paused == .pausedUnauthorized(activation: 1))
   let again = try await engine.sync(.backgroundRefresh)
-  #expect(again == .pausedUnauthorized)
+  #expect(again == .pausedUnauthorized(activation: 1))
+  #expect(await opened.store.currentAttempt(for: account) == nil)
   #expect((await transport.counts()).manifest == 8)
   try await opened.store.setActiveSession(account: account, profile: profile)
   await transport.prepare(fixture, account: account, profile: profile)
   let installed = try await engine.sync(.foreground)
-  #expect(installed == .installed(fixture.version))
+  #expect(installed == .installed(fixture.version, activation: 2))
 }
 
 @Test("sync defers before first unlock and does nothing without a session")
@@ -213,7 +215,7 @@ func syncDefersWithoutStorageOrASession() async throws {
   try await store.setActiveSession(account: account, profile: profile)
   let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   await transport.prepare(fixture, account: account, profile: profile)
-  #expect(try await engine.sync(.foreground) == .installed(fixture.version))
+  #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 1))
 
   let signedOut = try OpenedStore.make()
   defer { signedOut.close() }

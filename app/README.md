@@ -6,7 +6,7 @@ Run the pure Swift package without Xcode.
 swift test --package-path app/OPDKit
 ```
 
-`PlanStore` keeps the current plan, the previous plan, and one older plan for each account. `SyncEngine` downloads that account's manifest, artifacts, and selected profile targets into the store. Swift Testing covers a crash between install steps, an older version, a missing field, and a late sync after an account switch.
+`PlanStore` publishes one generation per account by an atomic pointer rename, and it keeps a generation only while that pointer or a carried profile still names it. Grants and the version floor live in a separate authorization record. `SyncEngine` downloads that account's manifest, artifacts, and selected profile targets into the store. Swift Testing covers a crash between install steps, an older version, a missing field, and a late sync after an account switch.
 
 This Mac's Swift 6.4 Command Line Tools can omit the installed Swift Testing macro plugin from a clean build. If the compiler reports `plugin for module 'TestingMacros' not found`, use its supported plugin search option:
 
