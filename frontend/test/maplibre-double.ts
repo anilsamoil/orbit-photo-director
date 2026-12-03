@@ -18,6 +18,13 @@ type SourceDouble = {
   setTiles: (tiles: string[]) => void;
 };
 
+const RECORDED_ZOOM = Symbol.for('opd.recordedMapZoom');
+
+/** IR tests pin the zoom so a point view's tile center matches the satellite they name. */
+export function setRecordedZoom(zoom: number | null): void {
+  (globalThis as Record<symbol, number | null>)[RECORDED_ZOOM] = zoom;
+}
+
 /** Records every source, layer, handler and camera call `renderMap` makes.
  *
  *  `layerOrder` is the pin that matters: MapLibre paints the array bottom
@@ -180,7 +187,8 @@ export class RecordingMap {
   }
 
   getZoom(): number {
-    return Number(this.options.zoom ?? 0);
+    const pinned = (globalThis as Record<symbol, number | null>)[RECORDED_ZOOM];
+    return typeof pinned === 'number' ? pinned : Number(this.options.zoom ?? 0);
   }
 
   getBearing(): number {

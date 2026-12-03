@@ -144,6 +144,21 @@ export const runtimeCaching: RuntimeCaching[] = [
             handler: 'NetworkOnly',
           },
           {
+            // Pinned RealEarth frames. The product id carries the exact time
+            // (ID_YYYYMMDD_hhmmss). Successful responses stay for a day.
+            // Probes are /api/latest and never match this pattern.
+            urlPattern: /^https:\/\/realearth\.ssec\.wisc\.edu\/api\/image\?products=[^&]+_\d{8}_\d{6}(?:&|$)/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'opd-tiles-realearth-ir',
+              expiration: {
+                maxEntries: 256,
+                maxAgeSeconds: 60 * 60 * 24,
+              },
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
             // Static ISS marbles, matched before the shared GIBS caches so a
             // Blue Marble pyramid cannot evict queue clouds or daily true color.
             // 256 entries covers z0-3 of both products (170) with room to spare.

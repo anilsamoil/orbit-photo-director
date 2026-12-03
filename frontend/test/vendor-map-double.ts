@@ -25,6 +25,7 @@ export type VendorDouble = VendorMap & {
   cursor: string;
   userGestureActive: boolean;
   cameraMoving: boolean;
+  setZoom(zoom: number): void;
   setUserGesture(active: boolean): void;
   setMoving(active: boolean): void;
   fire<K extends keyof VendorEvents>(event: K, payload: VendorEvents[K]): void;
@@ -120,6 +121,10 @@ export function createVendorDouble(initial: { layers?: LayerSpec[]; sources?: [S
     setCenter(at) {
       camera = { ...camera, center: at };
       record('setCenter', at);
+    },
+    setZoom(zoom: number) {
+      camera = { ...camera, zoom };
+      record('setZoom', zoom);
     },
     setBearing(degrees) {
       camera = { ...camera, bearing: degrees };

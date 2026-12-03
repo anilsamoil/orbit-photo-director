@@ -13,7 +13,9 @@ import {
   floorTo10MinIso,
   geoIROwner,
   geoIRSourcesCovering,
+  geoIRSourcesForTiles,
   geoIRTileCenterLon,
+  geoIRVisibleOwnedTiles,
   geoIRTileOwner,
   geoIRTimeForNow,
   geoIRTileUrl,
@@ -69,6 +71,27 @@ describe('geoIRWinBounds', () => {
     expect(geoIRSourcesCovering({ west: 185, south: -10, east: 200, north: 10 }).map((item) => item.id)).toEqual([
       'goes-west',
     ]);
+  });
+});
+
+describe('geoIRVisibleOwnedTiles', () => {
+  it('activates the source that owns the tile, including a view the win band gives to the neighbor', () => {
+    const view = { west: -106.8, south: -1, east: -106.2, north: 1 };
+    expect(geoIRSourcesCovering(view).map((item) => item.id)).toEqual(['goes-west']);
+    const tiles = geoIRVisibleOwnedTiles(view, 6);
+    expect(geoIRSourcesForTiles(tiles).map((item) => item.id)).toEqual(['goes-east']);
+    expect(tiles.every((tile) => tile.sourceId === 'goes-east')).toBe(true);
+  });
+
+  it('splits an unwrapped dateline view into the owned world copies', () => {
+    const across = geoIRSourcesForTiles(geoIRVisibleOwnedTiles({ west: 170, south: -10, east: 190, north: 10 }, 3));
+    expect(across.map((item) => item.id)).toEqual(['goes-west', 'himawari']);
+    const past = geoIRSourcesForTiles(geoIRVisibleOwnedTiles({ west: 185, south: -10, east: 200, north: 10 }, 3));
+    expect(past.map((item) => item.id)).toEqual(['goes-west']);
+  });
+
+  it('leaves a polar view with no owner when every tile center is past the disk', () => {
+    expect(geoIRVisibleOwnedTiles({ west: -10, south: 80, east: 10, north: 85 }, 3)).toEqual([]);
   });
 });
 
@@ -278,7 +301,7 @@ describe('resolveGibsGeoIRFrame', () => {
     expect(matched(latestProbe)).toBe('NetworkOnly');
     const pinned = geoIRTileUrl({ layer: 'Met11-SEVIRI-FD-BAND09-enh', feed: 'realearth' }, lastGood.timeIso);
     expect(pinned).not.toContain('opdProbe=1');
-    expect(matched(pinned)).toBe('none');
+    expect(matched(pinned)).toBe('CacheFirst');
   });
 });
 
@@ -300,6 +323,25 @@ describe('resolveRealEarthGeoIRFrame', () => {
       lastGood: { timeIso: '2026-12-03T18:00:00Z', resolvedAtMs: NOW },
     });
     expect(urls).toEqual([realEarthLatestProbeUrl(product)]);
+  });
+
+  it('keeps an unexpired hold when the latest stamp is older than 3 hours', async () => {
+    const lastGood: GeoIRLastGood = {
+      timeIso: '2026-12-03T18:00:00Z',
+      resolvedAtMs: NOW - 60 * 60_000,
+    };
+    const fetchImpl = (async () => ({
+      status: 200,
+      json: async () => ({ [product]: '20261203.100000' }),
+    })) as unknown as typeof fetch;
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, lastGood, fetchImpl)).resolves.toEqual({
+      status: 'held',
+      timeIso: lastGood.timeIso,
+      lastGood,
+    });
+    await expect(resolveRealEarthGeoIRFrame(product, NOW, null, fetchImpl)).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 
   it('holds the last good frame for 3 hours when latest fails', async () => {

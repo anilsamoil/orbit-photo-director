@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { geoIRVisibleOwnedTiles } from '../src/tile-precache';
 import { chromiumExecutablePath } from './chromium-executable';
 
 import { openHelpModal } from '../src/help';
@@ -13,6 +14,7 @@ import {
   buildMapDock,
   renderedMap,
   resetMaplibreDouble,
+  setRecordedZoom,
   stubArtifactFetch,
 } from './maplibre-double';
 
@@ -94,6 +96,31 @@ function owned(id: string, upstream: string): string {
   return `geo-ir://${id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
 }
 
+function viewOf(): { west: number; south: number; east: number; north: number } {
+  const map = renderedMap();
+  return map.viewBounds ?? {
+    west: map.center.lng,
+    south: map.center.lat,
+    east: map.center.lng,
+    north: map.center.lat,
+  };
+}
+
+function ownedTiles(sourceId: string) {
+  const zoom = renderedMap().getZoom();
+  return geoIRVisibleOwnedTiles(viewOf(), zoom).filter((tile) => tile.sourceId === sourceId);
+}
+
+function tileEvent(sourceId: string, frameUrl: string, state: 'loaded' | 'errored', sourceKey: string, index = 0) {
+  const tile = ownedTiles(sourceKey)[index];
+  if (!tile) throw new Error(`no visible tile ${index} for ${sourceKey}`);
+  return {
+    sourceId,
+    tile: { state, tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap: tile.wrap } },
+    source: { tiles: [frameUrl] },
+  };
+}
+
 function panTo(lng: number, lat: number): void {
   renderedMap().center = { lng, lat };
   renderedMap().fire('moveend');
@@ -129,7 +156,9 @@ async function settleIr(): Promise<void> {
 async function importWithStoredPrefs(prefs: Record<string, string>): Promise<void> {
   for (const [key, value] of Object.entries(prefs)) localStorage.setItem(key, value);
   vi.resetModules();
-  resetMaplibreDouble();
+  const mapDouble = await import('./maplibre-double');
+  mapDouble.resetMaplibreDouble();
+  mapDouble.setRecordedZoom(5);
   mapModule = await import('../src/map');
 }
 
@@ -140,10 +169,12 @@ beforeEach(async () => {
   stubMapFetches();
   vi.resetModules();
   resetMaplibreDouble();
+  setRecordedZoom(5);
   mapModule = await import('../src/map');
 });
 
 afterEach(() => {
+  setRecordedZoom(null);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -319,7 +350,7 @@ describe('Feature C, live IR overlay', () => {
     await settleIr();
     renderedMap().fire('idle');
     expect(badge()).toBe('IR · Meteosat-11 · feed unavailable');
-    renderedMap().fire('data', { sourceId: 'geo-ir-meteosat-0', tile: { state: 'loaded' } });
+    renderedMap().fire('data', tileEvent('geo-ir-meteosat-0', METEOSAT_1100, 'loaded', 'meteosat-0'));
     expect(badge()).toBe(METEOSAT_LINE);
     renderedMap().fire('idle');
     expect(badge()).toBe(METEOSAT_LINE);
@@ -329,23 +360,50 @@ describe('Feature C, live IR overlay', () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     const map = renderedMap();
     const westLine = 'IR · GOES-West · frame 11:40 UTC · ~30m old · misses low cloud';
-    const eastLine = 'IR · GOES-East · frame 11:40 UTC · ~30m old · misses low cloud';
-    map.viewBounds = { west: -130, south: -10, east: -80, north: 10 };
+    map.viewBounds = { west: -150, south: -5, east: -140, north: 5 };
     click('toggle-ir');
     await settleIr();
-    map.fire('data', { sourceId: 'geo-ir-goes-west', tile: { state: 'loaded' } });
-    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loaded' } });
-    expect(badge()).toBe([westLine, eastLine].join('\n'));
-    map.viewBounds = { west: -125, south: -5, east: -85, north: 5 };
+    const leftBehind = tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'errored', 'goes-west');
+    map.viewBounds = { west: -128, south: -5, east: -108, north: 5 };
     map.fire('moveend');
     await settleIr();
-    map.fire('error', { sourceId: 'geo-ir-goes-east', error: new Error('404') });
-    expect(badge()).toContain('IR · GOES-East · feed unavailable');
+    map.fire('error', leftBehind);
     expect(badge()).toContain(westLine);
-    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loaded' } });
-    expect(badge()).toBe([westLine, eastLine].join('\n'));
-    map.fire('error', { sourceId: 'geo-ir-goes-east', error: new Error('404') });
-    expect(badge()).toBe([westLine, eastLine].join('\n'));
+    expect(badge()).not.toContain('feed unavailable');
+    map.fire('error', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'errored', 'goes-west'));
+    expect(badge()).toContain('IR · GOES-West · feed unavailable');
+    map.fire('data', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'loaded', 'goes-west'));
+    expect(badge()).toContain(westLine);
+    expect(badge()).not.toContain('feed unavailable');
+    map.fire('error', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'errored', 'goes-west', 1));
+    expect(badge()).not.toContain('feed unavailable');
+  });
+
+  it('shows the satellite that owns the seam tile', async () => {
+    setRecordedZoom(6);
+    await mapModule.renderMap(MANIFEST_FIXTURE);
+    renderedMap().viewBounds = { west: -106.8, south: -1, east: -106.2, north: 1 };
+    click('toggle-ir');
+    await settleIr();
+    expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('visible');
+    expect(renderedMap().visibilityOf('geo-ir-goes-west-layer')).toBe('none');
+    expect(badge()).toContain('GOES-East');
+    expect(badge()).not.toContain('GOES-West');
+  });
+
+  it('keeps a source healthy when a pan stays on tiles that already loaded', async () => {
+    await mapModule.renderMap(MANIFEST_FIXTURE);
+    const map = renderedMap();
+    map.viewBounds = { west: -140, south: -5, east: -120, north: 5 };
+    click('toggle-ir');
+    await settleIr();
+    map.fire('data', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'loaded', 'goes-west'));
+    expect(badge()).toContain('GOES-West');
+    map.viewBounds = { west: -139, south: -4, east: -121, north: 4 };
+    map.fire('moveend');
+    map.fire('idle');
+    expect(badge()).toContain('frame 11:40 UTC');
+    expect(badge()).not.toContain('feed unavailable');
   });
 
   it('the dock button is shipped inactive in index.html and reflects the IR state once bound', async () => {

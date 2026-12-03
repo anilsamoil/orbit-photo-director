@@ -2,15 +2,19 @@ import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
   GEO_IR_SOURCES,
   GIBS_IR_SCAN_DEADLINE_MS,
-  geoIRSourcesCovering,
   geoIROwnedTileUrl,
+  geoIRSourcesForTiles,
+  geoIRVisibleOwnedTiles,
   gibsHoldExpired,
   resolveGibsGeoIRFrame,
   resolveRealEarthGeoIRFrame,
+  subscribeGeoIRTileReports,
   type GeoIRLastGood,
+  type GeoIROwnedTile,
   type GeoIRSource,
 } from '../../../tile-precache';
 import type { MapCore } from '../../map-core/core';
+import type { RasterTileRef } from '../../map-core/vendor-map';
 
 /** Age of the shown cloud imagery. Never negative. */
 export function formatImageryAge(compositeMs: number, nowMs: number): string {
@@ -31,8 +35,8 @@ type IrRun = {
   frameIso: string | null;
   unavailable: boolean;
   feedDown: boolean;
-  anyLoaded: boolean;
   probeInFlight: boolean;
+  tiles: Map<string, 'loaded' | 'error'>;
   generation: number;
   scan: {
     controller: AbortController;
@@ -52,7 +56,7 @@ type IrState = {
   byId: Record<GeoIRSource['id'], IrRun>;
   errorLogged: boolean;
   bound: boolean;
-  viewKey: string;
+  visible: GeoIROwnedTile[];
 };
 
 function freshRun(): IrRun {
@@ -60,8 +64,8 @@ function freshRun(): IrRun {
     frameIso: null,
     unavailable: false,
     feedDown: false,
-    anyLoaded: false,
     probeInFlight: false,
+    tiles: new Map(),
     generation: 0,
     scan: null,
     holdTimer: null,
@@ -88,7 +92,7 @@ const ir: IrState = {
   byId: freshById(),
   errorLogged: false,
   bound: false,
-  viewKey: '',
+  visible: [],
 };
 
 function runOf(source: GeoIRSource): IrRun {
@@ -177,7 +181,7 @@ function showHeld(source: GeoIRSource, entered: boolean): void {
   if (run.frameIso !== held.timeIso) {
     run.frameIso = held.timeIso;
     run.unavailable = false;
-    run.anyLoaded = false;
+    run.tiles.clear();
     run.feedDown = false;
     setTiles(source, held.timeIso);
   }
@@ -193,7 +197,7 @@ function applyFallback(source: GeoIRSource): void {
     run.unavailable = false;
     armHold(source, held.resolvedAtMs);
     if (!same) {
-      run.anyLoaded = false;
+      run.tiles.clear();
       run.feedDown = false;
       setTiles(source, held.timeIso);
     }
@@ -280,6 +284,14 @@ async function resolveFrame(
       ? resolution.lastGood
       : null;
   if (!confirmed) {
+    const existing = ir.lastGoodByLayer[source.layer];
+    if (existing && !gibsHoldExpired(existing.resolvedAtMs, arrivedAt)) {
+      run.unavailable = false;
+      run.frameIso = existing.timeIso;
+      applyVisibility();
+      ir.onChange();
+      return;
+    }
     delete ir.lastGoodByLayer[source.layer];
     run.frameIso = null;
     run.unavailable = true;
@@ -295,7 +307,7 @@ async function resolveFrame(
   const changed = run.frameIso !== confirmed.timeIso;
   run.frameIso = confirmed.timeIso;
   if (changed) {
-    run.anyLoaded = false;
+    run.tiles.clear();
     run.feedDown = false;
     setTiles(source, confirmed.timeIso);
   }
@@ -330,7 +342,7 @@ export function resetIrState(): void {
   ir.lastGoodByLayer = {};
   ir.byId = freshById();
   ir.errorLogged = false;
-  ir.viewKey = '';
+  ir.visible = [];
 }
 
 export function setIrHooks(hooks: { core: MapCore | null; nowMs: () => number; onChange: () => void }): void {
@@ -344,6 +356,7 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
   const core = ir.core;
   const previous = new Set(ir.activeIds);
   if (!core || !irVisible) {
+    ir.visible = [];
     ir.activeIds = [];
     for (const source of GEO_IR_SOURCES) {
       stopScan(source);
@@ -359,16 +372,8 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
   } catch {
     return;
   }
-  const active = geoIRSourcesCovering(view);
-  const viewKey = `${view.west},${view.south},${view.east},${view.north}`;
-  if (viewKey !== ir.viewKey) {
-    ir.viewKey = viewKey;
-    for (const source of GEO_IR_SOURCES) {
-      const run = runOf(source);
-      run.anyLoaded = false;
-      run.feedDown = false;
-    }
-  }
+  ir.visible = geoIRVisibleOwnedTiles(view, core.zoom());
+  const active = geoIRSourcesForTiles(ir.visible);
   ir.activeIds = active.map((source) => source.id);
   const activeIds = new Set(ir.activeIds);
   for (const source of GEO_IR_SOURCES) {
@@ -380,9 +385,63 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
     const entered = !previous.has(source.id);
     showHeld(source, entered);
     if ((probe || entered) && !runOf(source).scan) startScan(source);
+    applyTileHealth(source);
   }
   applyVisibility();
   ir.onChange();
+}
+
+function tileKey(frame: string, tile: { z: number; x: number; y: number; wrap: number }): string {
+  return `${frame}:${tile.z}:${tile.x}:${tile.y}:${tile.wrap}`;
+}
+
+function visibleOf(source: GeoIRSource): GeoIROwnedTile[] {
+  return ir.visible.filter((tile) => tile.sourceId === source.id);
+}
+
+function visibleLoaded(source: GeoIRSource): boolean {
+  const frame = runOf(source).frameIso;
+  if (!frame) return false;
+  return visibleOf(source).some((tile) => runOf(source).tiles.get(tileKey(frame, tile)) === 'loaded');
+}
+
+function applyTileHealth(source: GeoIRSource): boolean {
+  const run = runOf(source);
+  if (!run.frameIso) return false;
+  let loaded = false;
+  let failed = false;
+  for (const tile of visibleOf(source)) {
+    const outcome = run.tiles.get(tileKey(run.frameIso, tile));
+    if (outcome === 'loaded') loaded = true;
+    else if (outcome === 'error') failed = true;
+  }
+  const next = loaded ? false : failed;
+  if (next === run.feedDown) return false;
+  run.feedDown = next;
+  return true;
+}
+
+function noteTile(
+  sourceId: string | undefined,
+  tile: RasterTileRef | undefined,
+  frame: string | undefined,
+  outcome: 'loaded' | 'error',
+): void {
+  if (!sourceId?.startsWith('geo-ir-') || !tile || !frame) return;
+  const source = GEO_IR_SOURCES.find((item) => item.sourceId === sourceId);
+  if (!source || !isActive(source)) return;
+  const run = runOf(source);
+  if (run.frameIso !== frame) return;
+  const match = visibleOf(source).find((item) => (
+    item.z === tile.z && item.x === tile.x && item.y === tile.y && item.wrap === tile.wrap
+  ));
+  if (!match) return;
+  if (outcome === 'error' && !ir.errorLogged) {
+    ir.errorLogged = true;
+    console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
+  }
+  run.tiles.set(tileKey(frame, match), outcome);
+  if (applyTileHealth(source)) ir.onChange();
 }
 
 export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
@@ -409,33 +468,17 @@ export function bindIrMap(core: MapCore): void {
   ir.core = core;
   if (ir.bound) return;
   ir.bound = true;
-  core.on('error', ({ sourceId }) => {
-    if (!sourceId?.startsWith('geo-ir-')) return;
-    const source = GEO_IR_SOURCES.find((item) => item.sourceId === sourceId);
-    if (!source || !isActive(source)) return;
-    if (!ir.errorLogged) {
-      ir.errorLogged = true;
-      console.warn('[map] some geo-IR tiles 404 (disk edge / unpublished frame); IR left on.');
-    }
-    const run = runOf(source);
-    if (run.anyLoaded || run.feedDown || run.unavailable) return;
-    run.feedDown = true;
-    ir.onChange();
+  core.on('error', ({ sourceId, tile, frame }) => {
+    noteTile(sourceId, tile, frame, 'error');
   });
   core.on('moveend', () => {
     if (!ir.irVisible) return;
     syncIr(true, false);
     ir.onChange();
   });
-  core.on('data', ({ sourceId, tileLoaded }) => {
-    const source = GEO_IR_SOURCES.find((item) => item.sourceId === sourceId);
-    if (!source || !tileLoaded) return;
-    const run = runOf(source);
-    run.anyLoaded = true;
-    if (run.feedDown) {
-      run.feedDown = false;
-      ir.onChange();
-    }
+  core.on('data', ({ sourceId, tileLoaded, tile, frame }) => {
+    if (!tileLoaded) return;
+    noteTile(sourceId, tile, frame, 'loaded');
   });
   core.on('idle', () => {
     let changed = false;
@@ -444,12 +487,24 @@ export function bindIrMap(core: MapCore): void {
       const run = runOf(source);
       const awaitingFrame = run.probeInFlight && run.frameIso === null;
       if (awaitingFrame || run.unavailable) continue;
-      if (!run.anyLoaded && !run.feedDown) {
+      if (!visibleLoaded(source) && !run.feedDown) {
         run.feedDown = true;
         changed = true;
       }
     }
     if (changed) ir.onChange();
+  });
+  subscribeGeoIRTileReports((report) => {
+    const source = GEO_IR_SOURCES.find((item) => item.id === report.sourceId);
+    if (!source || !report.frame) return;
+    const matches = ir.visible.filter((tile) => (
+      tile.sourceId === source.id && tile.z === report.z && tile.x === report.x && tile.y === report.y
+    ));
+    if (matches.length === 0) return;
+    const run = runOf(source);
+    if (run.frameIso !== report.frame) return;
+    for (const tile of matches) run.tiles.set(tileKey(report.frame, tile), report.ok ? 'loaded' : 'error');
+    if (applyTileHealth(source)) ir.onChange();
   });
 }
 

@@ -125,6 +125,7 @@ describe('basemap', () => {
       return { status: 200, body: null, json: async () => ({}) };
     });
     const vendor = mounted();
+    vendor.setZoom(5);
     click('toggle-ir');
     await settleIr();
     expect(document.getElementById('toggle-ir')?.getAttribute('aria-pressed')).toBe('true');
@@ -414,6 +415,7 @@ describe('basemap', () => {
     api().ensureImageryDateBadge(host, MANIFEST);
     click('toggle-ir');
     await settleIr();
+    vendor.setZoom(5);
     vendor.setCenter([15, 50]);
     vendor.fire('moveend', undefined);
     vendor.fire('idle', undefined);

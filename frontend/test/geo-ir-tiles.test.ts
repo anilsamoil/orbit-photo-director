@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { AJAXError } from 'maplibre-gl';
+
 import { createGeoIRTileHandler } from '../src/map/adapters/maplibre/geo-ir-tiles';
 import { geoIROwnedTileUrl, GEO_IR_SOURCES } from '../src/tile-precache';
 
@@ -25,6 +27,33 @@ describe('geo-ir tile protocol', () => {
     expect(new Uint8Array(owned.data)).toEqual(new Uint8Array([1, 2, 3]));
     expect(new Uint8Array(blank.data)[0]).toBe(137);
     expect(blank.data.byteLength).toBeGreaterThan(8);
+  });
+
+  it('passes a 404 status through and keeps the cache headers of a hit', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    const fetchImpl = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/3/4/2.png')) {
+        return new Response(null, { status: 404, statusText: 'Not Found' });
+      }
+      return new Response(new Uint8Array([9]), {
+        status: 200,
+        headers: { 'Cache-Control': 'max-age=120', Expires: 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      });
+    }) as typeof fetch;
+    const handler = createGeoIRTileHandler(fetchImpl);
+    const hit = await handler(
+      { url: `geo-ir://goes-west/3/1/4?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    expect(hit.cacheControl).toBe('max-age=120');
+    expect(hit.expires).toBe('Wed, 21 Oct 2026 07:28:00 GMT');
+    const missing = handler(
+      { url: `geo-ir://goes-east/3/2/4?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    await expect(missing).rejects.toBeInstanceOf(AJAXError);
+    await expect(missing).rejects.toMatchObject({ status: 404 });
   });
 
   it('builds the painted template around the upstream frame', () => {
