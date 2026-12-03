@@ -76,10 +76,15 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   localStorage.clear();
   document.body.innerHTML = '';
   loaded.mod = null;
 });
+
+async function settleIr(): Promise<void> {
+  for (let step = 0; step < 40; step += 1) await Promise.resolve();
+}
 
 describe('basemap', () => {
   it('opens with clouds on the dark basemap', () => {
@@ -135,6 +140,41 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('Imagery: 2026-05-03 daily · ~1 day old');
     clock.setViewTime({ kind: 'scrubbed', atMs: clock.now() + 6 * 3_600_000 });
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('Clouds: observed 2026-05-03 — not forecast');
+  });
+
+  it('writes the legend line from the resolved frame time', () => {
+    const now = Date.parse('2026-12-03T21:00:00Z');
+    expect(api().gibsIrLegendLine('GOES-West', '2026-12-03T19:20:00Z', now, false)).toBe(
+      'IR · GOES-West · frame 19:20 UTC · ~2h old · misses low cloud',
+    );
+    expect(api().gibsIrLegendLine('GOES-West', '2026-12-03T19:20:00Z', now, true)).toBe(
+      'IR · GOES-West · frame 19:20 UTC · ~2h old · LIVE now (not the scrubbed time) · misses low cloud',
+    );
+  });
+
+  it('hides the IR layer once the last good frame is past the 3 hour hold', async () => {
+    vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
+    const gate = { status: 200 };
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: gate.status })));
+    const vendor = mounted();
+    vendor.setCenter([-137, 0]);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    api().ensureImageryDateBadge(host, MANIFEST);
+    click('toggle-ir');
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('visible');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe(
+      'IR · GOES-West · frame 20:40 UTC · ~20m old · misses low cloud',
+    );
+    const heldTiles = vendor.tilesSetOn.get('geo-ir')?.length ?? 0;
+    gate.status = 404;
+    vi.setSystemTime(new Date(Date.parse('2026-12-03T21:00:00Z') + 3 * 60 * 60 * 1000 + 1));
+    vi.advanceTimersByTime(120_000);
+    await settleIr();
+    expect(shown(vendor, 'geo-ir-layer')).toBe('none');
+    expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
+    expect(vendor.tilesSetOn.get('geo-ir')?.length ?? 0).toBe(heldTiles);
   });
 
   it.each([null, 'not a date', '2026-02-30'])('hides the imagery badge for tile date %s', (date) => {
