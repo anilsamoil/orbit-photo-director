@@ -45,7 +45,7 @@ export function initSunWidget(el: HTMLElement): void {
   el.setAttribute('aria-label', 'Sun image (sunspots)');
   const sunTitle = 'Latest sun (SDO HMI continuum) — click for SWPC dashboard';
   const sunCredit = surfaceCredit(['nasa-sdo'], hostKind());
-  el.title = sunCredit ? `${sunTitle} ${sunCredit}` : sunTitle;
+  el.title = sunTitle;
 
   const img = document.createElement('img');
   img.className = 'sun-thumb';
@@ -63,7 +63,11 @@ export function initSunWidget(el: HTMLElement): void {
     el.hidden = true;
   };
 
-  el.replaceChildren(img);
+  const credit = document.createElement('p');
+  credit.className = 'sun-credit';
+  credit.textContent = sunCredit;
+  credit.hidden = sunCredit.length === 0;
+  el.replaceChildren(img, credit);
 
   const open = () => {
     window.open(SWPC_SUN_DASHBOARD_URL, '_blank', 'noopener,noreferrer');

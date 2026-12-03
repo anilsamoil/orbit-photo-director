@@ -436,7 +436,52 @@ def test_zoom_above_the_baseline_is_refused(tmp_path: Path) -> None:
 
 def test_committed_lock_matches_the_rights_catalogue() -> None:
     catalogue = REPO / "frontend/src/host/tile-layers.json"
+    lock = json.loads((REPO / "app/tiles/pack.lock.json").read_text(encoding="utf-8"))
+    assert lock["status"] == "dormant"
+    assert lock["assets"] == []
     assert check_lock(REPO / "app/tiles/pack.lock.json", catalogue) == []
+
+
+def test_lock_rejects_a_missing_output_and_a_bad_source(tmp_path: Path) -> None:
+    out = tmp_path / "pack"
+    _build(tmp_path)
+    lock_path = out / "pack.lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    (out / lock["assets"][0]["path"]).unlink()
+    assert check_lock(lock_path) == ["missing-file"]
+    _build(tmp_path)
+    source = out / lock["assets"][0]["source_path"]
+    blob = bytearray(source.read_bytes())
+    blob[-1] ^= 0x01
+    source.write_bytes(blob)
+    assert "source-mismatch" in check_lock(out / "pack.lock.json")
+
+
+def test_lock_rejects_nested_and_alternate_extension_files(tmp_path: Path) -> None:
+    out = tmp_path / "pack"
+    _build(tmp_path)
+    nested = out / "nested"
+    nested.mkdir()
+    (nested / "himawari.mbtiles").write_bytes(b"extra")
+    (out / "himawari.png").write_bytes(b"png")
+    assert "unlisted-file" in check_lock(out / "pack.lock.json")
+
+
+def test_lock_rejects_a_role_mismatch_and_an_unsafe_path(tmp_path: Path) -> None:
+    out = tmp_path / "pack"
+    _build(tmp_path)
+    lock_path = out / "pack.lock.json"
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    lock["assets"][0]["role"] = "vector"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    assert "role-mismatch" in check_lock(lock_path)
+    lock["assets"][0]["role"] = "raster"
+    lock["assets"][0]["path"] = "../blue-marble.mbtiles"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    assert "unsafe-path" in check_lock(lock_path)
+    lock["assets"][0]["path"] = "/tmp/blue-marble.mbtiles"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    assert "unsafe-path" in check_lock(lock_path)
 
 
 def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:

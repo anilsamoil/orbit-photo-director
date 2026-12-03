@@ -419,12 +419,6 @@ export function renderPassThumbnail(
   attr.textContent = imageryCredit.includes(plainCredit) ? plainCredit : imageryCredit;
   wrap.appendChild(attr);
   const labelsCredit = surfaceCredit(['esri-reference-labels'], hostKind());
-  if (labelsCredit) {
-    const labels = document.createElement('div');
-    labels.className = 'pass-thumbnail-labels-attribution';
-    labels.textContent = labelsCredit;
-    wrap.appendChild(labels);
-  }
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the
   // 256px thumbnail box, not a child — .pass-thumbnail is overflow:hidden
@@ -445,6 +439,12 @@ export function renderPassThumbnail(
   top.appendChild(wrap);
   top.appendChild(renderWxColumn(pass));
   panel.appendChild(top);
+  if (labelsCredit) {
+    const labels = document.createElement('p');
+    labels.className = 'pass-thumbnail-labels-attribution';
+    labels.textContent = labelsCredit;
+    panel.appendChild(labels);
+  }
   if (rows.length > 0) renderConditionBlock(rows, panel);
   return panel;
 }

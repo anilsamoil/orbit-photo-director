@@ -81,8 +81,19 @@ describe('tile catalogue flags', () => {
     const marble = catalogueTileTemplate('blue-marble-baseline');
     const z8 = marble.replace('{z}', '8').replace('{y}', '1').replace('{x}', '2');
     const z3 = marble.replace('{z}', '3').replace('{y}', '1').replace('{x}', '2');
+    const otherMatrix = z8.replace('GoogleMapsCompatible_Level8', 'GoogleMapsCompatible_Level9');
     expect(layerForUrl(z8)?.id).toBe('blue-marble-earth-pack');
     expect(layerForUrl(z3)?.id).toBe('blue-marble-baseline');
+    expect(layerForUrl(otherMatrix)).toBeUndefined();
+    expect(layerForUrl(z8.replace('/2.jpeg', '/2/extra.jpeg'))).toBeUndefined();
+    expect(layerById('snap-forecast-cloud')!.url).toContain('{z}');
+    expect(layerById('snap-forecast-cloud')!.maxzoom).toBe(3);
+    expect(layerById('firms-fires')!.url).toContain('.csv');
+    expect(layerById('noaa-glm')!.url).toContain('noaa-goes19');
+    expect(layerById('noaa-glm')!.notes).toContain('noaa-goes18');
+    expect(layerById('nhc-hurricanes')!.url).toBe('https://www.nhc.noaa.gov/CurrentStorms.json');
+    expect(layerById('awc-aviation-weather')!.url).toContain('/api/data/metar');
+    expect(layerById('awc-aviation-weather')!.notes).toContain('/api/data/taf');
     expect(retainPrecacheUrl('https://example.test/not-a-catalogue-tile', 'ios')).toBe(false);
     expect(retainPrecacheUrl('https://example.test/not-a-catalogue-tile', 'browser')).toBe(true);
     expect(fillCatalogueTile('esri-world-imagery', 11, 2, 3)).toBe(

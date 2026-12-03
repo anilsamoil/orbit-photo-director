@@ -178,28 +178,28 @@ These are not tile layers. They still need credits when their data is shown.
 
 ### NASA FIRMS
 
-- Endpoint: `https://firms.modaps.eosdis.nasa.gov/mapserver/wms`
+- Endpoint: `https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_24h.csv` (CSV, not WMS)
 - Terms: NASA ESDIS Data Use Guidance, retrieved 2026-12-03.
 - Attribution: "Fire detections: NASA FIRMS, via LANCE."
 - Verdict: OK to show a detection count and distance. Do not bundle the feed.
 
 ### NOAA GLM
 
-- Product: GOES Geostationary Lightning Mapper.
+- Buckets: `noaa-goes19` and `noaa-goes18` on `s3.amazonaws.com`, prefix `GLM-L2-LCFA/{year}/{doy}/{hour}/`.
 - Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
 - Attribution: "Lightning: NOAA GOES Geostationary Lightning Mapper."
 - Verdict: OK as an observed lightning source. Blitzortung stays off on iOS.
 
 ### NOAA NHC
 
-- Endpoint: `https://www.nhc.noaa.gov/`
+- Endpoint: `https://www.nhc.noaa.gov/CurrentStorms.json`
 - Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
 - Attribution: "Hurricanes: NOAA National Hurricane Center."
 - Verdict: OK to show a nearby storm name and classification.
 
 ### NOAA AWC
 
-- Endpoint: `https://aviationweather.gov/data/api/`
+- App route: `/api/wx`. Upstream: `https://aviationweather.gov/api/data/metar` and `https://aviationweather.gov/api/data/taf`.
 - Terms: https://www.weather.gov/disclaimer/ , retrieved 2026-12-03.
 - Attribution: "Aviation weather: NOAA Aviation Weather Center."
 - Verdict: OK to show METAR and TAF beside a pass.

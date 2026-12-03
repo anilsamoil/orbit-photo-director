@@ -196,6 +196,7 @@ def _write_raster(
         ),
         tiles,
     )
+    _write_source(out, record.id, source)
     return digest
 
 
@@ -207,9 +208,16 @@ def _write_vector(
     allow_procedural: bool,
 ) -> str:
     source = _vector_bytes(record, local, fetcher, allow_procedural)
-    digest = hashlib.sha256(source.read_bytes() if isinstance(source, Path) else source).hexdigest()
-    write_geojson(out / asset_name(record), record, source)
+    raw = source.read_bytes() if isinstance(source, Path) else source
+    digest = hashlib.sha256(raw).hexdigest()
+    write_geojson(out / asset_name(record), record, raw)
+    _write_source(out, record.id, raw)
     return digest
+
+
+def _write_source(out: Path, layer_id: str, source: Path | bytes) -> None:
+    raw = source.read_bytes() if isinstance(source, Path) else source
+    (out / f"{layer_id}.source").write_bytes(raw)
 
 
 def _open_raster(source: Path | bytes, max_zoom: int) -> Image.Image:
@@ -305,6 +313,7 @@ def _write_lock(
                 "path": asset_name(record),
                 "role": "raster" if is_raster(record) else "vector",
                 "sha256": hashlib.sha256(blob).hexdigest(),
+                "source_path": f"{record.id}.source",
                 "source_sha256": source_hashes[record.id],
             }
         )

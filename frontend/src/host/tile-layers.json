@@ -201,9 +201,9 @@
     },
     {
       "id": "snap-forecast-cloud",
-      "url": null,
+      "url": "/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png",
       "minzoom": 0,
-      "maxzoom": null,
+      "maxzoom": 3,
       "attribution": "NASA GIBS acknowledgement for MODIS-derived frames. Weather data by Open-Meteo.com",
       "storage_policy": "durable",
       "license": "Derived frames only when every contributing upstream source is cleared for user-facing use",
@@ -211,7 +211,7 @@
       "retrieved": "2026-12-03",
       "bundling_allowed": false,
       "enabled_on_ios": true,
-      "notes": "Forecast raster frames. Not a baseline pack member. NICT and EUMETSAT inputs stay out of the iOS view."
+      "notes": "GFS forecast raster published at /clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png. Zoom cap is 3. Not a baseline pack member."
     },
     {
       "id": "open-meteo-observed",
@@ -271,7 +271,7 @@
     },
     {
       "id": "firms-fires",
-      "url": "https://firms.modaps.eosdis.nasa.gov/mapserver/wms",
+      "url": "https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_24h.csv",
       "minzoom": 0,
       "maxzoom": null,
       "attribution": "Fire detections: NASA FIRMS, via LANCE.",
@@ -281,11 +281,11 @@
       "retrieved": "2026-12-03",
       "bundling_allowed": false,
       "enabled_on_ios": true,
-      "notes": "Active fire detections shown on pass cards."
+      "notes": "FIRMS public MODIS C6.1 global 24-hour CSV. Not a WMS tile layer."
     },
     {
       "id": "noaa-glm",
-      "url": "https://www.star.nesdis.noaa.gov/goes/documents/QuickGuide_GLM_GRB.pdf",
+      "url": "https://noaa-goes19.s3.amazonaws.com/?prefix=GLM-L2-LCFA/",
       "minzoom": 0,
       "maxzoom": null,
       "attribution": "Lightning: NOAA GOES Geostationary Lightning Mapper.",
@@ -295,11 +295,11 @@
       "retrieved": "2026-12-03",
       "bundling_allowed": false,
       "enabled_on_ios": true,
-      "notes": "GLM lightning used as an observed source. Blitzortung stays off on iOS."
+      "notes": "GLM L2 LCFA granules. Buckets noaa-goes19 (GOES-East) and noaa-goes18 (GOES-West), prefix GLM-L2-LCFA/{year}/{doy}/{hour}/. Blitzortung stays off on iOS."
     },
     {
       "id": "nhc-hurricanes",
-      "url": "https://www.nhc.noaa.gov/",
+      "url": "https://www.nhc.noaa.gov/CurrentStorms.json",
       "minzoom": 0,
       "maxzoom": null,
       "attribution": "Hurricanes: NOAA National Hurricane Center.",
@@ -313,7 +313,7 @@
     },
     {
       "id": "awc-aviation-weather",
-      "url": "https://aviationweather.gov/data/api/",
+      "url": "https://aviationweather.gov/api/data/metar",
       "minzoom": 0,
       "maxzoom": null,
       "attribution": "Aviation weather: NOAA Aviation Weather Center.",
@@ -323,7 +323,7 @@
       "retrieved": "2026-12-03",
       "bundling_allowed": false,
       "enabled_on_ios": true,
-      "notes": "METAR and TAF shown beside a pass thumbnail."
+      "notes": "Worker route /api/wx. Upstream METAR https://aviationweather.gov/api/data/metar and TAF https://aviationweather.gov/api/data/taf, both with bbox and format=json."
     }
   ]
 }

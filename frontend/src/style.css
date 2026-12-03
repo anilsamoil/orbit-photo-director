@@ -1418,10 +1418,15 @@ body:not(.shotlist-bar-visible):has(> #view.view-map) > #status-banner:has(.bann
   bottom: auto;
 }
 .view-map #map .maplibregl-ctrl-top-left .maplibregl-ctrl { margin: 0 8px 0 0; }
-.view-map #map .maplibregl-ctrl-bottom-right,
-.view-map #map .maplibregl-ctrl-attrib,
-.view-map #map .maplibregl-ctrl-attrib-button {
+.view-map #map:not(.ios-map-credits) .maplibregl-ctrl-bottom-right,
+.view-map #map:not(.ios-map-credits) .maplibregl-ctrl-attrib,
+.view-map #map:not(.ios-map-credits) .maplibregl-ctrl-attrib-button {
   display: none !important;
+}
+.view-map #map.ios-map-credits .maplibregl-ctrl-bottom-right,
+.view-map #map.ios-map-credits .maplibregl-ctrl-attrib,
+.view-map #map.ios-map-credits .maplibregl-ctrl-attrib-button {
+  display: block;
 }
 .view-map #map .maplibregl-ctrl-bottom-right {
   bottom: 28px;

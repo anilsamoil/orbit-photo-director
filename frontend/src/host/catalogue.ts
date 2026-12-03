@@ -12,6 +12,7 @@ export interface TileLayer {
   enabled_on_ios: boolean;
   minzoom?: number | null;
   maxzoom?: number | null;
+  notes?: string;
 }
 
 export const layers = catalogue.layers as TileLayer[];
@@ -58,12 +59,13 @@ export function layerById(id: string): TileLayer | undefined {
 }
 
 export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
-  const zoom = zoomInUrl(url);
-  return rows.find((layer) => {
+  const filled = rows.find((layer) => {
     if (!layer.url) return false;
-    const prefix = templatePrefix(layer.url);
-    return prefix.length > 0 && url.startsWith(prefix) && zoomFits(layer, zoom);
+    const zoom = filledZoom(url, layer.url);
+    return zoom !== undefined && zoomFits(layer, zoom);
   });
+  if (filled) return filled;
+  return rows.find((layer) => layer.url !== null && layer.url === url);
 }
 
 export function catalogueTileTemplate(id: string): string {
@@ -136,19 +138,54 @@ export function showLightningSource(source: string, host: HostKind): boolean {
   return !(host === 'ios' && source === 'blitzortung');
 }
 
-function templatePrefix(url: string): string {
-  const brace = url.indexOf('{');
-  return brace === -1 ? url : url.slice(0, brace);
+export function presentPass<T extends {
+  cloud_source?: string;
+  cloud_fraction?: number;
+  score?: number;
+  lightning_source?: string;
+  lightning_potential?: number;
+  flash_rate_per_min?: number;
+}>(pass: T, host: HostKind): T {
+  if (host !== 'ios') return pass;
+  const next: T = { ...pass };
+  if (restrictedCloudSource(pass.cloud_source)) {
+    delete next.score;
+    delete next.cloud_fraction;
+  }
+  if (pass.lightning_source === 'blitzortung') {
+    delete next.lightning_source;
+    delete next.lightning_potential;
+    delete next.flash_rate_per_min;
+  }
+  return next;
 }
 
-function zoomInUrl(url: string): number | undefined {
-  const wmts = url.match(/\/(\d+)\/(\d+)\/(\d+)\.(?:png|jpe?g)(?:$|\?)/i);
-  if (wmts) return Number(wmts[1]);
-  const arc = url.match(/\/tile\/(\d+)\/(\d+)\/(\d+)(?:$|\?)/);
-  if (arc) return Number(arc[1]);
-  const query = url.match(/[?&]z=(\d+)/);
-  if (query) return Number(query[1]);
-  return undefined;
+export function presentPasses<T extends Parameters<typeof presentPass>[0]>(passes: readonly T[], host: HostKind = hostKind()): T[] {
+  return passes.map((pass) => presentPass(pass, host));
+}
+
+function filledZoom(url: string, template: string): number | undefined {
+  const parts = template.split(/(\{[a-z]+\})/gi);
+  let end = parts.length;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    if (/^\{[xyz]\}$/i.test(parts[index] ?? '')) {
+      end = index + 1;
+      break;
+    }
+  }
+  const names: string[] = [];
+  const pattern = parts.slice(0, end).map((part) => {
+    const slot = part.match(/^\{([a-z]+)\}$/i);
+    if (!slot) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const name = (slot[1] ?? '').toLowerCase();
+    names.push(name);
+    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
+  }).join('');
+  const matched = new RegExp(`^${pattern}(?:$|[.?&#])`).exec(url);
+  if (!matched) return undefined;
+  const zoomAt = names.indexOf('z');
+  if (zoomAt < 0) return undefined;
+  return Number(matched[zoomAt + 1]);
 }
 
 function zoomFits(layer: TileLayer, zoom: number | undefined): boolean {
@@ -175,5 +212,15 @@ export function iosMayRequest(url: string, host: HostKind = hostKind()): boolean
   if (host !== 'ios') return true;
   const layer = layerForUrl(url);
   if (layer && !layer.enabled_on_ios) return false;
+  for (const row of layers) {
+    if (row.enabled_on_ios || !row.url) continue;
+    const token = uniqueSegment(row.url);
+    if (token && url.includes(token)) return false;
+  }
   return PROSE_BLOCKS.every(([marker]) => !url.includes(marker));
+}
+
+function uniqueSegment(template: string): string | undefined {
+  const segments = template.split(/[/?=&]+/).filter((part) => part.length > 6 && !part.includes('{') && !part.includes(':'));
+  return segments.find((part) => layers.filter((row) => row.url?.includes(part)).length === 1);
 }

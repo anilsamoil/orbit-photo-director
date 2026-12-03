@@ -25,42 +25,69 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
     errors = _shape_errors(document)
     if errors:
         return errors
-    if catalogue_path is not None:
-        expected = [layer.id for layer in baseline_members(load_catalogue(catalogue_path))]
-        if [asset["id"] for asset in document["assets"]] != expected:
-            return ["catalogue-mismatch"]
     assets = document["assets"]
+    if catalogue_path is not None and document.get("status") != "dormant":
+        expected = [layer.id for layer in baseline_members(load_catalogue(catalogue_path))]
+        if [asset["id"] for asset in assets] != expected:
+            return ["catalogue-mismatch"]
     found: list[str] = []
     catalogue = load_catalogue(catalogue_path) if catalogue_path is not None else []
     by_id = {layer.id: layer for layer in catalogue}
+    declared: set[str] = set()
     for asset in assets:
         if asset.get("sha256") is None or asset.get("source_sha256") is None:
             found.append("unset-hash")
         layer = by_id.get(asset["id"])
         if layer is not None and asset.get("license") != layer.license:
             found.append("licence-mismatch")
+        output = asset.get("path")
+        source = asset.get("source_path")
+        if isinstance(output, str):
+            found.extend(_path_errors(output))
+            declared.add(output)
+            if _role_for(output) not in {None, asset.get("role")}:
+                found.append("role-mismatch")
+        if isinstance(source, str):
+            found.extend(_path_errors(source, source=True))
+            declared.add(source)
+        elif asset.get("source_sha256") is not None:
+            found.append("missing-source")
     if found:
         return found
     pack_dir = lock_path.parent
-    listed = {asset["path"] for asset in assets}
-    if pack_dir.is_dir():
-        for candidate in pack_dir.iterdir():
-            if candidate.suffix not in {".mbtiles", ".geojson"}:
+    if document.get("status") != "dormant" and pack_dir.is_dir():
+        for candidate in pack_dir.rglob("*"):
+            if not candidate.is_file():
                 continue
-            if candidate.name not in listed:
-                found.append("unlisted-file")
+            relative = candidate.relative_to(pack_dir).as_posix()
+            if relative == "pack.lock.json" or relative in declared:
+                continue
+            if "/" not in relative and candidate.suffix.casefold() == ".json":
+                continue
+            found.append("unlisted-file")
     for asset in assets:
-        path = pack_dir / asset["path"]
-        label = f"{asset['id']} {asset['path']}".casefold()
+        output = asset["path"]
+        if _unsafe(output):
+            continue
+        path = pack_dir / output
+        label = f"{asset['id']} {output}".casefold()
         if any(marker in label for marker in _ESRI):
             found.append("esri-forbidden")
             continue
         if not path.is_file():
+            found.append("missing-file")
             continue
         blob = path.read_bytes()
         if hashlib.sha256(blob).hexdigest() != asset["sha256"] or len(blob) != asset["bytes"]:
             found.append("hash-mismatch")
             continue
+        source_name = asset.get("source_path")
+        if isinstance(source_name, str) and not _unsafe(source_name):
+            source_path = pack_dir / source_name
+            if not source_path.is_file():
+                found.append("missing-source")
+            elif hashlib.sha256(source_path.read_bytes()).hexdigest() != asset["source_sha256"]:
+                found.append("source-mismatch")
         layer = by_id.get(asset["id"])
         if layer is not None and path.suffix == ".mbtiles":
             from app.tiles.mbtiles import read_metadata
@@ -111,15 +138,9 @@ def _shape_errors(document: object) -> list[str]:
         layer_id = asset.get("id")
         if not isinstance(path, str) or not isinstance(layer_id, str) or not layer_id:
             return ["bad-schema"]
-        if path.endswith(".geojson"):
-            role = "vector"
-        elif path.endswith(".mbtiles"):
-            role = "raster"
-        else:
-            return ["bad-schema"]
         digest = asset.get("sha256")
         size = asset.get("bytes")
-        if asset.get("role") != role:
+        if asset.get("role") not in {"raster", "vector"}:
             return ["bad-schema"]
         source_digest = asset.get("source_sha256")
         if digest is None or source_digest is None:
@@ -129,6 +150,32 @@ def _shape_errors(document: object) -> list[str]:
         size_ok = isinstance(size, int) and not isinstance(size, bool) and size >= 0
         if not digest_ok or not source_ok or not size_ok:
             return ["bad-schema"]
+    return []
+
+
+def _role_for(path: str) -> str | None:
+    suffix = Path(path).suffix.casefold()
+    if suffix == ".geojson":
+        return "vector"
+    if suffix == ".mbtiles":
+        return "raster"
+    return None
+
+
+def _unsafe(path: str) -> bool:
+    if path.startswith(("/", "\\")) or "\\" in path:
+        return True
+    parts = Path(path).parts
+    return any(part == ".." for part in parts)
+
+
+def _path_errors(path: str, *, source: bool = False) -> list[str]:
+    if _unsafe(path) or "/" in path:
+        return ["unsafe-path"]
+    if source:
+        return []
+    if _role_for(path) is None:
+        return ["bad-extension"]
     return []
 
 

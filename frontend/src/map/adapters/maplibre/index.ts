@@ -445,6 +445,7 @@ function exposeForEndToEnd(map: maplibregl.Map): void {
 }
 
 export function createVendorMap(options: VendorMapOptions): VendorMap {
+  if (hostKind() === 'ios') options.container.classList.add('ios-map-credits');
   const map = new maplibregl.Map({
     container: options.container,
     style: maplibreStyle(options.style),

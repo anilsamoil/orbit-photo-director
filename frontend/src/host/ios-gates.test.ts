@@ -1,14 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { renderKpWidget } from '../aurora';
 import { renderCard } from '../card';
-import { buildTargetPopupContent } from '../map/features/targets/popup';
+import { LaunchCatalogStore } from '../launch-catalog';
+import { LaunchStore } from '../launch-store';
+import { buildTargetPopupContent, patchPopupWeather } from '../map/features/targets/popup';
+import { initSunWidget } from '../sun';
 import { resolveGibsGeoIRFrame } from '../tile-precache';
 import type { PassEntry } from '../types';
+import { renderWxColumn, _resetWxCacheForTest } from '../wx';
+import { renderPassThumbnail } from '../pass-thumbnail';
 import {
   hostKind,
+  layerForUrl,
+  presentPass,
   restrictedCloudSource,
   showLaunchRows,
   showLightningSource,
+  surfaceCredit,
 } from './catalogue';
 
 const NOW = Date.parse('2024-10-17T12:00:00Z');
@@ -111,5 +123,107 @@ describe('iOS consumer gates', () => {
     );
     expect(resolution).toEqual({ status: 'unavailable' });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch or restore LL2 on iOS, and still loads it in the browser', async () => {
+    const reads: string[] = [];
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
+      reads.push(key);
+      return null;
+    });
+    setHost('ios');
+    const iosFetch = vi.fn();
+    const store = new LaunchStore(iosFetch as unknown as typeof fetch);
+    await store.restore();
+    await store.refresh(true);
+    const catalog = new LaunchCatalogStore(iosFetch as unknown as typeof fetch);
+    await catalog.refresh(true);
+    expect(iosFetch).not.toHaveBeenCalled();
+    expect(reads.filter((key) => key.startsWith('opd-launch'))).toEqual([]);
+    expect(store.getState().artifact).toBeNull();
+    expect(catalog.read(NOW)).toBeNull();
+
+    setHost('browser');
+    const browserFetch = vi.fn(async () => {
+      throw new Error('stop');
+    });
+    const browserStore = new LaunchStore(browserFetch as unknown as typeof fetch);
+    await browserStore.refresh(true);
+    expect(browserFetch).toHaveBeenCalled();
+    getItem.mockRestore();
+  });
+
+  it('withholds restricted scores and Blitzortung before a view can read them', () => {
+    const raw = pass({
+      score: 91,
+      cloud_fraction: 40,
+      cloud_source: 'meteosat-ir108',
+      lightning_source: 'blitzortung',
+      lightning_potential: 0.8,
+      flash_rate_per_min: 3,
+    });
+    expect(presentPass(raw, 'browser').score).toBe(91);
+    expect(presentPass(raw, 'browser').lightning_potential).toBe(0.8);
+    const hidden = presentPass(raw, 'ios');
+    expect(hidden.score).toBeUndefined();
+    expect(hidden.cloud_fraction).toBeUndefined();
+    expect(hidden.lightning_potential).toBeUndefined();
+    expect(hidden.lightning_source).toBeUndefined();
+    const body = document.createElement('div');
+    const row = document.createElement('div');
+    row.className = 'map-popup-weather';
+    body.append(row);
+    setHost('ios');
+    patchPopupWeather(body, 12, { has_pass: true, cloud_fraction: 40, cloud_source: 'himawari-nict' });
+    expect(body.textContent).not.toContain('40');
+  });
+
+  it('renders iOS credits as visible text', async () => {
+    const css = readFileSync(resolve(__dirname, '../style.css'), 'utf8');
+    expect(css).toContain('#map:not(.ios-map-credits) .maplibregl-ctrl-attrib');
+    expect(css).toContain('#map.ios-map-credits .maplibregl-ctrl-attrib');
+    expect(css).not.toMatch(/#map \.maplibregl-ctrl-attrib,\n\.view-map #map \.maplibregl-ctrl-attrib-button \{\n  display: none/);
+    setHost('ios');
+    const sun = document.createElement('div');
+    initSunWidget(sun);
+    expect(sun.querySelector('.sun-credit')?.textContent).toContain('Courtesy of NASA/SDO');
+    expect(sun.title).not.toContain('Courtesy of NASA/SDO');
+    const kp = document.createElement('div');
+    renderKpWidget({ kp: 4, timestamp: '2024-10-17T12:00:00Z', age_min: 5 }, kp);
+    expect(kp.querySelector('.kp-credit')?.textContent).toContain('Space Weather Prediction Center');
+    expect(kp.title).not.toContain('Space Weather Prediction Center');
+    expect(surfaceCredit(['black-marble-2016-baseline'], 'ios')).toContain("NASA's Global Imagery Browse Services (GIBS)");
+    _resetWxCacheForTest();
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        stations_found: 1,
+        metar: {
+          station: 'RJTT',
+          name: 'Haneda',
+          distance_km: 4,
+          distant: false,
+          age_min: 5,
+          flt_cat: 'VFR',
+          summary: 'clear',
+          clouds: [],
+        },
+        taf: null,
+      }),
+    }));
+    const column = renderWxColumn(pass(), fetchImpl as unknown as typeof fetch);
+    await vi.waitFor(() => {
+      expect(column.textContent).toContain('Open-Meteo.com');
+    });
+    const link = column.querySelector('a[href="https://open-meteo.com/"]');
+    const licence = column.querySelector('a[href="https://open-meteo.com/en/licence"]');
+    expect(link?.textContent).toContain('Open-Meteo.com');
+    expect(licence?.textContent).toContain('CC BY 4.0');
+    expect(column.textContent).toContain('Unmodified');
+    const thumb = renderPassThumbnail(pass(), null, NOW);
+    const labels = thumb.querySelector('.pass-thumbnail-labels-attribution');
+    expect(labels?.textContent).toContain('Esri');
+    expect(labels?.closest('.pass-thumbnail')).toBeNull();
+    expect(layerForUrl('https://example.test/not-a-tile')).toBeUndefined();
   });
 });

@@ -1,38 +1,12 @@
 {
-  "assets": [
-    {
-      "bytes": 1437696,
-      "id": "blue-marble-baseline",
-      "license": "NASA ESDIS Data Use Guidance, CC0 for unmarked NASA-led mission data; reproduction and distribution permitted; no implied NASA endorsement",
-      "path": "blue-marble-baseline.mbtiles",
-      "role": "raster",
-      "sha256": "617bfd6578e97f190b162db9564bbca1d0d3e5877260f29f0c0cc9b46fce805e",
-      "source_sha256": "6fd3698502c4705f49cae940330b42ef50535487dfa38718f998569b969fba6b"
-    },
-    {
-      "bytes": 1437696,
-      "id": "black-marble-2016-baseline",
-      "license": "NASA ESDIS Data Use Guidance, CC0 for unmarked NASA-led mission data; reproduction and distribution permitted; no implied NASA endorsement",
-      "path": "black-marble-2016-baseline.mbtiles",
-      "role": "raster",
-      "sha256": "1c70542f68e78f9bab56f68ad3339d5fd73fe7dac81cbb7a45e063444f19f70d",
-      "source_sha256": "3c0fffba66915913532082c087ba50b3e9b8677d195fe0aed4bfe259493fe7e2"
-    },
-    {
-      "bytes": 1195,
-      "id": "natural-earth-lines-labels",
-      "license": "Public domain (Natural Earth Terms of Use). Credit is optional but W-40 and W-42 require visible attribution in the pack.",
-      "path": "natural-earth-lines-labels.geojson",
-      "role": "vector",
-      "sha256": "2c28126f512640671e7599f8599eb615aa2808f3fa2acc2e2c35f3e3fc828998",
-      "source_sha256": "e0e422a9c92f098b1ec759ba322bcef1dadf54e5b9ecdcbf1704e0acede03d9f"
-    }
-  ],
+  "assets": [],
   "grid": "xyz",
+  "note": "Dormant. W-40(a) does not publish pack outputs. W-40(b) pins the real rasters and vectors.",
   "pack": "baseline",
-  "rights": "filled",
+  "rights": "catalogue",
   "row_order": "tms",
   "schema": 1,
+  "status": "dormant",
   "tile_px": 256,
   "zoom": {
     "max": 5,

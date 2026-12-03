@@ -1,5 +1,5 @@
 import { isTleStale } from '../../../banner';
-import { hostKind, restrictedCloudSource } from '../../../host/catalogue';
+import { hostKind, presentPass, restrictedCloudSource } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -210,7 +210,10 @@ export function patchPopupWeather(
 ): void {
   const row = body.querySelector<HTMLElement>('.map-popup-weather');
   if (!row) return;
-  const atPass = props.has_pass === true && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
+  const shown = presentPass(props, hostKind());
+  const atPass = shown.has_pass === true && typeof shown.cloud_fraction === 'number'
+    ? Math.round(shown.cloud_fraction)
+    : null;
   const parts: string[] = [];
   if (nowPct != null) parts.push(`now ${nowPct}%`);
   if (atPass != null) parts.push(`at pass ${atPass}%`);

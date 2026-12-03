@@ -7,7 +7,7 @@
  */
 
 import { renderCards, type CardAction } from './card';
-import { hostKind, showLaunchRows } from './host/catalogue';
+import { hostKind, presentPasses, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
 import { bindMapChrome, syncMapChrome } from './map-chrome';
@@ -336,8 +336,8 @@ async function doRefresh(): Promise<void> {
       Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
     ]);
     currentManifest = manifest;
-    currentTop5 = top5;
-    currentTop24h = top24h;
+    currentTop5 = presentPasses(top5);
+    currentTop24h = presentPasses(top24h);
     currentTrack = track;
     rememberPublishedIssTle(track);
     publishIssSnapshot();
@@ -650,8 +650,8 @@ function bootFromSnapshot(): boolean {
   const snap: Snapshot | null = readSnapshot();
   if (!snap) return false;
   currentManifest = snap.manifest;
-  currentTop5 = snap.top5;
-  currentTop24h = snap.top_24h;
+  currentTop5 = presentPasses(snap.top5);
+  currentTop24h = presentPasses(snap.top_24h);
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
   currentStatus = snap.status;

@@ -115,7 +115,18 @@ export function renderKpWidget(state: KpData | null, container: HTMLElement): vo
       : `${Math.floor(state.age_min / 60)}h ${state.age_min % 60}m ago`;
   const kpTitle = `Kp ${state.kp.toFixed(1)} · updated ${ageNote} · click for SWPC dashboard`;
   const kpCredit = surfaceCredit(['noaa-swpc'], hostKind());
-  container.title = kpCredit ? `${kpTitle} ${kpCredit}` : kpTitle;
+  container.title = kpTitle;
+  let credit = container.querySelector<HTMLElement>('.kp-credit');
+  if (kpCredit) {
+    if (!credit) {
+      credit = document.createElement('p');
+      credit.className = 'kp-credit';
+      container.append(credit);
+    }
+    credit.textContent = kpCredit;
+  } else {
+    credit?.remove();
+  }
 }
 
 /** One-time wiring: attach the click handler that opens SWPC. Called
