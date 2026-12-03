@@ -1,0 +1,74 @@
+{
+  "layers": [
+    {
+      "id": "esri-dark",
+      "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      "attribution": "Tiles © <a href=\"https://www.esri.com\">Esri</a> &mdash; Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community",
+      "maxzoom": 16,
+      "policy": "online"
+    },
+    {
+      "id": "esri-imagery",
+      "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      "attribution": "Imagery © <a href=\"https://www.esri.com\">Esri</a> &mdash; Source: Esri, Maxar, GeoEye, Earthstar Geographics, CNES/Airbus DS, USDA, USGS, AeroGRID, IGN, and the GIS User Community",
+      "maxzoom": 19,
+      "policy": "online"
+    },
+    {
+      "id": "esri-labels",
+      "upstream": "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      "attribution": "Labels © <a href=\"https://www.esri.com\">Esri</a> &mdash; Source: Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors",
+      "maxzoom": 19,
+      "policy": "online"
+    },
+    {
+      "id": "gibs-true-color",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA21_CorrectedReflectance_TrueColor/default/{date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+      "attribution": "Imagery from <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a>",
+      "maxzoom": 9,
+      "policy": "durable"
+    },
+    {
+      "id": "gibs-blue-marble",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",
+      "attribution": "NASA Blue Marble Next Generation and VIIRS Black Marble 2016",
+      "maxzoom": 8,
+      "policy": "baseline"
+    },
+    {
+      "id": "gibs-black-marble",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/{year}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png",
+      "attribution": "Night lights: <a href=\"https://earthdata.nasa.gov\">NASA GIBS VIIRS Black Marble</a> (static 2016)",
+      "maxzoom": 8,
+      "policy": "baseline"
+    },
+    {
+      "id": "gibs-geo-ir",
+      "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "maxzoom": 6,
+      "policy": "session"
+    },
+    {
+      "id": "realearth-geo-ir",
+      "upstream": "https://realearth.ssec.wisc.edu/api/image?products={product}&x={x}&y={y}&z={z}&_v={cache}",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "maxzoom": 6,
+      "policy": "session"
+    },
+    {
+      "id": "fcst-clouds",
+      "upstream": "/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png",
+      "attribution": "SNAP forecast cloud frames",
+      "maxzoom": 3,
+      "policy": "durable"
+    },
+    {
+      "id": "natural-earth-coastline",
+      "upstream": "/ne_110m_coastline.geojson",
+      "attribution": "Coastlines: <a href=\"https://www.naturalearthdata.com/\">Natural Earth</a>",
+      "maxzoom": 0,
+      "policy": "baseline"
+    }
+  ]
+}

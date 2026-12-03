@@ -2,8 +2,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { subsolarPoint } from '../../../terminator';
 import {
-  BLACK_MARBLE_2016_TEMPLATE,
-  BLUE_MARBLE_TEMPLATE,
+  blackMarbleTemplate,
+  blueMarbleTemplate,
   compositeRgba,
   fillTileUrl,
   groundSunElevationDeg,
@@ -111,8 +111,8 @@ function drawLimb(canvas: HTMLCanvasElement, column: number[], errorDeg: number 
 }
 
 async function decodePair(subsolar: { lat: number; lon: number }) {
-  const blueUrl = fillTileUrl(BLUE_MARBLE_TEMPLATE, 0, 0, 0);
-  const blackUrl = fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, 0, 0, 0);
+  const blueUrl = fillTileUrl(blueMarbleTemplate(), 0, 0, 0);
+  const blackUrl = fillTileUrl(blackMarbleTemplate(), 0, 0, 0);
   const [blueResponse, blackResponse] = await Promise.all([fetch(blueUrl), fetch(blackUrl)]);
   if (!blueResponse.ok || !blackResponse.ok) {
     throw new Error(`NASA ${blueResponse.status} ${blackResponse.status}`);

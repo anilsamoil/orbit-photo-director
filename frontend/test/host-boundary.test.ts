@@ -1,0 +1,157 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+
+import { describe, expect, it, vi } from 'vitest';
+import ts from 'typescript';
+
+import { browserHost } from '../src/host/browser';
+import { hostRequest, installHost, installedHost } from '../src/host/facade';
+import { classifyRequest } from '../src/host/routes';
+import { tileTemplate } from '../src/host/tiles';
+import { readSnapshot } from '../src/snapshot';
+
+const SRC = resolve(__dirname, '../src');
+
+const FETCH_SITES = new Set([
+  'profile-geocode.ts#geocode',
+  'satellites.ts#ask',
+  'tile-precache.ts#fireAndForgetPrecache',
+  'map/features/basemap/index.ts#resolveGibsFrame',
+  'map/adapters/maplibre/iss-g1-page.ts#decodePair',
+  'map/adapters/maplibre/iss-g1.ts#fetchRgba',
+  'map/adapters/maplibre/iss-view.ts#fetchNasa',
+  'map/adapters/maplibre/viirs-alpha.ts#createViirsAlphaHandler',
+]);
+
+const DESTINATIONS = [
+  'nominatim.openstreetmap.org',
+  'celestrak.org',
+  'gibs.earthdata.nasa.gov',
+  'server.arcgisonline.com',
+  'realearth.ssec.wisc.edu',
+];
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return files(path);
+    if (path.endsWith('.d.ts') || path.endsWith('.test.ts')) return [];
+    return path.endsWith('.ts') ? [relative(SRC, path)] : [];
+  });
+}
+
+function scopeName(node: ts.Node): string {
+  let current: ts.Node | undefined = node.parent;
+  while (current) {
+    if ((ts.isFunctionDeclaration(current) || ts.isMethodDeclaration(current)) && current.name && ts.isIdentifier(current.name)) {
+      return current.name.text;
+    }
+    current = current.parent;
+  }
+  return '(top)';
+}
+
+function inTypePosition(node: ts.Node): boolean {
+  return ts.isTypeNode(node.parent) || ts.isTypeQueryNode(node.parent);
+}
+
+export function transportLint(path: string, sourceText: string): string[] {
+  if (path.startsWith('host/') || path.endsWith('.test.ts')) return [];
+  const parsed = ts.createSourceFile(path, sourceText, ts.ScriptTarget.ES2022, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const spec = node.moduleSpecifier.text;
+      if ((spec.endsWith('/host/browser') || spec.endsWith('/host/install-browser')) && path !== 'main.ts') {
+        found.push(`${path} imports the browser adapter`);
+      }
+    }
+    if (ts.isIdentifier(node) && !inTypePosition(node) && (node.text === 'fetch' || node.text === 'XMLHttpRequest')) {
+      const site = `${path}#${scopeName(node)}`;
+      const literal = ts.isCallExpression(node.parent) && node.parent.expression === node
+        ? node.parent.arguments[0]
+        : undefined;
+      const destination = literal && (ts.isStringLiteral(literal) || ts.isNoSubstitutionTemplateLiteral(literal))
+        ? literal.text
+        : '';
+      const approved = FETCH_SITES.has(site) && (destination === '' || DESTINATIONS.some((host) => destination.includes(host)));
+      if (!approved) found.push(`${path} names ${node.text} in ${scopeName(node)}`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+}
+
+describe('host boundary', () => {
+  it('classifies the website paths and rejects an unknown one', () => {
+    expect(classifyRequest('/manifest.json', 'GET')?.class).toBe('plan');
+    expect(classifyRequest('/v/test/top5.json', 'GET')?.class).toBe('plan');
+    expect(classifyRequest('/launch/latest.json', 'GET')?.class).toBe('published');
+    expect(classifyRequest('/hazards/v2/launches.json', 'GET')?.class).toBe('published');
+    expect(classifyRequest('/api/log', 'POST')?.class).toBe('outbox');
+    expect(classifyRequest('/api/log?limit=100', 'GET')?.class).toBe('api');
+    expect(classifyRequest('/sw.js', 'GET')?.class).toBe('absent');
+    expect(classifyRequest('/registerSW.js', 'GET')?.class).toBe('absent');
+    expect(classifyRequest('/sw-shell.js', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('/anil', 'GET')?.id).toBe('profile-shell');
+    expect(classifyRequest('/anil?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/app.css', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('//evil.example/manifest.json', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/../secret.js', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/./map.js', 'GET')).toBeNull();
+    expect(classifyRequest('/api/%ZZ', 'GET')).toBeNull();
+    expect(classifyRequest('/api/log?limit=%', 'GET')).toBeNull();
+    expect(classifyRequest('https://evil.example/manifest.json', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/map-chunk.js?map-probe=1&map-probe=2', 'GET')).toBeNull();
+    expect(installedHost().tileUrl('esri-dark', tileTemplate('esri-dark'))).toBe(tileTemplate('esri-dark'));
+  });
+
+  it('keeps fetch and the browser adapter out of the page', () => {
+    const problems = files(SRC).flatMap((path) => transportLint(path, readFileSync(join(SRC, path), 'utf8')));
+    expect(problems).toEqual([]);
+  });
+
+  it('fails a fetch outside an approved provider call', () => {
+    expect(transportLint('log.ts', "export async function read(){ return fetch('/api/log'); }")).toEqual([
+      'log.ts names fetch in read',
+    ]);
+  });
+
+  it('fails an adapter import outside the shell bootstrap', () => {
+    expect(transportLint('log.ts', "import { browserHost } from './host/browser';")).toEqual([
+      'log.ts imports the browser adapter',
+    ]);
+  });
+
+  it('sends shared calls through the installed adapter', async () => {
+    const calls: string[] = [];
+    const snapshot = { manifest: { version: 'facade' }, top5: [], top_24h: [], track: {}, status: null, savedAt: 1 };
+    installHost({
+      ...browserHost,
+      request: async (path) => {
+        calls.push(path);
+        return new Response('{}', { status: 200 });
+      },
+      snapshot: { read: () => snapshot as never, write: () => true, clear() {} },
+    });
+    try {
+      await hostRequest('/manifest.json');
+      expect(calls).toEqual(['/manifest.json']);
+      expect(readSnapshot()?.manifest).toMatchObject({ version: 'facade' });
+    } finally {
+      installHost(browserHost);
+    }
+  });
+
+  it('does not install a host when the barrel is imported', async () => {
+    vi.resetModules();
+    const globalHost = globalThis as { __opdHostFactory?: unknown };
+    delete globalHost.__opdHostFactory;
+    const facade = await import('../src/host/facade');
+    await import('../src/host');
+    expect(() => facade.installedHost()).toThrow(/not installed/);
+    await import('../src/host/install-browser');
+  });
+});

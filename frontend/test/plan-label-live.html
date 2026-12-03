@@ -11,6 +11,7 @@
     <div id="frame" data-pip-frame="plan"></div>
     <div id="marker"></div>
     <script type="module">
+      import '../src/host/install-browser.ts';
       import { createTrackInset } from '../src/map/adapters/maplibre/track-inset.ts';
       const frame = document.querySelector('#frame');
       const marker = document.querySelector('#marker');

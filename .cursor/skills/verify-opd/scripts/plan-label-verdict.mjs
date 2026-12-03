@@ -115,6 +115,24 @@ export function auditRasterLevels(levels) {
   return { ok: true };
 }
 
+function loadTileHelpers() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const layers = JSON.parse(readFileSync(resolve(root, 'frontend/src/host/tile-layers.json'), 'utf8')).layers;
+  const byId = Object.fromEntries(layers.map((layer) => [layer.id, layer]));
+  const tileTemplate = (id) => {
+    const layer = byId[id];
+    if (!layer) throw new Error(`unknown tile layer ${id}`);
+    return layer.upstream;
+  };
+  const hostTileUrl = (id, upstream) => {
+    if (upstream !== tileTemplate(id) && !String(upstream).startsWith(tileTemplate(id).split('{')[0])) {
+      throw new Error(`tile template for ${id} is outside the catalogue`);
+    }
+    return upstream;
+  };
+  return { tileTemplate, hostTileUrl, catalogueTileUrl: hostTileUrl, hostRequest: async () => new Response('') };
+}
+
 /** Read the production style builder, not a second implementation of its hole-band algorithm. */
 export function loadCountrySymbolLayers() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -127,6 +145,7 @@ export function loadCountrySymbolLayers() {
   const context = vm.createContext({ module, exports: module.exports, require: (id) => {
     if (id === './country-raster-levels.json') return loadCountryRasterLevels();
     if (id.endsWith('plan-labels')) return { PLAN_RASTER_NAME_ZOOM: 3, planTier: () => [] };
+    if (id.includes('host/tiles') || id.includes('host/facade')) return loadTileHelpers();
     return {};
   } });
   vm.runInContext(compiled, context, { filename: file });

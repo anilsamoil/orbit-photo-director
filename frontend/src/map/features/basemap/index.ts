@@ -1,3 +1,5 @@
+import { hostTileUrl } from '../../../host/facade';
+import { tileTemplate } from '../../../host/tiles';
 import type { ForecastCloudsIndex, Manifest } from '../../../types';
 import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
@@ -223,7 +225,12 @@ export function refreshForecastCloudLayer(): void {
       applyCloudsVisibility();
       return;
     }
-    const url = `/${fc.prefix}/${key}/{z}/{x}/{y}.png`;
+    const url = hostTileUrl(
+      'fcst-clouds',
+      tileTemplate('fcst-clouds')
+        .replaceAll('{run}', fc.prefix.slice('clouds-fcst/'.length))
+        .replaceAll('{frame}', key),
+    );
     try {
       if (!core.hasSource('fcst-clouds')) {
         core.addRasterSource('fcst-clouds', {

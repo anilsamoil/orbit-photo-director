@@ -24,15 +24,16 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
-import { BLACK_MARBLE_2016_TEMPLATE, BLUE_MARBLE_TEMPLATE } from './iss-g1/lighting';
+import { hostTileUrl } from './host/facade';
+import { tileTemplate } from './host/tiles';
+import { blackMarbleTemplate, blueMarbleTemplate } from './iss-g1/lighting';
 import type { PassEntry } from './types';
 
 /** GIBS true-color tile URL pattern. {date} is replaced per render.
  *  Lives here (not map.ts) so main.ts can call it without dragging in
  *  the heavy MapLibre import. map.ts re-imports from here. */
 export function gibsTrueColorUrl(dateIso: string): string {
-  const layer = 'VIIRS_NOAA21_CorrectedReflectance_TrueColor';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${dateIso}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
+  return hostTileUrl('gibs-true-color', tileTemplate('gibs-true-color').replaceAll('{date}', dateIso));
 }
 
 /** Yesterday's date in YYYY-MM-DD; today's GIBS product may not be
@@ -43,7 +44,7 @@ export function yesterdayIso(): string {
 }
 
 export function gibsBlueMarbleUrl(): string {
-  return BLUE_MARBLE_TEMPLATE;
+  return blueMarbleTemplate();
 }
 
 /** Static VIIRS Black Marble snapshots: GIBS publishes 2012 and 2016 only.
@@ -52,8 +53,7 @@ export function gibsBlueMarbleUrl(): string {
  *  opaque navy background, removed by the local viirs-alpha protocol.
  *  Level8 is the native tile ceiling; larger map zooms add no source detail. */
 export function gibsBlackMarbleUrl(yearIso: string): string {
-  const layer = 'VIIRS_Black_Marble';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${yearIso}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`;
+  return hostTileUrl('gibs-black-marble', tileTemplate('gibs-black-marble').replaceAll('{year}', yearIso));
 }
 
 /** Maxzoom for the static VIIRS Black Marble composite (GIBS).
@@ -127,15 +127,19 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
 
 /** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
 export function gibsGeoIRUrl(layer: string, timeIso: string): string {
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${timeIso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+  return hostTileUrl(
+    'gibs-geo-ir',
+    tileTemplate('gibs-geo-ir').replaceAll('{layer}', layer).replaceAll('{time}', timeIso),
+  );
 }
 
-/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. Omitting the
- *  time serves the LATEST frame; the cache-bust param (rolls every 10 min)
- *  forces a refresh without pinning a stale frame, since RealEarth always
- *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
+/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. The cache-bust
+ *  rolls every 10 min so the newest frame is fetched without pinning a stale one. */
 export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
-  return `https://realearth.ssec.wisc.edu/api/image?products=${product}&x={x}&y={y}&z={z}&_v=${encodeURIComponent(cacheBust)}`;
+  return hostTileUrl(
+    'realearth-geo-ir',
+    tileTemplate('realearth-geo-ir').replaceAll('{product}', product).replaceAll('{cache}', encodeURIComponent(cacheBust)),
+  );
 }
 
 /** Tile URL for a geo-IR satellite at a rolling time. GIBS uses the time as the
@@ -240,11 +244,8 @@ export const PRECACHE_TARGET_COUNT = 3;
  *  GIBS caps at z9 so z10 GIBS will overzoom from z9 (still cached). */
 export const PRECACHE_ZOOM_LEVELS = [6, 8, 10];
 
-const ESRI_DARK_GRAY_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-
 function darkBasemapTileUrl(z: number, x: number, y: number): string {
-  return fillTileUrl(ESRI_DARK_GRAY_TILE, z, x, y);
+  return fillTileUrl(hostTileUrl('esri-dark', tileTemplate('esri-dark')), z, x, y);
 }
 
 /** GIBS maxzoom matches the source's `maxzoom` in map.ts buildStyle().
@@ -381,10 +382,6 @@ export function buildWorldBaseUrls(): string[] {
   return urls;
 }
 
-/** Esri World Imagery tile template ({z}/{y}/{x}); matches map.ts buildStyle. */
-const ESRI_IMAGERY_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-
 /** Build z0-3 world tiles for the SWITCHABLE layers: Esri imagery (the
  *  clouds-OFF basemap), the GIBS true-color cloud overlay, and VIIRS
  *  night-lights. buildWorldBaseUrls only covers the dark basemap, so
@@ -401,7 +398,7 @@ export function buildWorldOverlayUrls(): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x++) {
       for (let y = 0; y < n; y++) {
-        urls.push(fillTileUrl(ESRI_IMAGERY_TILE, z, x, y));
+        urls.push(fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y));
         urls.push(fillTileUrl(cloudsPattern, z, x, y));
         urls.push(fillTileUrl(viirsPattern, z, x, y));
       }
@@ -427,8 +424,8 @@ export function buildIssStaticUrls(maxZoom: number): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x += 1) {
       for (let y = 0; y < n; y += 1) {
-        urls.push(fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y));
-        urls.push(fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y));
+        urls.push(fillTileUrl(blueMarbleTemplate(), z, x, y));
+        urls.push(fillTileUrl(blackMarbleTemplate(), z, x, y));
       }
     }
   }

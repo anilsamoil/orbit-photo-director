@@ -116,7 +116,7 @@ The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has 
 | --- | --- | --- |
 | `/manifest.json`, `/v/<version>/*` | plan | From the same serving snapshot as `host.snapshot.read()`. While the public baseline serves, only its manifest and indexed artifact paths resolve. After account snapshot activation, only that account's installed plan and granted artifacts resolve. |
 | `/launch/latest.json`, `/launch/v/*`, `/launch/catalog/*` | published | Verified stored pointers, bodies and [schedule evidence](#launch-schedule-evidence), refreshed independently of the account manifest. Apply the selected feed and validity rules in [Alerts](#alerts) before scheduling. |
-| `/hazards/v1/*` | published | Network; last good copy, marked stale, when offline |
+| `/hazards/v2/*` | published | Network; last good copy, marked stale, when offline |
 | `/lightning/latest.json` | live | Network only. It is stale after eight minutes by design. |
 | `/api/browser/session` | identity | The serving account snapshot's validated answer from `/d/session`, refreshed by sync. The public baseline uses the local startup descriptor. The route is unavailable in a public document. |
 | `/api/log` POST | outbox | Not called. `calib.ts` uses `host.outbox` when the capability exists. |
