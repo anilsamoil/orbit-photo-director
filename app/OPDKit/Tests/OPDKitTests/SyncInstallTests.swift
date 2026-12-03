@@ -87,9 +87,9 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   let diagnostic = try #require(try await reopened.diagnostic(for: account))
   #expect(diagnostic.reason == "missing-field:artifacts.track")
   #expect(diagnostic.updateNeeded)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: account)?.version == current.version)
 
-  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   var badTrack = knownTrack
   badTrack[0] ^= 0xff
   var badArtifacts = current.artifacts
@@ -185,6 +185,7 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
     }
     opened.root.probe.set(nil)
     let reopened = PlanStore(root: opened.root, clock: opened.clock)
+    try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
     let expected = index >= commitIndex ? newer.version : older.version
     let plan = try #require(try await reopened.installedPlan(for: account))
     #expect(plan.version == expected, "current after \(step)")

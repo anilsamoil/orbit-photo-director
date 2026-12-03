@@ -256,7 +256,7 @@ On both website hosts, redemption requires the same current website session, hos
 
 `OPDHost` is the thin iOS layer: the bridge, the background refresh task, the notification centre, the Keychain, the sign-in sheet and the web view delegate.
 
-Use `.completeUntilFirstUserAuthentication` file protection for files the background job reads or writes. These include the account binding, installed plans, staging files, outbox, and stored alert plan. Apply the protection to new files and atomic replacements. If protected storage is unavailable before first unlock, defer the run without making requests, modifying state, or starting sign-in recovery. Retry at the next eligible run or foreground launch after unlock. [Apple Keychain accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly) · [Apple file protection](https://developer.apple.com/documentation/foundation/fileprotectiontype/completeuntilfirstuserauthentication)
+Use `.completeUntilFirstUserAuthentication` file protection for files the background job reads or writes. These include the account binding, the sealed plan file, the outbox, and the stored alert plan. Apply the protection to new files and atomic replacements. If protected storage is unavailable before first unlock, defer the run without making requests, modifying state, or starting sign-in recovery. Retry at the next eligible run or foreground launch after unlock. [Apple Keychain accessibility](https://developer.apple.com/documentation/security/ksecattraccessibleafterfirstunlockthisdeviceonly) · [Apple file protection](https://developer.apple.com/documentation/foundation/fileprotectiontype/completeuntilfirstuserauthentication)
 
 ### Restore reconciliation
 

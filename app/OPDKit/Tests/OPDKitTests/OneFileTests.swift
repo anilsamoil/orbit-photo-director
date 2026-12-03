@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 @testable import OPDKit
 import Testing
 
@@ -47,7 +52,7 @@ func staleUnauthorizedDoesNotPauseTheNewerRevision() async throws {
     Issue.record("the attempt was not admitted")
     return
   }
-  try await opened.store.setOwnProfiles([profile: "2"])
+  try await opened.store.setOwnProfiles([profile: "2"], activation: token)
   #expect(try await opened.store.pauseAttempt(attempt, token, account) == .superseded)
   #expect(try opened.root.exists(AccountLayout.pause(account)) == false)
 }
@@ -67,7 +72,7 @@ func nilRevisionIsRejected() async throws {
   #expect(try await opened.store.activation().accountID == nil)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await #expect(throws: StoreFailure.io("revision")) {
-    try await opened.store.setOwnProfiles([profile: ""])
+    try await opened.store.setOwnProfiles([profile: ""], activation: try await opened.store.activation().token)
   }
   #expect(try await opened.store.activation().accountID == account)
 }
@@ -109,6 +114,7 @@ func nonFilePlanPathIsQuarantined() async throws {
   let plan = opened.url.appendingPathComponent(AccountLayout.planFile(account))
   try FileManager.default.createDirectory(at: plan, withIntermediateDirectories: true)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: try requireProfile("alpha"), revision: "1")
   #expect(try await reopened.installedPlan(for: account) == nil)
   #expect(!FileManager.default.fileExists(atPath: plan.path))
   let trash = opened.url.appendingPathComponent(AccountLayout.trashDirectory)
@@ -140,4 +146,91 @@ func postCommitBookkeepingCannotFailThePlan() async throws {
   }
   #expect(try await engine.sync(.timer) == .installed(second.version, activation: 1))
   #expect(try await opened.store.installedPlan(for: account)?.version == second.version)
+}
+
+@Test("a removal drops the snapshot and the old revision cannot bring it back")
+func removalDropsTheSnapshot() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  let activation = try await opened.store.activation().token
+  await #expect(throws: StoreFailure.io("activation")) {
+    try await opened.store.setOwnProfiles([:], activation: activation &+ 1)
+  }
+  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
+  try await opened.store.setOwnProfiles([:], activation: activation)
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await opened.store.artifactBytes(account: account, named: "track")
+  }
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await engine.sync(.timer) == .noActiveSession)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "2")
+  #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 3))
+  let handle = try #require(try await opened.store.readSnapshot(for: account))
+  #expect(handle.plan.version == fixture.version)
+  #expect(try handle.artifact(named: "track") == knownTrack)
+}
+
+@Test("the encoded-size budget stops a streaming write and read")
+func encodedSizeBudgetStopsTheStream() throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  #expect(PlanLimits.encodedBytes == PlanLimits.maxArtifacts * PlanLimits.maxFileBytes)
+  #expect(throws: StoreFailure.io("size")) {
+    try opened.root.write(Data(repeating: 1, count: 8), to: "over.bin", maximumBytes: 4)
+  }
+  try opened.root.write(Data(repeating: 2, count: 8), to: "eight.bin", maximumBytes: 8)
+  #expect(throws: StoreFailure.io("size")) {
+    _ = try opened.root.read("eight.bin", maximumBytes: 4)
+  }
+}
+
+@Test("a fifo at the plan path does not block and is quarantined")
+func fifoPlanPathIsQuarantined() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let plan = opened.url.appendingPathComponent(AccountLayout.planFile(account))
+  try FileManager.default.createDirectory(at: plan.deletingLastPathComponent(), withIntermediateDirectories: true)
+  #expect(mkfifo(plan.path, S_IRUSR | S_IWUSR) == 0)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(!FileManager.default.fileExists(atPath: plan.path))
+}
+
+@Test("reopen sweeps typed temp files and trash entries for every account")
+func reopenSweepsTypedTempsAndTrash() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let other = try requireAccount("other")
+  try opened.root.write(Data("t".utf8), to: AccountLayout.planTemp(account, attempt: 4))
+  try opened.root.write(Data("keep".utf8), to: "\(AccountLayout.accountDirectory(account))/note.txt")
+  try opened.root.write(Data("o".utf8), to: AccountLayout.planTemp(other, attempt: 9))
+  let entry = UUID().uuidString.lowercased()
+  try opened.root.write(Data("q".utf8), to: AccountLayout.trashEntry(entry))
+  try opened.root.write(Data("leave".utf8), to: "trash/keep.txt")
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  _ = try await reopened.activation()
+  #expect(try opened.root.exists(AccountLayout.planTemp(account, attempt: 4)) == false)
+  #expect(try opened.root.exists(AccountLayout.planTemp(other, attempt: 9)) == false)
+  #expect(try opened.root.read("\(AccountLayout.accountDirectory(account))/note.txt") == Data("keep".utf8))
+  #expect(try opened.root.exists(AccountLayout.trashEntry(entry)) == false)
+  #expect(try opened.root.read("trash/keep.txt") == Data("leave".utf8))
+  try opened.root.write(Data("a".utf8), to: AccountLayout.planTemp(account, attempt: 5))
+  try opened.root.write(Data("b".utf8), to: AccountLayout.planTemp(other, attempt: 6))
+  try await reopened.setActiveSession(account: account, profile: try requireProfile("alpha"), revision: "1")
+  try await reopened.prepareForSync(account: account)
+  #expect(try opened.root.exists(AccountLayout.planTemp(account, attempt: 5)) == false)
+  #expect(try opened.root.read(AccountLayout.planTemp(other, attempt: 6)) == Data("b".utf8))
 }

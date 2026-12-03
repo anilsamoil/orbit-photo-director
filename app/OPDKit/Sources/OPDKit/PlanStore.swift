@@ -11,6 +11,7 @@ public actor PlanStore {
   private var liveRevision: [String: String] = [:]
   private var cache: [String: Snapshot] = [:]
   private var afterSeal: (@Sendable (String) -> Void)?
+  private var pendingAccountRemoval: String?
 
   public init(root: DirectoryFileRoot, clock: any OPDClock) {
     files = root
@@ -33,22 +34,32 @@ public actor PlanStore {
     guard files.protectedStorageAvailable() else { throw StoreFailure.storageUnavailable }
     try load()
     try requireRevision(revision)
+    try finishAccountRemoval()
+    let keepRemoved = state.removed && state.accountID == account && state.profileID == profile && state.revision == revision
     let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
-    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: false)
+    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: keepRemoved)
+    if keepRemoved { cache.removeValue(forKey: account.rawValue) }
     if try files.exists(AccountLayout.pause(account)) { try? files.remove(AccountLayout.pause(account)) }
     if try files.exists(AccountLayout.backoff(account)) { try? files.remove(AccountLayout.backoff(account)) }
     return Activation(token: state.token, accountID: account, profileID: profile)
   }
 
-  public func setOwnProfiles(_ revisions: [ProfileID: String]) throws {
+  public func setOwnProfiles(_ revisions: [ProfileID: String], activation: UInt64) throws {
     try load()
-    guard let profile = state.profileID else { throw StoreFailure.io("session") }
+    guard state.token == activation, let profile = state.profileID, let account = state.accountID else {
+      throw StoreFailure.io("activation")
+    }
     for value in revisions.values { try requireRevision(value) }
     if let revision = revisions[profile] {
       state.revision = revision
       state.removed = false
-    } else {
-      state.removed = true
+      return
+    }
+    state.removed = true
+    cache.removeValue(forKey: account.rawValue)
+    try retry("quarantine") {
+      let path = AccountLayout.planFile(account)
+      if try files.exists(path) { quarantine(path) }
     }
   }
 
@@ -57,53 +68,42 @@ public actor PlanStore {
     try load()
     live.removeAll()
     liveRevision.removeAll()
-    guard let account = state.accountID else {
-      return Activation(token: state.token, accountID: nil, profileID: nil)
-    }
-    let saved = state
-    state.accountID = nil
-    state.profileID = nil
-    let directory = AccountLayout.accountDirectory(account)
-    do {
-      if try files.exists(directory) {
-        let entry = UUID().uuidString.lowercased()
-        try files.rename(directory, to: AccountLayout.trashEntry(entry))
-      }
-    } catch {
-      state = saved
-      throw error
-    }
-    cache.removeValue(forKey: account.rawValue)
-    state.token = state.token &+ 1 == 0 ? 1 : state.token &+ 1
-    state.revision = ""
-    state.removed = false
+    let account = state.accountID
+    cache.removeAll()
+    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
+    state = Active(token: next)
+    if let account { pendingAccountRemoval = AccountLayout.accountDirectory(account) }
+    try finishAccountRemoval()
     return Activation(token: state.token, accountID: nil, profileID: nil)
   }
 
-  public func versionFloor(for account: AccountID) throws -> PlanVersion? {
-    if let snapshot = try verified(account) { return snapshot.floor }
-    let path = AccountLayout.planFile(account)
-    do {
-      guard try files.exists(path) else { return nil }
-      let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes * PlanLimits.maxArtifacts)
-      return PlanCodec.declaredFloor(data, account: account)
-    } catch let error as StoreFailure {
-      if case .io(let reason) = error, reason == "access" { throw error }
-      return nil
+  private func finishAccountRemoval() throws {
+    guard let directory = pendingAccountRemoval else { return }
+    try retry("sign-out") {
+      if try files.exists(directory) {
+        try files.rename(directory, to: AccountLayout.trashEntry(UUID().uuidString.lowercased()))
+      }
     }
+    pendingAccountRemoval = nil
+  }
+
+  public func versionFloor(for account: AccountID) throws -> PlanVersion? {
+    try served(account)?.floor
+  }
+
+  public func readSnapshot(for account: AccountID) throws -> PlanSnapshotHandle? {
+    guard let snapshot = try served(account) else { return nil }
+    let plan = installedPlan(snapshot)
+    let availability = ProfileAvailability.document(try ProfileDocumentParser.parse(snapshot.profileBody, profile: snapshot.profile))
+    var artifacts: [String: Data] = [:]
+    for artifact in snapshot.manifest.artifacts {
+      if let data = snapshot.artifacts[artifact.path] { artifacts[artifact.key] = data }
+    }
+    return PlanSnapshotHandle(plan: plan, profile: availability, artifacts: artifacts)
   }
 
   public func installedPlan(for account: AccountID) throws -> InstalledPlan? {
-    guard let snapshot = try served(account) else { return nil }
-    var hashes: [String: String] = [:]
-    for artifact in snapshot.manifest.artifacts { hashes[artifact.key] = artifact.sha256 }
-    return InstalledPlan(
-      version: snapshot.manifest.version,
-      generatedAt: snapshot.manifest.generatedAt,
-      tleEpoch: snapshot.manifest.tleEpoch,
-      artifactSHA256: hashes,
-      manifestBytes: snapshot.manifestBytes
-    )
+    try readSnapshot(for: account)?.plan
   }
 
   public func retainedVersions(for account: AccountID) throws -> [PlanVersion] {
@@ -112,28 +112,26 @@ public actor PlanStore {
   }
 
   public func profile(account: AccountID, profile: ProfileID) throws -> ProfileAvailability {
-    guard let snapshot = try served(account), snapshot.profile == profile else { return .notInstalled }
-    return .document(try ProfileDocumentParser.parse(snapshot.profileBody, profile: profile))
+    guard let handle = try readSnapshot(for: account), state.profileID == profile else { return .notInstalled }
+    return handle.profile
   }
 
   public func servingSnapshot() throws -> ServingSnapshot? {
     let current = try activation()
     guard let account = current.accountID, let profileID = current.profileID else { return nil }
-    guard let plan = try installedPlan(for: account) else { return nil }
+    guard let handle = try readSnapshot(for: account) else { return nil }
     return ServingSnapshot(
       activation: current.token,
       accountID: account,
       profileID: profileID,
-      plan: plan,
-      profile: try profile(account: account, profile: profileID)
+      plan: handle.plan,
+      profile: handle.profile
     )
   }
 
   public func artifactBytes(account: AccountID, named key: String) throws -> Data {
-    guard let snapshot = try served(account) else { throw StoreFailure.noPlan }
-    guard let artifact = snapshot.manifest.artifacts.first(where: { $0.key == key }) else { throw StoreFailure.missingArtifact }
-    guard let data = snapshot.artifacts[artifact.path] else { throw StoreFailure.noPlan }
-    return data
+    guard let handle = try readSnapshot(for: account) else { throw StoreFailure.noPlan }
+    return try handle.artifact(named: key)
   }
 
   public func diagnostic(for account: AccountID) throws -> PlanDiagnostic? {
@@ -151,10 +149,10 @@ public actor PlanStore {
     )
   }
 
-  func prepareForSync() throws {
+  func prepareForSync(account: AccountID) throws {
     try load()
     try? files.retryPendingSyncs()
-    try sweep()
+    sweepTemps(account)
   }
 
   func boundRevision(account: AccountID, profile: ProfileID) -> String? {
@@ -171,7 +169,7 @@ public actor PlanStore {
     }
     if try files.exists(AccountLayout.pause(account)) { return .paused(state.token) }
     if let until = try backoffUntil(account), clock.now() < until { return .backedOff(until, state.token) }
-    try prepareForSync()
+    try prepareForSync(account: account)
     nextAttempt += 1
     let attempt = AttemptID(raw: nextAttempt, generation: UUID().uuidString.lowercased())
     live[account.rawValue] = attempt
@@ -216,16 +214,8 @@ public actor PlanStore {
     }
     let parsed = try ProfileDocumentParser.parse(profileBody, profile: profile)
     let payload = PlanCodec.payload(manifest: manifestBytes, profile: parsed.bytes, artifacts: bodies)
-    let seal = SHA256.hex(of: payload)
     let floor = (try verified(account)).map { manifest.version > $0.floor ? manifest.version : $0.floor } ?? manifest.version
-    if let current = try verified(account), current.seal == seal, current.revision == revision, current.profile == profile {
-      finishAttempt(account, attempt)
-      try? files.remove(AccountLayout.diagnostic(account))
-      try? files.remove(AccountLayout.backoff(account))
-      return .unchanged(manifest.version)
-    }
-    let file = try PlanCodec.file(
-      seal: Data(SHA256.digest(payload)),
+    let sealed = try PlanCodec.file(
       account: account.rawValue,
       profile: profile.rawValue,
       revision: revision,
@@ -233,10 +223,16 @@ public actor PlanStore {
       floor: floor.rawValue,
       payload: payload
     )
+    if try planBytesMatch(account, sealed.data) {
+      finishAttempt(account, attempt)
+      try? files.remove(AccountLayout.diagnostic(account))
+      try? files.remove(AccountLayout.backoff(account))
+      return .unchanged(manifest.version)
+    }
     let temp = AccountLayout.planTemp(account, attempt: attempt.raw)
-    try files.write(file, to: temp)
+    try files.write(sealed.data, to: temp, maximumBytes: PlanLimits.encodedBytes)
     afterSeal?(temp)
-    guard try files.read(temp, maximumBytes: file.count + 1) == file else {
+    guard try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed.data else {
       try? files.remove(temp)
       return .rejected(PlanRejection(reason: "hash-mismatch:plan", updateNeeded: true, backsOff: true))
     }
@@ -244,9 +240,14 @@ public actor PlanStore {
       try? files.remove(temp)
       return state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
     }
-    try files.renameOver(temp, onto: AccountLayout.planFile(account))
-    let snapshot = Snapshot(
-      seal: seal,
+    do {
+      try files.renameOver(temp, onto: AccountLayout.planFile(account))
+    } catch {
+      cache.removeValue(forKey: account.rawValue)
+      throw error
+    }
+    cache[account.rawValue] = Snapshot(
+      seal: sealed.seal,
       account: account,
       profile: profile,
       revision: revision,
@@ -256,7 +257,6 @@ public actor PlanStore {
       artifacts: Dictionary(uniqueKeysWithValues: bodies),
       profileBody: parsed.bytes
     )
-    cache[account.rawValue] = snapshot
     finishAttempt(account, attempt)
     try? files.remove(AccountLayout.diagnostic(account))
     try? files.remove(AccountLayout.backoff(account))
@@ -265,7 +265,9 @@ public actor PlanStore {
   }
 
   func failAttempt(_ attempt: AttemptID, _ activation: UInt64, _ account: AccountID, _ rejection: PlanRejection) throws -> AttemptWrite {
-    guard admit(account, attempt, activation) else { return .superseded }
+    guard admit(account, attempt, activation), liveRevision[account.rawValue] == state.revision, !state.removed else {
+      return .superseded
+    }
     try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
     try writeDiagnostic(rejection, account)
     if rejection.backsOff { try writeBackoff(account) }
@@ -274,8 +276,9 @@ public actor PlanStore {
   }
 
   func pauseAttempt(_ attempt: AttemptID, _ activation: UInt64, _ account: AccountID) throws -> AttemptWrite {
-    guard admit(account, attempt, activation) else { return .superseded }
-    guard liveRevision[account.rawValue] == state.revision else { return .superseded }
+    guard admit(account, attempt, activation), liveRevision[account.rawValue] == state.revision, !state.removed else {
+      return .superseded
+    }
     try writeJSON(["reason": "unauthorized"], AccountLayout.pause(account))
     try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account)
     finishAttempt(account, attempt)
@@ -287,10 +290,11 @@ public actor PlanStore {
   }
 
   private func served(_ account: AccountID) throws -> Snapshot? {
-    guard let snapshot = try verified(account) else { return nil }
-    guard state.accountID != account || (!state.removed && state.profileID == snapshot.profile && state.revision == snapshot.revision) else {
+    guard state.accountID == account, let profile = state.profileID, !state.removed, state.revision.isEmpty == false else {
       return nil
     }
+    guard let snapshot = try verified(account) else { return nil }
+    guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
     return snapshot
   }
 
@@ -300,7 +304,7 @@ public actor PlanStore {
     let data: Data
     do {
       guard try files.exists(path) else { return nil }
-      data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes * PlanLimits.maxArtifacts)
+      data = try files.read(path, maximumBytes: PlanLimits.encodedBytes)
     } catch let error as StoreFailure {
       if case .io(let reason) = error, reason == "access" { throw error }
       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
@@ -313,6 +317,47 @@ public actor PlanStore {
     return snapshot
   }
 
+  private func planBytesMatch(_ account: AccountID, _ file: Data) throws -> Bool {
+    let path = AccountLayout.planFile(account)
+    do {
+      guard try files.exists(path) else { return false }
+      return try files.read(path, maximumBytes: PlanLimits.encodedBytes) == file
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "access" { throw error }
+      if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
+        quarantine(path)
+      }
+      return false
+    }
+  }
+
+  private func installedPlan(_ snapshot: Snapshot) -> InstalledPlan {
+    var hashes: [String: String] = [:]
+    for artifact in snapshot.manifest.artifacts { hashes[artifact.key] = artifact.sha256 }
+    return InstalledPlan(
+      version: snapshot.manifest.version,
+      generatedAt: snapshot.manifest.generatedAt,
+      tleEpoch: snapshot.manifest.tleEpoch,
+      artifactSHA256: hashes,
+      manifestBytes: snapshot.manifestBytes
+    )
+  }
+
+  private func retry(_ reason: String, _ body: () throws -> Void) throws {
+    var last = StoreFailure.io(reason)
+    for _ in 0..<3 {
+      do {
+        try body()
+        return
+      } catch let error as StoreFailure {
+        last = error
+      } catch {
+        last = StoreFailure.io(reason)
+      }
+    }
+    throw last
+  }
+
   private func quarantine(_ path: String) {
     let name = UUID().uuidString.lowercased()
     try? files.rename(path, to: AccountLayout.trashEntry(name))
@@ -320,12 +365,24 @@ public actor PlanStore {
 
   private func sweep() throws {
     if try files.exists(AccountLayout.trashDirectory) {
-      try? files.remove(AccountLayout.trashDirectory)
+      for name in try files.children(AccountLayout.trashDirectory) where AccountLayout.isTrashName(name) {
+        try? files.remove(AccountLayout.trashEntry(name))
+      }
     }
-    guard let account = state.accountID, try files.exists(AccountLayout.accountDirectory(account)) else { return }
-    for name in try files.children(AccountLayout.accountDirectory(account)) where name.hasPrefix("plan.") && name.hasSuffix(".tmp") {
-      if AccountLayout.containsNUL(name) { continue }
-      try? files.remove("\(AccountLayout.accountDirectory(account))/\(name)")
+    guard try files.exists(AccountLayout.accounts) else { return }
+    for name in try files.children(AccountLayout.accounts) where !AccountLayout.containsNUL(name) {
+      sweepTemps(in: "\(AccountLayout.accounts)/\(name)")
+    }
+  }
+
+  private func sweepTemps(_ account: AccountID) {
+    sweepTemps(in: AccountLayout.accountDirectory(account))
+  }
+
+  private func sweepTemps(in directory: String) {
+    guard (try? files.exists(directory)) == true else { return }
+    for name in (try? files.children(directory)) ?? [] where AccountLayout.isPlanTemp(name) && !AccountLayout.containsNUL(name) {
+      try? files.remove("\(directory)/\(name)")
     }
   }
 
@@ -341,7 +398,7 @@ public actor PlanStore {
   }
 
   private func admit(_ account: AccountID, _ attempt: AttemptID, _ activation: UInt64) -> Bool {
-    state.token == activation && state.accountID == account && live[account.rawValue]?.raw == attempt.raw
+    state.token == activation && state.accountID == account && live[account.rawValue] == attempt
   }
 
   private func finishAttempt(_ account: AccountID, _ attempt: AttemptID) {
@@ -418,47 +475,40 @@ enum PlanCodec {
   }
 
   static func file(
-    seal: Data,
     account: String,
     profile: String,
     revision: String,
     removals: [String],
     floor: String,
     payload: Data
-  ) throws -> Data {
-    var out = Data("OPD1".utf8)
-    guard seal.count == 32 else { throw StoreFailure.corrupt }
-    out.append(seal)
-    append(&out, Data(account.utf8))
-    append(&out, Data(profile.utf8))
-    append(&out, Data(revision.utf8))
+  ) throws -> (data: Data, seal: String) {
+    var body = Data()
+    append(&body, Data(account.utf8))
+    append(&body, Data(profile.utf8))
+    append(&body, Data(revision.utf8))
     var listed = Data()
     put(&listed, UInt32(removals.count))
-    out.append(listed)
-    for removal in removals { append(&out, Data(removal.utf8)) }
-    append(&out, Data(floor.utf8))
-    append(&out, payload)
-    return out
-  }
-
-  static func declaredFloor(_ data: Data, account: AccountID) -> PlanVersion? {
-    var cursor = Cursor(data)
-    guard (try? cursor.take(4)) == Data("OPD1".utf8) else { return nil }
-    guard (try? cursor.take(32)) != nil else { return nil }
-    guard let owner = try? cursor.string(), owner == account.rawValue else { return nil }
-    guard (try? cursor.string()) != nil, (try? cursor.string()) != nil else { return nil }
-    guard let removalCount = try? cursor.u32(), removalCount < 1024 else { return nil }
-    for _ in 0..<removalCount {
-      guard (try? cursor.string()) != nil else { return nil }
-    }
-    guard let floorText = try? cursor.string(), let floor = PlanVersion(floorText) else { return nil }
-    return floor
+    body.append(listed)
+    for removal in removals { append(&body, Data(removal.utf8)) }
+    append(&body, Data(floor.utf8))
+    append(&body, payload)
+    let magic = Data("OPD1".utf8)
+    let digest = SHA256.digest(magic + body)
+    guard digest.count == 32 else { throw StoreFailure.corrupt }
+    var out = magic
+    out.append(contentsOf: digest)
+    out.append(body)
+    return (out, SHA256.hex(of: magic + body))
   }
 
   static func decode(_ data: Data, account: AccountID) throws -> Snapshot? {
-    var cursor = Cursor(data)
-    guard try cursor.take(4) == Data("OPD1".utf8) else { return nil }
-    let sealBytes = try cursor.take(32)
+    guard data.count >= 36 else { return nil }
+    let magic = Data(data.prefix(4))
+    guard magic == Data("OPD1".utf8) else { return nil }
+    let sealBytes = data.subdata(in: 4..<36)
+    let body = data.subdata(in: 36..<data.count)
+    guard SHA256.digest(magic + body) == [UInt8](sealBytes) else { return nil }
+    var cursor = Cursor(body)
     let owner = try cursor.string()
     let profileName = try cursor.string()
     let revision = try cursor.string()
@@ -468,23 +518,22 @@ enum PlanCodec {
     let floorText = try cursor.string()
     let payload = try cursor.block()
     guard cursor.finished else { return nil }
-    guard SHA256.digest(payload) == [UInt8](sealBytes) else { return nil }
     guard owner == account.rawValue, !revision.isEmpty, !AccountLayout.containsNUL(revision) else { return nil }
     guard let profile = ProfileID(profileName), let floor = PlanVersion(floorText) else { return nil }
     if removals.contains(profile.rawValue) { return nil }
-    var body = Cursor(payload)
-    let manifestBytes = try body.block()
-    let profileBody = try body.block()
+    var payloadCursor = Cursor(payload)
+    let manifestBytes = try payloadCursor.block()
+    let profileBody = try payloadCursor.block()
     let manifest = try PlanManifestParser.parse(manifestBytes)
     guard manifest.version <= floor else { return nil }
-    let count = try body.u32()
+    let count = try payloadCursor.u32()
     var artifacts: [String: Data] = [:]
     for _ in 0..<count {
-      let path = try body.string()
-      let bytes = try body.block()
+      let path = try payloadCursor.string()
+      let bytes = try payloadCursor.block()
       artifacts[path] = bytes
     }
-    guard body.finished else { return nil }
+    guard payloadCursor.finished else { return nil }
     for artifact in manifest.artifacts {
       guard let stored = artifacts[artifact.path], stored.count == artifact.byteCount, SHA256.hex(of: stored) == artifact.sha256 else {
         return nil
@@ -493,7 +542,7 @@ enum PlanCodec {
     let document = try ProfileDocumentParser.parse(profileBody, profile: profile)
     _ = document
     return Snapshot(
-      seal: SHA256.hex(of: payload),
+      seal: SHA256.hex(of: magic + body),
       account: account,
       profile: profile,
       revision: revision,

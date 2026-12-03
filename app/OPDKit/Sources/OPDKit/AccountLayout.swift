@@ -39,24 +39,22 @@ public enum AccountLayout {
     "\(accountDirectory(account))/pause.json"
   }
 
-  static func padded(_ value: UInt64) -> String {
-    var digits: [Character] = []
-    var rest = value
-    for _ in 0..<16 {
-      digits.append(Character(UnicodeScalar(UInt8(ascii: "0") + UInt8(rest % 10))))
-      rest /= 10
-    }
-    return String(digits.reversed())
-  }
-
-  static func safeGeneration(_ id: String) -> Bool {
-    guard (1...64).contains(id.count), !id.hasPrefix("-") else { return false }
-    return id.unicodeScalars.allSatisfy { scalar in
-      (48...57).contains(scalar.value) || (97...102).contains(scalar.value) || scalar.value == 45
-    }
-  }
-
   static let accounts = "accounts"
+
+  static func isPlanTemp(_ name: String) -> Bool {
+    guard name.hasPrefix("plan."), name.hasSuffix(".tmp") else { return false }
+    let middle = name.dropFirst("plan.".count).dropLast(".tmp".count)
+    return !middle.isEmpty && middle.allSatisfy(\.isNumber)
+  }
+
+  static func isTrashName(_ name: String) -> Bool {
+    let parts = name.split(separator: "-").map(String.init)
+    let lengths = [8, 4, 4, 4, 12]
+    guard parts.count == lengths.count else { return false }
+    return zip(parts, lengths).allSatisfy { part, length in
+      part.count == length && part.allSatisfy(\.isHexDigit)
+    }
+  }
 
   static func containsNUL(_ text: String) -> Bool {
     text.utf8.contains(0)

@@ -79,4 +79,23 @@ enum Admission: Equatable, Sendable {
 enum PlanLimits {
   static let maxArtifacts = 32
   static let maxFileBytes = 8_388_608
+  static let encodedBytes = maxArtifacts * maxFileBytes
+}
+
+/// One verified plan. The manifest and artifact bytes come from the same snapshot.
+public struct PlanSnapshotHandle: Equatable, Sendable {
+  public let plan: InstalledPlan
+  public let profile: ProfileAvailability
+  private let artifacts: [String: Data]
+
+  init(plan: InstalledPlan, profile: ProfileAvailability, artifacts: [String: Data]) {
+    self.plan = plan
+    self.profile = profile
+    self.artifacts = artifacts
+  }
+
+  public func artifact(named key: String) throws -> Data {
+    guard let data = artifacts[key] else { throw StoreFailure.missingArtifact }
+    return data
+  }
 }

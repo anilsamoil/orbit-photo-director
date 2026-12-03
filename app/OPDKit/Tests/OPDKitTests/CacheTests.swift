@@ -172,9 +172,9 @@ func ownProfileRevisionIsAReadFence() async throws {
   await transport.armManifestHold()
   let attempt = Task { try await engine.sync(.timer) }
   while await !transport.isManifestHeld() { await Task.yield() }
-  try await opened.store.setOwnProfiles([profile: "2"])
+  try await opened.store.setOwnProfiles([profile: "2"], activation: try await opened.store.activation().token)
   await transport.releaseManifest()
-  #expect(try await attempt.value == .rejected(reason: "stale-revision", updateNeeded: true, activation: 1))
+  #expect(try await attempt.value == .discardedStaleActivation(activation: 1))
   #expect(try await opened.store.installedPlan(for: account) == nil)
   #expect(try await opened.store.profile(account: account, profile: profile) == .notInstalled)
   _ = file
@@ -235,6 +235,7 @@ func commitRenameAndDirectorySyncRestartSeparately() async throws {
     do { _ = try await engine.sync(.foreground) }
     catch is InstallInterruption {}
     let reopened = PlanStore(root: opened.root, clock: opened.clock)
+    try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
     let version = try await reopened.installedPlan(for: account)?.version
     if label == "rename" {
       #expect(version == older.version)

@@ -39,9 +39,10 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   #expect(try await engine.sync(.timer) == .installed(removed.version, activation: 2))
   corruptTrack(in: opened.url, account: account, version: removed.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: account) == nil)
   #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
-  #expect(try await reopened.versionFloor(for: account) == removed.version)
+  #expect(try await reopened.versionFloor(for: account) == nil)
 }
 
 @Test("a failed pointer rename does not publish, and the next open repairs the pointer")
@@ -76,6 +77,7 @@ func pointerRenameFailureDoesNotServeThePreparedGeneration() async throws {
   #expect(try await opened.store.versionFloor(for: account) == older.version)
   opened.root.probe.set(nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: account)?.version == older.version)
   #expect(try await reopened.versionFloor(for: account) == older.version)
 }
@@ -170,8 +172,8 @@ func sessionLoadRetriesAfterAFailedRead() async throws {
   #expect(try await reopened.activation().accountID == account)
 }
 
-@Test("a corrupt current generation does not lower the version floor")
-func corruptGenerationDoesNotLowerTheVersionFloor() async throws {
+@Test("a seal-invalid plan has no floor and recovers from a fresh response")
+func sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
   let account = try requireAccount("acct")
@@ -187,13 +189,18 @@ func corruptGenerationDoesNotLowerTheVersionFloor() async throws {
   _ = try await engine.sync(.foreground)
   corruptTrack(in: opened.url, account: account, version: second.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
-  #expect(try await reopened.versionFloor(for: account) == second.version)
-  await transport.prepare(first, account: account, profile: profile)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.versionFloor(for: account) == nil)
+  await #expect(throws: StoreFailure.noPlan) {
+    _ = try await reopened.artifactBytes(account: account, named: "track")
+  }
+  await transport.prepare(second, account: account, profile: profile)
   let retry = SyncEngine(store: reopened, transport: transport)
-  #expect(try await retry.sync(.timer) == .rejected(reason: "older-version", updateNeeded: false, activation: 1))
-  #expect(try await reopened.versionFloor(for: account) == second.version)
+  #expect(try await retry.sync(.timer) == .installed(second.version, activation: 1))
+  let recovered = try #require(try await reopened.readSnapshot(for: account))
+  #expect(recovered.plan.version == second.version)
+  #expect(try recovered.artifact(named: "track") == knownTrack)
 }
 
 @Test("a profile artifact for a profile outside the grant set is not installed")
@@ -542,8 +549,10 @@ func switchBackKeepsTheVerifiedPlan() async throws {
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(first))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: first) == nil)
+  try await reopened.setActiveSession(account: second, profile: beta, revision: "1")
   #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
+  try await reopened.setActiveSession(account: first, profile: alpha, revision: "1")
+  #expect(try await reopened.installedPlan(for: first) == nil)
 }
 
 @Test("a corrupt pointed generation is published again instead of treated as unchanged")
@@ -560,12 +569,10 @@ func corruptPointedGenerationIsRepublished() async throws {
   _ = try await engine.sync(.foreground)
   corruptManifest(in: opened.url, account: account, version: fixture.version.rawValue, newest: true)
   #expect(try await opened.store.artifactBytes(account: account, named: "track") == knownTrack)
-  #expect(try await engine.sync(.timer) == .unchanged(fixture.version, activation: 1))
+  #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: 1))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  let repaired = SyncEngine(store: reopened, transport: transport)
-  #expect(try await repaired.sync(.timer) == .installed(fixture.version, activation: 1))
+  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
   #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
 }
 
@@ -586,6 +593,7 @@ func pointerNextIsNotReplayed() async throws {
   let next = opened.url.appendingPathComponent(AccountLayout.accountDirectory(account)).appendingPathComponent("pointer.next")
   try Data(#"{"generation":"abcdefabcdefabcd","version":"20261203T130000Z"}"#.utf8).write(to: next)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await reopened.installedPlan(for: account)
   #expect(try Data(contentsOf: pointer) == original)
   #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
@@ -612,11 +620,12 @@ func failedSignOutStaysFailedAfterRestart() async throws {
   await #expect(throws: StoreFailure.self) {
     try await opened.store.clearActiveSession()
   }
-  #expect(try await opened.store.activation().accountID == account)
-  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
-  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await opened.store.activation().accountID == account)
-  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
+  #expect(try await opened.store.activation().accountID == nil)
+  #expect(try await opened.store.installedPlan(for: account) == nil)
+  opened.root.probe.set(nil)
+  try await opened.store.clearActiveSession()
+  #expect(try await opened.store.activation().accountID == nil)
+  #expect(try opened.root.exists(AccountLayout.accountDirectory(account)) == false)
 }
 
 @Test("an access error is not a missing file")
@@ -678,6 +687,7 @@ func orphanGenerationIsNotServed() async throws {
   let orphan = opened.url.appendingPathComponent("orphan.bin")
   try Data("orphan".utf8).write(to: orphan)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
 }
 

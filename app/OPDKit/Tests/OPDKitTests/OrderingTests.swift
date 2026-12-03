@@ -79,7 +79,9 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(first))
   try Data(#"{"slots":[]}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: first, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: first) == nil)
+  try await reopened.setActiveSession(account: second, profile: profile, revision: "1")
   #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
   #expect(try generationVersions(url: opened.url, account: first) == [])
   #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
@@ -133,8 +135,10 @@ func crashAtEachPlanWriteStepLeavesOneVerifiedPlan() async throws {
     #expect(interrupted, "publish continued after \(label)")
     #expect(faultFired.withLock { $0 }, "fault did not fire for \(label)")
     opened.root.probe.set(nil)
-    let reopened = PlanStore(root: opened.root, clock: opened.clock)
     let expected = label == "dir-fsync" ? newer.version : older.version
+    #expect(try await opened.store.installedPlan(for: account)?.version == expected, "live after \(label)")
+    let reopened = PlanStore(root: opened.root, clock: opened.clock)
+    try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
     #expect(try await reopened.installedPlan(for: account)?.version == expected, "current after \(label)")
   }
 }
@@ -212,12 +216,12 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   await #expect(throws: StoreFailure.noPlan) {
     _ = try await reopened.artifactBytes(account: account, named: "track")
   }
   #expect(try await reopened.installedPlan(for: account) == nil)
-  #expect(try await reopened.versionFloor(for: account) == clean.version)
-  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await reopened.versionFloor(for: account) == nil)
   let again = SyncEngine(store: reopened, transport: transport)
   await transport.prepare(clean, account: account, profile: profile)
   #expect(try await again.sync(.foreground) == .installed(clean.version, activation: 1))

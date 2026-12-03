@@ -77,7 +77,7 @@ public actor SyncEngine {
     var artifactKey = ""
     var phase = Phase.manifest
     do {
-      try await store.prepareForSync()
+      try await store.prepareForSync(account: account)
       guard let revision = await store.boundRevision(account: account, profile: profile) else {
         return try await rejected(
           PlanRejection(reason: "nil-revision", updateNeeded: true, backsOff: false),

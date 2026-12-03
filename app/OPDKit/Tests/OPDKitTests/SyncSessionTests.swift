@@ -25,11 +25,11 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
   }
   let switched = try await engine.sync(.connectivity)
   #expect(switched == .discardedStaleActivation(activation: 1))
-  #expect(try await store.installedPlan(for: account)?.version == current.version)
   #expect(try await store.installedPlan(for: other) == nil)
   #expect(try await store.servingSnapshot() == nil)
 
   try await store.setActiveSession(account: account, profile: alpha, revision: "1")
+  #expect(try await store.installedPlan(for: account)?.version == current.version)
   await transport.prepare(incoming, account: account, profile: alpha)
   await transport.setBeforeProfile {
     _ = try? await store.setActiveSession(account: other, profile: beta, revision: "1")

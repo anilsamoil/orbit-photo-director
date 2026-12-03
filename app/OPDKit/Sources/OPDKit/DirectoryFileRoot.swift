@@ -97,11 +97,11 @@ public struct DirectoryFileRoot: Sendable {
     try Self.url(root, relative)
   }
 
-  func write(_ data: Data, to relative: String) throws {
+  func write(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
     try requireWritable()
     try retryPendingSyncs()
     do {
-      try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe)
+      try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
     } catch {
       let parent = parentPath(relative)
       if !parent.isEmpty { pendingSync.add(parent) }
@@ -187,7 +187,7 @@ enum StoreFailure: Error, Equatable {
 }
 
 private enum FileIO {
-  static func write(rootFD: Int32, relative: String, data: Data, probe: DiskProbe) throws {
+  static func write(rootFD: Int32, relative: String, data: Data, probe: DiskProbe, maximumBytes: Int) throws {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
     defer { _ = close(parent) }
@@ -202,7 +202,7 @@ private enum FileIO {
     }
     try protect(fd, relative, probe)
     try probe.emit(.bytes(relative))
-    try writeAll(fd, data)
+    try writeAll(fd, data, maximumBytes: maximumBytes)
     if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedFile(relative))
     try probe.emit(.beforeRename(relative))
@@ -218,7 +218,7 @@ private enum FileIO {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
     defer { _ = close(parent) }
-    let fd = openat(parent, parts.last ?? "", O_RDONLY | O_NOFOLLOW)
+    let fd = openat(parent, parts.last ?? "", O_RDONLY | O_NONBLOCK | O_NOFOLLOW)
     if fd < 0 { throw StoreFailure.io(errnoName(errno, missing: "missing \(relative)")) }
     defer { _ = close(fd) }
     var info = stat()
@@ -332,11 +332,17 @@ private enum FileIO {
     try probe.emit(.afterRename(to))
   }
 
-  private static func writeAll(_ fd: Int32, _ data: Data) throws {
+  private static func writeAll(_ fd: Int32, _ data: Data, maximumBytes: Int) throws {
     try data.withUnsafeBytes { raw in
-      guard let base = raw.baseAddress else { return }
+      guard let base = raw.baseAddress else {
+        if data.count > maximumBytes { throw StoreFailure.io("size") }
+        return
+      }
       var written = 0
       while written < raw.count {
+        if written >= maximumBytes || raw.count - written > maximumBytes - written {
+          throw StoreFailure.io("size")
+        }
         let count = DarwinOrGlibc.write(fd, base.advanced(by: written), raw.count - written)
         if count < 0 {
           if errno == EINTR { continue }
