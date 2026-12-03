@@ -572,22 +572,21 @@ function bearer(request: Request): string | null {
   return match?.[1] ?? null;
 }
 
-async function loadLive(env: DeviceEnv, token: string): Promise<{ kind: 'live'; device: LiveDevice } | { kind: 'deleted' } | { kind: 'provider' } | { kind: 'none' }> {
+async function loadLive(env: DeviceEnv, token: string): Promise<{ kind: 'live' | 'provider'; device: LiveDevice } | { kind: 'deleted' } | { kind: 'none' }> {
   const tokenHash = await sha256Hex(token);
   if (await readJson(env.CALIB, `_device/deleted/${tokenHash}`)) return { kind: 'deleted' };
   const deviceId = await readJson<string>(env.CALIB, `_device/token/${tokenHash}`);
   if (!deviceId) return { kind: 'none' };
   const installation = await readJson<InstallationRow>(env.CALIB, `_device/install/${deviceId}`);
   if (!installation || installation.revoked) return { kind: 'none' };
-  if (installation.provider_revoked) return { kind: 'provider' };
   const account = await readJson<AccountRow>(env.CALIB, `_device/account/${installation.account_id}`);
   if (!account || account.deleted) return { kind: 'none' };
-  return { kind: 'live', device: { account, installation, tokenHash } };
+  const device = { account, installation, tokenHash };
+  return installation.provider_revoked ? { kind: 'provider', device } : { kind: 'live', device };
 }
 
-function sessionDenied(kind: 'deleted' | 'provider' | 'none', pathname: string): Response {
+function sessionDenied(kind: 'deleted' | 'none', pathname: string): Response {
   if (pathname === '/d/session' && kind === 'deleted') return reply({ code: 'account_deleted' }, 410);
-  if (pathname === '/d/session' && kind === 'provider') return reply({ code: 'provider_revoked' }, 401);
   return empty(401);
 }
 
@@ -616,7 +615,7 @@ async function assertInstallation(request: Request, env: DeviceEnv, device: Live
   if (!consumed.ok) return empty(401);
   const counter = parsed.counter;
   const advanced = await mutate<InstallationRow, 'ok' | 'reject'>(env.CALIB, `_device/install/${device.installation.device_id}`, (current) => {
-    if (!current || current.revoked || current.provider_revoked) return stop('reject');
+    if (!current || current.revoked) return stop('reject');
     if (counter <= current.counter || counter > current.counter + 10_000) return stop('reject');
     return store({ ...current, counter }, 'ok');
   });
@@ -634,10 +633,15 @@ async function gate(request: Request, env: DeviceEnv, body: Uint8Array, mode: 't
   const token = bearer(request);
   if (!token) return { response: empty(401) };
   const loaded = await loadLive(env, token);
-  if (loaded.kind !== 'live') return { response: sessionDenied(loaded.kind, new URL(request.url).pathname) };
+  if (loaded.kind === 'deleted' || loaded.kind === 'none') return { response: sessionDenied(loaded.kind, new URL(request.url).pathname) };
+  if (loaded.kind === 'provider' && mode === 'token') return { device: loaded.device };
   if (mode === 'assertion') {
     const failed = await assertInstallation(request, env, loaded.device, body);
     if (failed) return { response: failed };
+  }
+  if (loaded.kind === 'provider') {
+    if (new URL(request.url).pathname === '/d/session') return { response: reply({ code: 'provider_revoked' }, 401) };
+    return { response: empty(401) };
   }
   return { device: loaded.device };
 }

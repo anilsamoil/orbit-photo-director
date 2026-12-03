@@ -584,9 +584,15 @@ describe('device access', () => {
     expect(applied.status).toBe(200);
     const replay = await call('/d/provider/apple/notifications', { 'content-type': 'text/plain' }, notice, 'POST');
     expect(await replay.json()).toEqual(await applied.json());
-    const withdrawn = await call('/d/session', { authorization: `Bearer ${first.token}` });
+    const bare = await call('/d/session', { authorization: `Bearer ${first.token}` });
+    expect(bare.status).toBe(401);
+    expect(await bare.text()).toBe('');
+    const withdrawn = await protectedCall(first.token, 'GET', '/d/session');
     expect(withdrawn.status).toBe(401);
     expect(await withdrawn.json()).toEqual({ code: 'provider_revoked' });
+    const hidden = await protectedCall(first.token, 'GET', '/d/manifest.json');
+    expect(hidden.status).toBe(401);
+    expect(await hidden.text()).toBe('');
     const replacement = await open('consent-subject');
     const targets = await protectedCall(replacement.token, 'GET', `/d/profiles/${name}/targets`);
     expect(await targets.json()).toEqual({ targets: [{ id: 'personal:kept', name: 'Kept', lat: 0, lon: 0 }] });
