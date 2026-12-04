@@ -1,8 +1,7 @@
 import type * as maplibregl from 'maplibre-gl';
 
-import { geoIRFrameFromUrl } from '../../../tile-precache';
 import type { LngLat, Point } from '../../map-core/geometry';
-import type { Hit, LayerEvents, LayerTap, RasterTileRef, Tap, VendorEvents } from '../../map-core/vendor-map';
+import type { Hit, LayerEvents, LayerTap, Tap, VendorEvents } from '../../map-core/vendor-map';
 
 type Handler<T> = (payload: T) => void;
 
@@ -32,33 +31,6 @@ function tileLoaded(event: unknown): boolean {
   return (event as { tile?: { state?: string } } | undefined)?.tile?.state === 'loaded';
 }
 
-function tileRefOf(event: unknown): RasterTileRef | undefined {
-  const record = event as {
-    coord?: { canonical?: { z?: number; x?: number; y?: number }; wrap?: number };
-    tile?: { tileID?: { canonical?: { z?: number; x?: number; y?: number }; wrap?: number } };
-  } | undefined;
-  const id = record?.coord ?? record?.tile?.tileID;
-  const canonical = id?.canonical;
-  const z = canonical?.z;
-  const x = canonical?.x;
-  const y = canonical?.y;
-  if (z === undefined || x === undefined || y === undefined) return undefined;
-  if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) return undefined;
-  return { z, x, y, wrap: id?.wrap ?? 0 };
-}
-
-function frameOf(event: unknown): string | undefined {
-  const url = (event as { error?: { url?: string } } | undefined)?.error?.url;
-  if (!url) return undefined;
-  return geoIRFrameFromUrl(url) ?? undefined;
-}
-
-function tileFields(event: unknown): { tile?: RasterTileRef; frame?: string } {
-  const tile = tileRefOf(event);
-  const frame = frameOf(event);
-  return { ...(tile ? { tile } : {}), ...(frame ? { frame } : {}) };
-}
-
 /** Wrap a domain handler as the MapLibre listener for `event`. The return
  *  value is what to pass to `map.on` and, later, `map.off`. */
 export function mapListener<K extends keyof VendorEvents>(
@@ -82,16 +54,9 @@ export function mapListener<K extends keyof VendorEvents>(
     case 'rotatestart':
       return ((e: { originalEvent?: unknown } | undefined) => deliver({ byUser: Boolean(e?.originalEvent) })) as maplibregl.Listener;
     case 'error':
-      return ((e: unknown) => deliver({
-        sourceId: sourceIdOf(e),
-        ...tileFields(e),
-      })) as maplibregl.Listener;
+      return ((e: unknown) => deliver({ sourceId: sourceIdOf(e) })) as maplibregl.Listener;
     case 'data':
-      return ((e: unknown) => deliver({
-        sourceId: sourceIdOf(e),
-        tileLoaded: tileLoaded(e),
-        ...tileFields(e),
-      })) as maplibregl.Listener;
+      return ((e: unknown) => deliver({ sourceId: sourceIdOf(e), tileLoaded: tileLoaded(e) })) as maplibregl.Listener;
     default:
       return () => deliver(undefined);
   }

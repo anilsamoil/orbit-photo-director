@@ -367,22 +367,6 @@ export function geoIRSourcesForCoveringTiles(
   return sources.filter((source) => ids.has(source.id));
 }
 
-/** Frame instant painted into a GIBS or pinned RealEarth tile URL.
- *  The GIBS time is often still percent-encoded inside a geo-ir request. */
-export function geoIRFrameFromUrl(url: string): string | null {
-  let decoded = url;
-  try {
-    decoded = decodeURIComponent(url);
-  } catch {
-    decoded = url;
-  }
-  const gibs = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(decoded);
-  if (gibs?.[1]) return gibs[1];
-  const pinned = /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:&|$)/.exec(decoded);
-  if (!pinned) return null;
-  return `${pinned[1]}-${pinned[2]}-${pinned[3]}T${pinned[4]}:${pinned[5]}:${pinned[6]}Z`;
-}
-
 export const GEO_IR_TILE_PROTOCOL = 'geo-ir';
 
 /** Painted tiles go through the geo-ir protocol, which serves the upstream

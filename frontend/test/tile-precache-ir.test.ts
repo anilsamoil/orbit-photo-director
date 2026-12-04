@@ -12,7 +12,6 @@ import {
   GEO_IR_SOURCES,
   floorTo10MinIso,
   geoIROwner,
-  geoIRFrameFromUrl,
   geoIRSourcesCovering,
   geoIRSourceForCoveringTile,
   geoIRTileCenterLon,
@@ -88,12 +87,6 @@ describe('geoIRSourceForCoveringTile', () => {
     const center = lat((row + 0.5) / n);
     expect(center).toBeGreaterThan(70);
     expect(geoIRSourceForCoveringTile({ z: 3, x: 2, y: row })?.id).toBe('goes-east');
-  });
-
-  it('reads a GIBS frame out of a percent-encoded geo-ir request', () => {
-    const upstream = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/2/1/1.png';
-    const request = `geo-ir://goes-east/2/1/1?u=${encodeURIComponent(upstream)}`;
-    expect(geoIRFrameFromUrl(request)).toBe('2026-05-04T11:40:00Z');
   });
 });
 
