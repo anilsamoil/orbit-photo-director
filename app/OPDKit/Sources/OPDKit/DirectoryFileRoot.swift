@@ -198,15 +198,24 @@ private enum FileIO {
     if (info.st_mode & S_IFMT) != S_IFREG { throw StoreFailure.io("not-regular") }
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 65536)
-    while true {
-      let count = DarwinOrGlibc.read(fd, &buffer, buffer.count)
+    while data.count <= maximumBytes {
+      if data.count == maximumBytes {
+        let extra = DarwinOrGlibc.read(fd, &buffer, 1)
+        if extra < 0 {
+          if errno == EINTR { continue }
+          throw StoreFailure.io("read")
+        }
+        if extra > 0 { throw StoreFailure.io("size") }
+        break
+      }
+      let room = maximumBytes - data.count
+      let count = DarwinOrGlibc.read(fd, &buffer, min(buffer.count, room))
       if count == 0 { break }
       if count < 0 {
         if errno == EINTR { continue }
         throw StoreFailure.io("read")
       }
       data.append(buffer, count: count)
-      if data.count > maximumBytes { throw StoreFailure.io("size") }
     }
     return data
   }
@@ -313,14 +322,17 @@ private enum FileIO {
       }
       var written = 0
       while written < raw.count {
-        let count = DarwinOrGlibc.write(fd, base.advanced(by: written), raw.count - written)
+        if written >= maximumBytes { throw StoreFailure.io("size") }
+        let room = maximumBytes - written
+        let count = DarwinOrGlibc.write(fd, base.advanced(by: written), min(raw.count - written, room))
         if count < 0 {
           if errno == EINTR { continue }
           throw StoreFailure.io("write")
         }
+        if count == 0 { throw StoreFailure.io("write") }
         written += count
-        if written > maximumBytes { throw StoreFailure.io("size") }
       }
+      if written > maximumBytes { throw StoreFailure.io("size") }
     }
   }
 
@@ -405,6 +417,7 @@ private enum FileIO {
     defer { _ = close(fd) }
     try probe.emit(.beforeDirectorySync(relative))
     if fsync(fd) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
+    try probe.emit(.syncedDirectory(relative))
   }
 
   static func errnoName(_ code: Int32, missing: String) -> String {

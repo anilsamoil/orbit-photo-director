@@ -11,6 +11,7 @@ public actor PlanStore {
   private var liveRevision: [String: String] = [:]
   private var afterSeal: (@Sendable (String) -> Void)?
   private var pendingAccountRemoval: String?
+  private var directorySyncOwed: Set<String> = []
 
   public init(root: DirectoryFileRoot, clock: any OPDClock) {
     files = root
@@ -137,9 +138,9 @@ public actor PlanStore {
     )
   }
 
-  func prepareForSync(account: AccountID) throws {
+  func prepareForSync(account: AccountID?) throws {
     try load()
-    sweepTemps(account)
+    if let account { sweepTemps(account) }
   }
 
   func boundRevision(account: AccountID, profile: ProfileID) -> String? {
@@ -149,19 +150,19 @@ public actor PlanStore {
 
   func admitSync() throws -> Admission {
     guard files.protectedStorageAvailable() else { return .deferred }
-    try load()
+    try prepareForSync(account: state.accountID)
     guard let account = state.accountID, let profile = state.profileID else { return .noSession }
     guard !state.revision.isEmpty, !state.removed else {
       return .noSession
     }
     if try files.exists(AccountLayout.pause(account)) { return .paused(state.token) }
     if let until = try backoffUntil(account), clock.now() < until { return .backedOff(until, state.token) }
-    try prepareForSync(account: account)
+    let revision = state.revision
     nextAttempt += 1
     let attempt = AttemptID(raw: nextAttempt, id: UUID().uuidString.lowercased())
     live[account.rawValue] = attempt
-    liveRevision[account.rawValue] = state.revision
-    return .started(attempt, state.token, account, profile, state.revision)
+    liveRevision[account.rawValue] = revision
+    return .started(attempt, state.token, account, profile, revision)
   }
 
   func publish(
@@ -218,7 +219,11 @@ public actor PlanStore {
       payload: payload
     )
     if try planBytesMatch(account, sealed) {
-      try files.syncParent(of: AccountLayout.planFile(account))
+      if directorySyncOwed.contains(account.rawValue) {
+        guard try finishDirectorySync(account) else {
+          return .rejected(PlanRejection(reason: "directory-sync", updateNeeded: true, backsOff: false))
+        }
+      }
       finishAttempt(account, attempt)
       try? files.remove(AccountLayout.diagnostic(account))
       try? files.remove(AccountLayout.backoff(account))
@@ -235,7 +240,13 @@ public actor PlanStore {
       try? files.remove(temp)
       return state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
     }
-    try files.renameOver(temp, onto: AccountLayout.planFile(account))
+    do {
+      try files.renameOver(temp, onto: AccountLayout.planFile(account))
+    } catch {
+      directorySyncOwed.insert(account.rawValue)
+      throw error
+    }
+    directorySyncOwed.remove(account.rawValue)
     finishAttempt(account, attempt)
     try? files.remove(AccountLayout.diagnostic(account))
     try? files.remove(AccountLayout.backoff(account))
@@ -301,6 +312,17 @@ public actor PlanStore {
     let path = AccountLayout.planFile(account)
     guard try files.exists(path) else { return }
     try quarantine(path)
+  }
+
+  private func finishDirectorySync(_ account: AccountID) throws -> Bool {
+    do {
+      try files.syncParent(of: AccountLayout.planFile(account))
+    } catch {
+      directorySyncOwed.insert(account.rawValue)
+      return false
+    }
+    directorySyncOwed.remove(account.rawValue)
+    return true
   }
 
   private func clearHold(_ account: AccountID) throws {

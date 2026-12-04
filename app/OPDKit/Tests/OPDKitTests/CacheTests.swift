@@ -143,7 +143,7 @@ func stagedSealBytesAreReadBackBeforeInstall() async throws {
   #expect(try await engine.sync(.timer) == .installed(second.version, activation: 2))
 }
 
-@Test("an own-profile revision blocks the previous bytes and cleanup resumes")
+@Test("a revision change during sync discards that attempt and serves no plan")
 func ownProfileRevisionIsAReadFence() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -175,7 +175,7 @@ func ownProfileRevisionIsAReadFence() async throws {
   _ = file
 }
 
-@Test("sign-out cancels an in-flight sync and ignores a marker for an older session")
+@Test("sign-out discards an in-flight sync and a reopened store stays signed out")
 func signOutCancelsBeforeIOAndIgnoresAStaleMarker() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -199,7 +199,7 @@ func signOutCancelsBeforeIOAndIgnoresAStaleMarker() async throws {
   #expect(!FileManager.default.fileExists(atPath: opened.url.appendingPathComponent(AccountLayout.trashDirectory).path))
 }
 
-@Test("a fault at rename and at directory sync stop on different plan files")
+@Test("a rename fault keeps the previous plan and a directory-sync fault leaves the new plan")
 func commitRenameAndDirectorySyncRestartSeparately() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")

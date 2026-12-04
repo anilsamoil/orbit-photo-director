@@ -138,7 +138,7 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   #expect(try await reopened.readPlan(for: account)?.plan.version == current.version)
 }
 
-@Test("stopping between every install step keeps a complete verified plan")
+@Test("a fault before the plan rename leaves the previous plan and a fault after the rename leaves the new plan")
 func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
@@ -226,7 +226,7 @@ func retentionKeepsCarriedProfilesAndTheOutbox() async throws {
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == body)
   } else {
-    Issue.record("carried profile generation was collected")
+    Issue.record("the installed profile bytes were not the last download")
   }
   #expect(try Data(contentsOf: outbox) == Data("pending".utf8))
   let upper = try requireAccount("Ab")

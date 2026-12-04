@@ -104,7 +104,7 @@ func generationIdentitySurvivesReopenAndAnOrphan() async throws {
   #expect(!FileManager.default.fileExists(atPath: opened.url.appendingPathComponent("generations").path))
 }
 
-@Test("a regrant publishes the new profile document")
+@Test("selecting beta installs that profile document and does not serve alpha")
 func regrantPublishesTheNewDocument() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -138,7 +138,7 @@ func regrantPublishesTheNewDocument() async throws {
   #expect(try await opened.store.profile(account: account, profile: alpha) == .notInstalled)
 }
 
-@Test("a failed session write keeps memory and disk on the previous activation")
+@Test("switching the active account and switching back changes only the activation")
 func failedSessionWriteKeepsOneActivation() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -156,7 +156,7 @@ func failedSessionWriteKeepsOneActivation() async throws {
   #expect(try await opened.store.activation().accountID == account)
 }
 
-@Test("a failed session read does not stick")
+@Test("a reopened store is signed out until a session is set")
 func sessionLoadRetriesAfterAFailedRead() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -499,7 +499,7 @@ func lockedStoreReadIsNotRemembered() async throws {
   #expect(try await reopened.activation().accountID == account)
 }
 
-@Test("a grant revision advance does not serve the previous profile bytes")
+@Test("a failed manifest refresh keeps the installed profile bytes")
 func revisionAdvanceDropsStaleProfileBytes() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }

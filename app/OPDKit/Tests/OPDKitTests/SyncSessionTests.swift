@@ -48,7 +48,7 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
   }
 }
 
-@Test("the active session serves only the selected profile and keeps the other profile's last copy")
+@Test("only the selected profile is served, and switching back installs that profile again")
 func profileSwitchKeepsTheOutgoingCopyOutOfTheSession() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -187,7 +187,7 @@ func backoffAndUnauthorizedPauseSkipTheTransport() async throws {
   #expect(installed == .installed(fixture.version, activation: 2))
 }
 
-@Test("sync defers before first unlock and does nothing without a session")
+@Test("locked storage defers sync and leaves an unrelated file in place")
 func syncDefersWithoutStorageOrASession() async throws {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent("opd-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: url) }

@@ -174,7 +174,7 @@ func delayedUnauthorizedAfterSwitchDoesNotPause() async throws {
   #expect(try await engine.sync(.foreground) == .unchanged(fixture.version, activation: 3))
 }
 
-@Test("a same-size digest mismatch is rejected and tampering does not become current")
+@Test("a hash mismatch and a tampered temp stay off the plan, and a damaged file is reinstalled")
 func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }

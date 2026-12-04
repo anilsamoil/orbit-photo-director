@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -306,4 +307,76 @@ func failedWriteDoesNotBlockALaterWrite() throws {
   }
   try opened.root.write(Data("b".utf8), to: "accounts/bb/note")
   #expect(try opened.root.read("accounts/bb/note") == Data("b".utf8))
+}
+
+@Test("a retry after a failed plan rename returns unchanged only after the directory sync")
+func unchangedWaitsUntilTheDirectorySyncSucceeds() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let older = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  await transport.prepare(older, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(newer, account: account, profile: profile)
+  opened.root.probe.set { event in
+    if case .beforeDirectorySync(let path) = event, path.hasSuffix("/plan.bin") { throw InstallInterruption() }
+  }
+  await #expect(throws: InstallInterruption.self) {
+    _ = try await engine.sync(.timer)
+  }
+  let synced = Mutex(false)
+  opened.root.probe.set { event in
+    if case .syncedDirectory(let path) = event, path == AccountLayout.accountDirectory(account) {
+      synced.withLock { $0 = true }
+    }
+  }
+  #expect(try await engine.sync(.foreground) == .unchanged(newer.version, activation: 1))
+  #expect(synced.withLock { $0 })
+}
+
+@Test("a revision update clears the pause and the backoff")
+func revisionUpdateClearsPauseAndBackoff() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  guard case .started(let attempt, let token, _, _, _) = try await opened.store.admitSync() else {
+    Issue.record("the attempt was not admitted")
+    return
+  }
+  #expect(try await opened.store.pauseAttempt(attempt, token, account) == .applied)
+  try opened.root.write(Data(#"{"failureCount":1,"nextAttemptAt":9999999999999}"#.utf8), to: AccountLayout.backoff(account))
+  let activation = try await opened.store.activation().token
+  try await opened.store.setOwnProfiles([profile: "2"], activation: activation)
+  #expect(try opened.root.exists(AccountLayout.pause(account)) == false)
+  #expect(try opened.root.exists(AccountLayout.backoff(account)) == false)
+  await transport.prepare(fixture, account: account, profile: profile)
+  #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: activation))
+}
+
+@Test("reopen removes a hidden UUID temp file")
+func reopenRemovesTheHiddenUUIDTemp() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let hidden = ".\(UUID().uuidString).tmp"
+  try opened.root.write(Data("temp".utf8), to: "\(AccountLayout.accountDirectory(account))/\(hidden)")
+  #expect(AccountLayout.isHiddenTemp(hidden))
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  _ = try await reopened.activation()
+  #expect(try opened.root.exists("\(AccountLayout.accountDirectory(account))/\(hidden)") == false)
 }

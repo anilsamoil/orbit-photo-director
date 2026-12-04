@@ -48,8 +48,14 @@ public enum AccountLayout {
   }
 
   static func isHiddenTemp(_ name: String) -> Bool {
-    guard name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
-    return isTrashName(String(name.dropFirst().dropLast(".tmp".count)).lowercased())
+    guard name.count == 41, name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
+    let body = name.dropFirst().dropLast(4)
+    let parts = body.split(separator: "-", omittingEmptySubsequences: false)
+    let lengths = [8, 4, 4, 4, 12]
+    guard parts.count == lengths.count else { return false }
+    return zip(parts, lengths).allSatisfy { part, length in
+      part.count == length && part.allSatisfy(\.isHexDigit)
+    }
   }
 
   static func isTrashName(_ name: String) -> Bool {
