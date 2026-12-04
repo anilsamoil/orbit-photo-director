@@ -1,0 +1,226 @@
+import catalogue from './tile-layers.json' with { type: 'json' };
+
+export type StoragePolicy = 'baseline' | 'earth-pack' | 'detail' | 'durable' | 'session' | 'online';
+export type HostKind = 'browser' | 'ios';
+
+export interface TileLayer {
+  id: string;
+  url: string | null;
+  attribution: string;
+  storage_policy: StoragePolicy;
+  bundling_allowed: boolean;
+  enabled_on_ios: boolean;
+  minzoom?: number | null;
+  maxzoom?: number | null;
+  notes?: string;
+}
+
+export const layers = catalogue.layers as TileLayer[];
+
+const PROSE_BLOCKS: ReadonlyArray<readonly [string, string]> = [
+  ['celestrak.org', 'no CelesTrak request'],
+  ['himawari8-dl.nict.go.jp', 'himawari8-dl.nict.go.jp'],
+  ['view.eumetsat.int', 'view.eumetsat.int'],
+  ['msg_fes:ir108', 'msg_fes:ir108'],
+  ['nominatim.openstreetmap.org', 'Omitted on iOS'],
+  ['live.ariss.org', 'ARISS'],
+  ['api.wheretheiss.at', 'Where The ISS At'],
+];
+
+export function hostKind(): HostKind {
+  const platform = (globalThis as { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.();
+  return platform === 'ios' ? 'ios' : 'browser';
+}
+
+export function mayBundle(layer: TileLayer): boolean {
+  return layer.bundling_allowed;
+}
+
+export function mayPrefetch(layer: TileLayer): boolean {
+  return layer.storage_policy !== 'online';
+}
+
+export function mayPersist(layer: TileLayer): boolean {
+  return layer.storage_policy === 'durable'
+    || layer.storage_policy === 'detail'
+    || layer.storage_policy === 'earth-pack';
+}
+
+export function sessionOnly(layer: TileLayer): boolean {
+  return layer.storage_policy === 'session' && layer.bundling_allowed === false;
+}
+
+export function baselineMembers(rows: readonly TileLayer[] = layers): TileLayer[] {
+  return rows.filter((layer) => layer.storage_policy === 'baseline' && layer.bundling_allowed && layer.enabled_on_ios);
+}
+
+export function layerById(id: string): TileLayer | undefined {
+  return layers.find((layer) => layer.id === id);
+}
+
+export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
+  const filled = rows.find((layer) => {
+    if (!layer.url) return false;
+    const zoom = filledZoom(url, layer.url);
+    return zoom !== undefined && zoomFits(layer, zoom);
+  });
+  if (filled) return filled;
+  return rows.find((layer) => layer.url !== null && layer.url === url);
+}
+
+export function catalogueTileTemplate(id: string): string {
+  const url = layerById(id)?.url;
+  if (!url) throw new Error(`catalogue row ${id} has no url`);
+  return url;
+}
+
+export function fillCatalogueTile(id: string, z: number, x: number, y: number): string {
+  return catalogueTileTemplate(id)
+    .replaceAll('{z}', String(z))
+    .replaceAll('{x}', String(x))
+    .replaceAll('{y}', String(y));
+}
+
+export function gibsAcknowledgement(): string {
+  const text = layerById('blue-marble-baseline')?.attribution ?? '';
+  const marker = ' Blue Marble';
+  const end = text.indexOf(marker);
+  return end > 0 ? text.slice(0, end) : text;
+}
+
+const GIBS_CREDIT_IDS = new Set([
+  'black-marble-2016-baseline',
+  'gibs-viirs-true-color',
+  'gibs-goes-east-ir',
+  'gibs-goes-west-ir',
+]);
+
+export function surfaceCredit(ids: readonly string[], host: HostKind): string {
+  if (host !== 'ios') return '';
+  const parts = ids
+    .map((id) => layerById(id)?.attribution ?? '')
+    .filter((text) => text.length > 0);
+  if (ids.some((id) => GIBS_CREDIT_IDS.has(id))) {
+    const acknowledgement = gibsAcknowledgement();
+    if (acknowledgement && !parts.some((part) => part.includes(acknowledgement))) {
+      parts.push(acknowledgement);
+    }
+  }
+  return parts.join(' ');
+}
+
+export function shownAttribution(id: string, browserText: string, host: HostKind = hostKind()): string {
+  const credit = surfaceCredit([id], host);
+  return credit || browserText;
+}
+
+export function admittedTileUrl(url: string, host: HostKind = hostKind()): string {
+  if (host !== 'ios' || !/^https?:/i.test(url)) return url;
+  const layer = layerForUrl(url);
+  if (!layer || !layer.enabled_on_ios) throw new Error('tile not admitted');
+  return url;
+}
+
+export function restrictedCloudSource(source: string | undefined): boolean {
+  if (!source) return false;
+  const token = source.toLowerCase();
+  return token === 'meteosat-ir108'
+    || token === 'himawari-nict'
+    || token.includes('nict')
+    || token.includes('eumetsat');
+}
+
+export function showLaunchRows(host: HostKind): boolean {
+  return host !== 'ios';
+}
+
+export function showLightningSource(source: string, host: HostKind): boolean {
+  return !(host === 'ios' && source === 'blitzortung');
+}
+
+export function presentPass<T extends {
+  cloud_source?: string;
+  cloud_fraction?: number;
+  score?: number;
+  lightning_source?: string;
+  lightning_potential?: number;
+  flash_rate_per_min?: number;
+}>(pass: T, host: HostKind): T {
+  if (host !== 'ios') return pass;
+  const next: T = { ...pass };
+  if (restrictedCloudSource(pass.cloud_source)) {
+    delete next.score;
+    delete next.cloud_fraction;
+  }
+  if (pass.lightning_source === 'blitzortung') {
+    delete next.lightning_source;
+    delete next.lightning_potential;
+    delete next.flash_rate_per_min;
+  }
+  return next;
+}
+
+export function presentPasses<T extends Parameters<typeof presentPass>[0]>(passes: readonly T[], host: HostKind = hostKind()): T[] {
+  return passes.map((pass) => presentPass(pass, host));
+}
+
+function filledZoom(url: string, template: string): number | undefined {
+  const parts = template.split(/(\{[a-z]+\})/gi);
+  let end = parts.length;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    if (/^\{[xyz]\}$/i.test(parts[index] ?? '')) {
+      end = index + 1;
+      break;
+    }
+  }
+  const names: string[] = [];
+  const pattern = parts.slice(0, end).map((part) => {
+    const slot = part.match(/^\{([a-z]+)\}$/i);
+    if (!slot) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const name = (slot[1] ?? '').toLowerCase();
+    names.push(name);
+    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
+  }).join('');
+  const matched = new RegExp(`^${pattern}(?:$|[.?&#])`).exec(url);
+  if (!matched) return undefined;
+  const zoomAt = names.indexOf('z');
+  if (zoomAt < 0) return undefined;
+  return Number(matched[zoomAt + 1]);
+}
+
+function zoomFits(layer: TileLayer, zoom: number | undefined): boolean {
+  if (zoom === undefined) return true;
+  const min = layer.minzoom ?? 0;
+  const max = layer.maxzoom;
+  return zoom >= min && (max == null || zoom <= max);
+}
+
+export function productEnabled(productId: string, host: HostKind): boolean {
+  if (host === 'browser') return true;
+  const matches = layers.filter((layer) => layer.url?.includes(productId));
+  return matches.length > 0 && matches.every((layer) => layer.enabled_on_ios);
+}
+
+export function retainPrecacheUrl(url: string, host: HostKind): boolean {
+  if (host === 'browser') return true;
+  const layer = layerForUrl(url);
+  if (!layer || !layer.enabled_on_ios) return false;
+  return mayPrefetch(layer) && mayPersist(layer);
+}
+
+export function iosMayRequest(url: string, host: HostKind = hostKind()): boolean {
+  if (host !== 'ios') return true;
+  const layer = layerForUrl(url);
+  if (layer && !layer.enabled_on_ios) return false;
+  for (const row of layers) {
+    if (row.enabled_on_ios || !row.url) continue;
+    const token = uniqueSegment(row.url);
+    if (token && url.includes(token)) return false;
+  }
+  return PROSE_BLOCKS.every(([marker]) => !url.includes(marker));
+}
+
+function uniqueSegment(template: string): string | undefined {
+  const segments = template.split(/[/?=&]+/).filter((part) => part.length > 6 && !part.includes('{') && !part.includes(':'));
+  return segments.find((part) => layers.filter((row) => row.url?.includes(part)).length === 1);
+}

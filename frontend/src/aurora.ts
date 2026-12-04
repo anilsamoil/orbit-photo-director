@@ -1,3 +1,5 @@
+import { hostKind, surfaceCredit } from './host/catalogue';
+
 /** Aurora (Kp index) topbar widget — V4-P2 v1.
  *
  *  Operator context: Chris Williams (ISS, 8-month mission) visits NOAA
@@ -111,7 +113,20 @@ export function renderKpWidget(state: KpData | null, container: HTMLElement): vo
     state.age_min < 60
       ? `${state.age_min}m ago`
       : `${Math.floor(state.age_min / 60)}h ${state.age_min % 60}m ago`;
-  container.title = `Kp ${state.kp.toFixed(1)} · updated ${ageNote} · click for SWPC dashboard`;
+  const kpTitle = `Kp ${state.kp.toFixed(1)} · updated ${ageNote} · click for SWPC dashboard`;
+  const kpCredit = surfaceCredit(['noaa-swpc'], hostKind());
+  container.title = kpTitle;
+  let credit = container.querySelector<HTMLElement>('.kp-credit');
+  if (kpCredit) {
+    if (!credit) {
+      credit = document.createElement('p');
+      credit.className = 'kp-credit';
+      container.append(credit);
+    }
+    credit.textContent = kpCredit;
+  } else {
+    credit?.remove();
+  }
 }
 
 /** One-time wiring: attach the click handler that opens SWPC. Called

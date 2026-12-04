@@ -1,0 +1,175 @@
+"""Lockcheck reject cases. Fixtures only. The pack builder is W-40(b)."""
+
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+
+from app.tiles.lockcheck import check_lock
+
+SENTINEL = "FIXTURE-NOT-A-LICENCE"
+
+
+def _sha(blob: bytes) -> str:
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _document(output: bytes, source: bytes, **overrides: object) -> dict:
+    asset = {
+        "bytes": len(output),
+        "id": "blue-marble",
+        "license": SENTINEL,
+        "path": "blue-marble.mbtiles",
+        "role": "raster",
+        "sha256": _sha(output),
+        "source_path": "blue-marble.source",
+        "source_sha256": _sha(source),
+    }
+    asset.update(overrides)
+    return {
+        "assets": [asset],
+        "grid": "xyz",
+        "pack": "baseline",
+        "row_order": "tms",
+        "schema": 1,
+        "tile_px": 256,
+        "zoom": {"max": 5, "min": 0},
+    }
+
+
+def _write(out: Path, document: dict, output: bytes, source: bytes) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    path = document["assets"][0]["path"]
+    source_path = document["assets"][0]["source_path"]
+    if isinstance(path, str) and not path.startswith("/") and ".." not in Path(path).parts:
+        (out / path).write_bytes(output)
+    if isinstance(source_path, str):
+        (out / source_path).write_bytes(source)
+    lock_path = out / "pack.lock.json"
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    return lock_path
+
+
+def _catalogue(directory: Path, license_text: str = SENTINEL) -> Path:
+    path = directory / "tile-layers.json"
+    path.write_text(
+        json.dumps(
+            {
+                "layers": [
+                    {
+                        "id": "blue-marble",
+                        "url": "https://example.test/{z}/{y}/{x}.png",
+                        "minzoom": 0,
+                        "maxzoom": 5,
+                        "attribution": SENTINEL,
+                        "storage_policy": "baseline",
+                        "license": license_text,
+                        "terms_url": "https://example.test/terms",
+                        "retrieved": "2026-01-01",
+                        "bundling_allowed": True,
+                        "enabled_on_ios": True,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def _sqlite_license(path: Path, license_text: str) -> None:
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+    connection.execute("INSERT INTO metadata (name, value) VALUES ('license', ?)", (license_text,))
+    connection.commit()
+    connection.close()
+
+
+def test_a_fixture_lock_passes(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    lock_path = _write(out, _document(output, source), output, source)
+    assert check_lock(lock_path) == []
+
+
+def test_lock_rejects_a_missing_output_and_a_bad_source(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    lock_path = _write(out, _document(output, source), output, source)
+    (out / "blue-marble.mbtiles").unlink()
+    assert check_lock(lock_path) == ["missing-file"]
+    (out / "blue-marble.mbtiles").write_bytes(output)
+    blob = bytearray(source)
+    blob[-1] ^= 0x01
+    (out / "blue-marble.source").write_bytes(blob)
+    assert "source-mismatch" in check_lock(lock_path)
+
+
+def test_lock_rejects_nested_and_alternate_extension_files(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    lock_path = _write(out, _document(output, source), output, source)
+    nested = out / "nested"
+    nested.mkdir()
+    (nested / "himawari.mbtiles").write_bytes(b"extra")
+    (out / "himawari.png").write_bytes(b"png")
+    assert "unlisted-file" in check_lock(lock_path)
+
+
+def test_lock_rejects_a_role_mismatch_and_an_unsafe_path(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    document = _document(output, source, role="vector")
+    lock_path = _write(out, document, output, source)
+    assert "role-mismatch" in check_lock(lock_path)
+    document["assets"][0]["role"] = "raster"
+    document["assets"][0]["path"] = "../blue-marble.mbtiles"
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert "unsafe-path" in check_lock(lock_path)
+    document["assets"][0]["path"] = "/tmp/blue-marble.mbtiles"
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert "unsafe-path" in check_lock(lock_path)
+
+
+def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:
+    output = bytearray(b"tile-bytes")
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    document = _document(bytes(output), source)
+    lock_path = _write(out, document, bytes(output), source)
+    output[-1] ^= 0x01
+    (out / "blue-marble.mbtiles").write_bytes(output)
+    assert check_lock(lock_path) == ["hash-mismatch"]
+    document["assets"][0]["sha256"] = None
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert check_lock(lock_path) == ["unset-hash"]
+    (out / "gibs-himawari-ir.mbtiles").write_bytes(b"not-a-pack")
+    document["assets"][0]["sha256"] = "a" * 64
+    document["assets"][0]["source_sha256"] = "b" * 64
+    document["assets"][0]["bytes"] = 1
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert "unlisted-file" in check_lock(lock_path)
+
+
+def test_wrong_licence_under_an_approved_id(tmp_path: Path) -> None:
+    output = b"placeholder"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    document = _document(output, source)
+    lock_path = _write(out, document, output, source)
+    tile = out / "blue-marble.mbtiles"
+    tile.unlink()
+    _sqlite_license(tile, SENTINEL)
+    fresh = tile.read_bytes()
+    document["assets"][0]["bytes"] = len(fresh)
+    document["assets"][0]["sha256"] = _sha(fresh)
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    catalogue = _catalogue(tmp_path)
+    assert check_lock(lock_path, catalogue) == []
+    document["assets"][0]["license"] = "not-the-catalogue-licence"
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert "licence-mismatch" in check_lock(lock_path, catalogue)

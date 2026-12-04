@@ -16,7 +16,7 @@
  *    - ISS marker at iss_at_closest (already in PassEntry)
  *    - "X° from nadir" annotation + countdown
  *    - Esri tile failure: gray placeholder + "Imagery unavailable — {error}"
- *    - Attribution: "© Esri, Maxar, Earthstar Geographics" caption
+ *    - Attribution: "Esri, Vantor, Earthstar Geographics, and the GIS User Community"
  *    - Browser HTTP cache only (no prefetch, no SW pre-cache for v1)
  *
  *  Design surface: a single exported `renderPassThumbnail(pass, track)` that
@@ -29,6 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
+import { fillCatalogueTile, hostKind, layerById, surfaceCredit } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -59,7 +60,7 @@ export const PASS_SAMPLE_STEP_SECONDS = 30;
 /** Build the Esri World Imagery tile URL for a (z, x, y) triple.
  *  Same source as the main Map tab's clouds-off basemap (visual consistency). */
 export function esriImageryTileUrl(z: number, x: number, y: number): string {
-  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+  return fillCatalogueTile('esri-world-imagery', z, x, y);
 }
 
 /** Build the Esri reference-labels tile URL (place names + boundaries +
@@ -67,7 +68,7 @@ export function esriImageryTileUrl(z: number, x: number, y: number): string {
  *  🏷️ labels overlay. Composited as a transparent layer over the imagery
  *  tile so the operator can name what they're looking at. */
 export function esriReferenceTileUrl(z: number, x: number, y: number): string {
-  return `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`;
+  return fillCatalogueTile('esri-reference-labels', z, x, y);
 }
 
 /** Convert (lon, lat) → fractional (x, y) tile coordinates at zoom z.
@@ -413,8 +414,11 @@ export function renderPassThumbnail(
   // Esri attribution (ToS requirement; free-tier non-commercial use).
   const attr = document.createElement('div');
   attr.className = 'pass-thumbnail-attribution';
-  attr.textContent = '© Esri, Maxar, Earthstar Geographics';
+  const imageryCredit = layerById('esri-world-imagery')!.attribution;
+  const plainCredit = 'Esri, Vantor, Earthstar Geographics, and the GIS User Community';
+  attr.textContent = imageryCredit.includes(plainCredit) ? plainCredit : imageryCredit;
   wrap.appendChild(attr);
+  const labelsCredit = surfaceCredit(['esri-reference-labels'], hostKind());
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the
   // 256px thumbnail box, not a child — .pass-thumbnail is overflow:hidden
@@ -435,6 +439,12 @@ export function renderPassThumbnail(
   top.appendChild(wrap);
   top.appendChild(renderWxColumn(pass));
   panel.appendChild(top);
+  if (labelsCredit) {
+    const labels = document.createElement('p');
+    labels.className = 'pass-thumbnail-labels-attribution';
+    labels.textContent = labelsCredit;
+    panel.appendChild(labels);
+  }
   if (rows.length > 0) renderConditionBlock(rows, panel);
   return panel;
 }

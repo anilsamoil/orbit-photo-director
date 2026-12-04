@@ -16,6 +16,8 @@
  *  click through to the SWPC sun page if they want it directly.
  */
 
+import { hostKind, surfaceCredit } from './host/catalogue';
+
 // NASA SDO publishes the HMI continuum image (visible-light sun disk
 // with sunspots) at this stable path. The SWPC mirror that previously
 // served the same image at /animations/sdo-hmiif/latest.jpg started
@@ -41,7 +43,9 @@ export function initSunWidget(el: HTMLElement): void {
   el.setAttribute('role', 'button');
   el.setAttribute('tabindex', '0');
   el.setAttribute('aria-label', 'Sun image (sunspots)');
-  el.title = 'Latest sun (SDO HMI continuum) — click for SWPC dashboard';
+  const sunTitle = 'Latest sun (SDO HMI continuum) — click for SWPC dashboard';
+  const sunCredit = surfaceCredit(['nasa-sdo'], hostKind());
+  el.title = sunTitle;
 
   const img = document.createElement('img');
   img.className = 'sun-thumb';
@@ -59,7 +63,11 @@ export function initSunWidget(el: HTMLElement): void {
     el.hidden = true;
   };
 
-  el.replaceChildren(img);
+  const credit = document.createElement('p');
+  credit.className = 'sun-credit';
+  credit.textContent = sunCredit;
+  credit.hidden = sunCredit.length === 0;
+  el.replaceChildren(img, credit);
 
   const open = () => {
     window.open(SWPC_SUN_DASHBOARD_URL, '_blank', 'noopener,noreferrer');
