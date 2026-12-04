@@ -13,10 +13,19 @@ export function readGeoIRTileRequest(url: string): { sourceId: string; z: number
   } catch {
     return null;
   }
-  const [sourceId, z, x, y] = parsed.pathname.split('/').filter((part) => part.length > 0);
+  const parts = parsed.pathname.split('/').filter((part) => part.length > 0);
+  if (parts.length !== 4) return null;
+  const [sourceId, z, x, y] = parts;
   const upstream = parsed.searchParams.get('u');
   if (!sourceId || z === undefined || x === undefined || y === undefined || !upstream) return null;
   if (!/^\d+$/.test(z) || !/^-?\d+$/.test(x) || !/^-?\d+$/.test(y)) return null;
+  let upstreamUrl: URL;
+  try {
+    upstreamUrl = new URL(upstream);
+  } catch {
+    return null;
+  }
+  if (upstreamUrl.protocol !== 'https:' && upstreamUrl.protocol !== 'http:') return null;
   return { sourceId, z: Number(z), x: Number(x), y: Number(y), upstream };
 }
 

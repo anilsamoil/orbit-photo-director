@@ -97,6 +97,26 @@ describe('geo-ir tile protocol', () => {
     await expect(malformed).rejects.not.toBeInstanceOf(AJAXError);
   });
 
+  it('errors on an extra path segment, a u that is not a url, or a non-http u', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    let fetched = false;
+    const handler = createGeoIRTileHandler(async () => {
+      fetched = true;
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    const cases = [
+      `geo-ir://goes-east/3/1/4/extra?u=${encodeURIComponent(upstream)}`,
+      'geo-ir://goes-east/3/1/4?u=not-a-url',
+      `geo-ir://goes-east/3/1/4?u=${encodeURIComponent('ftp://files.example/tile.png')}`,
+    ];
+    for (const url of cases) {
+      const pending = handler({ url }, new AbortController());
+      await expect(pending).rejects.toThrow('missing its source or upstream');
+      await expect(pending).rejects.not.toBeInstanceOf(AJAXError);
+    }
+    expect(fetched).toBe(false);
+  });
+
   it('rejects a pre-aborted request as an abort', async () => {
     const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
     let fetched = false;
