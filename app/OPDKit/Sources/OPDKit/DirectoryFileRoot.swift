@@ -18,14 +18,6 @@ enum DiskEvent: Equatable, Sendable {
   case beforeDirectorySync(String)
 }
 
-final class PendingSync: Sendable {
-  private let paths = Mutex<[String]>([])
-
-  func add(_ path: String) { paths.withLock { if !$0.contains(path) { $0.append(path) } } }
-  func take() -> [String] { paths.withLock { $0 } }
-  func replace(_ paths: [String]) { self.paths.withLock { $0 = paths } }
-}
-
 final class DiskProbe: Sendable {
   private let hook: Mutex<(@Sendable (DiskEvent) throws -> Void)?>
 
@@ -76,7 +68,6 @@ public struct DirectoryFileRoot: Sendable {
   let probe: DiskProbe
   private let availability: StorageGate
   private let directory: RootDirectory
-  private let pendingSync = PendingSync()
 
   public init(root: URL, availability: StorageGate = StorageGate(true)) {
     self.root = root
@@ -99,33 +90,14 @@ public struct DirectoryFileRoot: Sendable {
 
   func write(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
     try requireWritable()
-    try retryPendingSyncs()
-    do {
-      try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
-    } catch {
-      let parent = parentPath(relative)
-      if !parent.isEmpty { pendingSync.add(parent) }
-      throw error
-    }
+    try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
   }
 
-  func retryPendingSyncs() throws {
-    let pending = pendingSync.take()
-    var left: [String] = []
-    for path in pending {
-      do {
-        try FileIO.syncDirectory(rootFD: try rootDescriptor(create: false), relative: path, probe: probe)
-      } catch {
-        left.append(path)
-      }
-    }
-    pendingSync.replace(left)
-    if !left.isEmpty { throw StoreFailure.io("fsync") }
-  }
-
-  private func parentPath(_ relative: String) -> String {
-    let parts = relative.split(separator: "/").map(String.init)
-    return parts.dropLast().joined(separator: "/")
+  func syncParent(of relative: String) throws {
+    try requireWritable()
+    let parent = relative.split(separator: "/").dropLast().map(String.init).joined(separator: "/")
+    guard !parent.isEmpty else { return }
+    try FileIO.syncDirectory(rootFD: try rootDescriptor(create: false), relative: parent, probe: probe)
   }
 
   func read(_ relative: String, maximumBytes: Int = Int.max) throws -> Data {
@@ -233,8 +205,8 @@ private enum FileIO {
         if errno == EINTR { continue }
         throw StoreFailure.io("read")
       }
-      if data.count >= maximumBytes || count > maximumBytes - data.count { throw StoreFailure.io("size") }
       data.append(buffer, count: count)
+      if data.count > maximumBytes { throw StoreFailure.io("size") }
     }
     return data
   }
@@ -291,7 +263,8 @@ private enum FileIO {
         break
       }
       let name = entryName(entry)
-      if name == "." || name == ".." || name.hasPrefix(".") { continue }
+      if name == "." || name == ".." { continue }
+      if name.hasPrefix("."), !AccountLayout.isHiddenTemp(name) { continue }
       names.append(name)
     }
     return names.sorted()
@@ -340,15 +313,13 @@ private enum FileIO {
       }
       var written = 0
       while written < raw.count {
-        if written >= maximumBytes || raw.count - written > maximumBytes - written {
-          throw StoreFailure.io("size")
-        }
         let count = DarwinOrGlibc.write(fd, base.advanced(by: written), raw.count - written)
         if count < 0 {
           if errno == EINTR { continue }
           throw StoreFailure.io("write")
         }
         written += count
+        if written > maximumBytes { throw StoreFailure.io("size") }
       }
     }
   }

@@ -14,11 +14,11 @@ func staleAttemptLeavesTheNewTempFile() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  guard case .started(let stale, let token, _, _) = try await opened.store.admitSync() else {
+  guard case .started(let stale, let token, _, _, _) = try await opened.store.admitSync() else {
     Issue.record("the first attempt was not admitted")
     return
   }
-  guard case .started(let fresh, _, _, _) = try await opened.store.admitSync() else {
+  guard case .started(let fresh, _, _, _, _) = try await opened.store.admitSync() else {
     Issue.record("the second attempt was not admitted")
     return
   }
@@ -48,7 +48,7 @@ func staleUnauthorizedDoesNotPauseTheNewerRevision() async throws {
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  guard case .started(let attempt, let token, _, _) = try await opened.store.admitSync() else {
+  guard case .started(let attempt, let token, _, _, _) = try await opened.store.admitSync() else {
     Issue.record("the attempt was not admitted")
     return
   }
@@ -115,7 +115,7 @@ func nonFilePlanPathIsQuarantined() async throws {
   try FileManager.default.createDirectory(at: plan, withIntermediateDirectories: true)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: try requireProfile("alpha"), revision: "1")
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(!FileManager.default.fileExists(atPath: plan.path))
   let trash = opened.url.appendingPathComponent(AccountLayout.trashDirectory)
   let entries = try FileManager.default.contentsOfDirectory(atPath: trash.path)
@@ -145,7 +145,7 @@ func postCommitBookkeepingCannotFailThePlan() async throws {
     }
   }
   #expect(try await engine.sync(.timer) == .installed(second.version, activation: 1))
-  #expect(try await opened.store.installedPlan(for: account)?.version == second.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == second.version)
 }
 
 @Test("a removal drops the snapshot and the old revision cannot bring it back")
@@ -164,20 +164,18 @@ func removalDropsTheSnapshot() async throws {
   await #expect(throws: StoreFailure.io("activation")) {
     try await opened.store.setOwnProfiles([:], activation: activation &+ 1)
   }
-  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == fixture.version)
   try await opened.store.setOwnProfiles([:], activation: activation)
-  #expect(try await opened.store.installedPlan(for: account) == nil)
-  await #expect(throws: StoreFailure.noPlan) {
-    _ = try await opened.store.artifactBytes(account: account, named: "track")
-  }
+  #expect(try await opened.store.readPlan(for: account)?.plan == nil)
+  #expect(try await opened.store.readPlan(for: account)?.artifacts["track"] == nil)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await opened.store.readPlan(for: account)?.plan == nil)
   #expect(try await engine.sync(.timer) == .noActiveSession)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "2")
   #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 3))
-  let handle = try #require(try await opened.store.readSnapshot(for: account))
+  let handle = try #require(try await opened.store.readPlan(for: account))
   #expect(handle.plan.version == fixture.version)
-  #expect(try handle.artifact(named: "track") == knownTrack)
+  #expect(try handle.artifacts["track"] == knownTrack)
 }
 
 @Test("the encoded-size budget stops a streaming write and read")
@@ -204,7 +202,7 @@ func fifoPlanPathIsQuarantined() async throws {
   try FileManager.default.createDirectory(at: plan.deletingLastPathComponent(), withIntermediateDirectories: true)
   #expect(mkfifo(plan.path, S_IRUSR | S_IWUSR) == 0)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await opened.store.readPlan(for: account)?.plan == nil)
   #expect(!FileManager.default.fileExists(atPath: plan.path))
 }
 
@@ -233,4 +231,79 @@ func reopenSweepsTypedTempsAndTrash() async throws {
   try await reopened.prepareForSync(account: account)
   #expect(try opened.root.exists(AccountLayout.planTemp(account, attempt: 5)) == false)
   #expect(try opened.root.read(AccountLayout.planTemp(other, attempt: 6)) == Data("b".utf8))
+  let hidden = ".\(UUID().uuidString).tmp"
+  try opened.root.write(Data("h".utf8), to: "\(AccountLayout.accountDirectory(account))/\(hidden)")
+  let again = PlanStore(root: opened.root, clock: opened.clock)
+  _ = try await again.activation()
+  #expect(try opened.root.exists("\(AccountLayout.accountDirectory(account))/\(hidden)") == false)
+}
+
+@Test("a sealed plan missing track serves the baseline")
+func sealedPlanMissingTrackServesTheBaseline() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  var object = try #require(try JSONSerialization.jsonObject(with: fixture.manifest) as? [String: Any])
+  var artifacts = try #require(object["artifacts"] as? [String: Any])
+  artifacts.removeValue(forKey: "track")
+  object["artifacts"] = artifacts
+  let manifest = try JSONSerialization.data(withJSONObject: object)
+  let file = try PlanCodec.file(
+    account: account.rawValue,
+    profile: profile.rawValue,
+    revision: "1",
+    removals: [],
+    floor: fixture.version.rawValue,
+    payload: PlanCodec.payload(manifest: manifest, profile: fixture.profile, artifacts: [])
+  )
+  try opened.root.write(file, to: AccountLayout.planFile(account))
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await opened.store.readPlan(for: account) == nil)
+  #expect(try await opened.store.versionFloor(for: account) == nil)
+}
+
+@Test("a failed plan invalidation leaves the verified plan in place")
+func failedInvalidationLeavesTheVerifiedPlan() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  let activation = try await opened.store.activation().token
+  opened.root.probe.set { event in
+    if case .beforeRename(let path) = event, path.hasPrefix(AccountLayout.trashDirectory) {
+      throw StoreFailure.io("rename")
+    }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setOwnProfiles([:], activation: activation)
+  }
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == fixture.version)
+}
+
+@Test("a failed write does not block a later write")
+func failedWriteDoesNotBlockALaterWrite() throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  opened.root.probe.set { event in
+    if case .beforeDirectorySync(let path) = event, path.contains("/aa") { throw StoreFailure.io("fsync") }
+  }
+  #expect(throws: StoreFailure.self) {
+    try opened.root.write(Data("a".utf8), to: "accounts/aa/note")
+  }
+  try opened.root.write(Data("b".utf8), to: "accounts/bb/note")
+  #expect(try opened.root.read("accounts/bb/note") == Data("b".utf8))
 }

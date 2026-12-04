@@ -8,7 +8,7 @@ import Darwin
 @testable import OPDKit
 import Testing
 
-@Test("a confirmed removal stays removed when the download fails or the new generation is corrupt")
+@Test("a failed download keeps the profile and a damaged file serves the baseline")
 func confirmedRemovalStaysOutOfThePlan() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -31,7 +31,7 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   } else {
     Issue.record("a failed download removed the account profile")
   }
-  #expect(try await opened.store.installedPlan(for: account)?.version == original.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == original.version)
 
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let removed = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["reef"]))
@@ -40,12 +40,12 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   corruptTrack(in: opened.url, account: account, version: removed.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
   #expect(try await reopened.versionFloor(for: account) == nil)
 }
 
-@Test("a failed pointer rename does not publish, and the next open repairs the pointer")
+@Test("a rename fault leaves the previous plan in place")
 func pointerRenameFailureDoesNotServeThePreparedGeneration() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -78,11 +78,11 @@ func pointerRenameFailureDoesNotServeThePreparedGeneration() async throws {
   opened.root.probe.set(nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: account)?.version == older.version)
+  #expect(try await reopened.readPlan(for: account)?.plan.version == older.version)
   #expect(try await reopened.versionFloor(for: account) == older.version)
 }
 
-@Test("reopening the store does not reuse the attempt counter as a generation name")
+@Test("a reopened store installs the next plan after a new session")
 func generationIdentitySurvivesReopenAndAnOrphan() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -190,17 +190,15 @@ func sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse() async throws {
   corruptTrack(in: opened.url, account: account, version: second.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try await reopened.versionFloor(for: account) == nil)
-  await #expect(throws: StoreFailure.noPlan) {
-    _ = try await reopened.artifactBytes(account: account, named: "track")
-  }
+  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == nil)
   await transport.prepare(second, account: account, profile: profile)
   let retry = SyncEngine(store: reopened, transport: transport)
   #expect(try await retry.sync(.timer) == .installed(second.version, activation: 1))
-  let recovered = try #require(try await reopened.readSnapshot(for: account))
+  let recovered = try #require(try await reopened.readPlan(for: account))
   #expect(recovered.plan.version == second.version)
-  #expect(try recovered.artifact(named: "track") == knownTrack)
+  #expect(recovered.artifacts["track"] == knownTrack)
 }
 
 @Test("a profile artifact for a profile outside the grant set is not installed")
@@ -219,7 +217,7 @@ func ungrantedProfileArtifactIsRejected() async throws {
   var object = try #require(try JSONSerialization.jsonObject(with: current.manifest) as? [String: Any])
   var artifacts = try #require(object["artifacts"] as? [String: Any])
   artifacts["profiles"] = [
-    "alpha": [
+    "beta": [
       "passes": [
         "bytes": personal.count,
         "path": "v/\(current.version.rawValue)/personal.json",
@@ -240,8 +238,9 @@ func ungrantedProfileArtifactIsRejected() async throws {
   )
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.foreground)
-  #expect(rejected == .installed(current.version, activation: 1))
-  #expect(try await opened.store.artifactBytes(account: account, named: "profiles/alpha/passes") == personal)
+  #expect(rejected == .rejected(reason: "private-profile", updateNeeded: true, activation: 1))
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
+  #expect(try await opened.store.readPlan(for: account)?.artifacts["profiles/beta/passes"] == nil)
 }
 
 @Test("artifact byte counts keep an integer Double cannot represent")
@@ -330,7 +329,7 @@ func rocketEmojiArtifactDoesNotBlockSync() async throws {
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 1))
-  let stored = try await opened.store.artifactBytes(account: account, named: "passes")
+  let stored = try #require(try await opened.store.readPlan(for: account)?.artifacts["passes"])
   let parsed = try #require(try JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
   #expect(parsed.first?["target_name"] as? String == "🚀 Falcon")
 }
@@ -353,7 +352,7 @@ func personalTargetNameUsesUTF16Units() throws {
   }
 }
 
-@Test("a slash in a nested profile artifact does not skip the grant check")
+@Test("a slash in a profile artifact key is rejected")
 func nestedProfileArtifactStillRequiresAGrant() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -398,7 +397,7 @@ func nestedProfileArtifactStillRequiresAGrant() async throws {
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.timer)
   #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/nested/name", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
 }
 
 @Test("two artifact refs cannot share one disk path")
@@ -443,10 +442,10 @@ func duplicateManifestKeysLeaveTheVerifiedPlan() async throws {
   await transport.prepare(incoming, account: account, profile: profile)
   let rejected = try await engine.sync(.timer)
   #expect(rejected == .rejected(reason: "duplicate-key", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
 }
 
-@Test("a wrong pointer leaves the verified generation in place")
+@Test("a damaged plan file serves the baseline")
 func wrongPointerDoesNotDeleteTheVerifiedGeneration() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -461,7 +460,7 @@ func wrongPointerDoesNotDeleteTheVerifiedGeneration() async throws {
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(account))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try generationVersions(url: opened.url, account: account) == [])
 }
 
@@ -522,7 +521,7 @@ func revisionAdvanceDropsStaleProfileBytes() async throws {
   } else {
     Issue.record("a failed refresh deleted the account profile")
   }
-  #expect(try await opened.store.installedPlan(for: account)?.version == fixture.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == fixture.version)
 }
 
 @Test("switching away and back still serves the first account after its pointer is wrong")
@@ -543,19 +542,19 @@ func switchBackKeepsTheVerifiedPlan() async throws {
   try await opened.store.setActiveSession(account: second, profile: beta, revision: "1")
   await transport.prepare(planB, account: second, profile: beta)
   _ = try await engine.sync(.foreground)
-  #expect(try await opened.store.installedPlan(for: second)?.version == planB.version)
+  #expect(try await opened.store.readPlan(for: second)?.plan.version == planB.version)
   #expect(try await opened.store.profile(account: second, profile: beta) != .notInstalled)
   try await opened.store.setActiveSession(account: first, profile: alpha, revision: "1")
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(first))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: second, profile: beta, revision: "1")
-  #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
+  #expect(try await reopened.readPlan(for: second)?.plan.version == planB.version)
   try await reopened.setActiveSession(account: first, profile: alpha, revision: "1")
-  #expect(try await reopened.installedPlan(for: first) == nil)
+  #expect(try await reopened.readPlan(for: first)?.plan == nil)
 }
 
-@Test("a corrupt pointed generation is published again instead of treated as unchanged")
+@Test("a damaged plan file is replaced by the same response")
 func corruptPointedGenerationIsRepublished() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -568,15 +567,15 @@ func corruptPointedGenerationIsRepublished() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   corruptManifest(in: opened.url, account: account, version: fixture.version.rawValue, newest: true)
-  #expect(try await opened.store.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await opened.store.readPlan(for: account) == nil)
   #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: 1))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
+  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
+  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == knownTrack)
 }
 
-@Test("a leftover pointer.next does not become the current plan")
+@Test("an extra file beside the plan is not served")
 func pointerNextIsNotReplayed() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -594,9 +593,9 @@ func pointerNextIsNotReplayed() async throws {
   try Data(#"{"generation":"abcdefabcdefabcd","version":"20261203T130000Z"}"#.utf8).write(to: next)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  _ = try await reopened.installedPlan(for: account)
+  _ = try await reopened.readPlan(for: account)?.plan
   #expect(try Data(contentsOf: pointer) == original)
-  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
+  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
 }
 
 @Test("a failed sign-out stays signed out after the store is opened again")
@@ -621,7 +620,7 @@ func failedSignOutStaysFailedAfterRestart() async throws {
     try await opened.store.clearActiveSession()
   }
   #expect(try await opened.store.activation().accountID == nil)
-  #expect(try await opened.store.installedPlan(for: account) == nil)
+  #expect(try await opened.store.readPlan(for: account)?.plan == nil)
   opened.root.probe.set(nil)
   try await opened.store.clearActiveSession()
   #expect(try await opened.store.activation().accountID == nil)
@@ -666,10 +665,10 @@ func sealWithoutTheSelectedProfileIsNotLive() async throws {
   _ = try await engine.sync(.foreground)
   try Data("not-a-plan".utf8).write(to: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
 }
 
-@Test("an orphan generation is not read or served")
+@Test("an extra file is not served as the plan")
 func orphanGenerationIsNotServed() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -688,7 +687,7 @@ func orphanGenerationIsNotServed() async throws {
   try Data("orphan".utf8).write(to: orphan)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: account)?.version == fixture.version)
+  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
 }
 
 @Test("refusing a symlink does not leak a directory handle")

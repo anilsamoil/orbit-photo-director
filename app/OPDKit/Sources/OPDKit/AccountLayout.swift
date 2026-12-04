@@ -47,6 +47,11 @@ public enum AccountLayout {
     return !middle.isEmpty && middle.allSatisfy(\.isNumber)
   }
 
+  static func isHiddenTemp(_ name: String) -> Bool {
+    guard name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
+    return isTrashName(String(name.dropFirst().dropLast(".tmp".count)).lowercased())
+  }
+
   static func isTrashName(_ name: String) -> Bool {
     let parts = name.split(separator: "-").map(String.init)
     let lengths = [8, 4, 4, 4, 12]

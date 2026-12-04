@@ -3,7 +3,7 @@ import Synchronization
 @testable import OPDKit
 import Testing
 
-@Test("a confirmed grant removal is not readable from the head, a later corrupt plan, or an older generation")
+@Test("a removed profile stays unreadable after a later damaged file")
 func revokedProfileIsNotReadable() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -28,7 +28,7 @@ func revokedProfileIsNotReadable() async throws {
   #expect(try await engine.sync(.timer) == .installed(later.version, activation: 1))
   corruptManifest(in: opened.url, account: account, version: later.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
 }
 
@@ -59,7 +59,7 @@ func overlappingAttemptsKeepTheLaterProfile() async throws {
   }
 }
 
-@Test("a bad current pointer does not wipe that account or the next one")
+@Test("a damaged plan file does not wipe the other account")
 func badCurrentPointerStaysInsideOneAccount() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -80,9 +80,9 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   try Data(#"{"slots":[]}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: first, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: first) == nil)
+  #expect(try await reopened.readPlan(for: first)?.plan == nil)
   try await reopened.setActiveSession(account: second, profile: profile, revision: "1")
-  #expect(try await reopened.installedPlan(for: second)?.version == planB.version)
+  #expect(try await reopened.readPlan(for: second)?.plan.version == planB.version)
   #expect(try generationVersions(url: opened.url, account: first) == [])
   #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
 }
@@ -136,10 +136,10 @@ func crashAtEachPlanWriteStepLeavesOneVerifiedPlan() async throws {
     #expect(faultFired.withLock { $0 }, "fault did not fire for \(label)")
     opened.root.probe.set(nil)
     let expected = label == "dir-fsync" ? newer.version : older.version
-    #expect(try await opened.store.installedPlan(for: account)?.version == expected, "live after \(label)")
+    #expect(try await opened.store.readPlan(for: account)?.plan.version == expected, "live after \(label)")
     let reopened = PlanStore(root: opened.root, clock: opened.clock)
     try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-    #expect(try await reopened.installedPlan(for: account)?.version == expected, "current after \(label)")
+    #expect(try await reopened.readPlan(for: account)?.plan.version == expected, "current after \(label)")
   }
 }
 
@@ -165,7 +165,7 @@ func delayedUnauthorizedAfterSwitchDoesNotPause() async throws {
   try await store.setActiveSession(account: other, profile: beta, revision: "1")
   try await store.setActiveSession(account: account, profile: alpha, revision: "1")
   #expect(await store.currentAttempt(for: account)?.raw == inFlight?.raw)
-  #expect(await store.currentAttempt(for: account)?.generation == inFlight?.generation)
+  #expect(await store.currentAttempt(for: account)?.id == inFlight?.id)
   #expect(try await store.activation().token != 1)
   await transport.failManifest(.unauthorized)
   await transport.releaseManifest()
@@ -200,7 +200,7 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   }
   #expect(!interrupted)
   #expect(outcome == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.installedPlan(for: account)?.version == older.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == older.version)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let clean = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
   await transport.prepare(clean, account: account, profile: profile)
@@ -210,23 +210,21 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
     try? opened.root.write(replacement, to: staging)
   }
   #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: 2))
-  #expect(try await opened.store.installedPlan(for: account)?.version == older.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == older.version)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await opened.store.setAfterSeal(nil)
   #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  await #expect(throws: StoreFailure.noPlan) {
-    _ = try await reopened.artifactBytes(account: account, named: "track")
-  }
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try await reopened.versionFloor(for: account) == nil)
   let again = SyncEngine(store: reopened, transport: transport)
   await transport.prepare(clean, account: account, profile: profile)
   #expect(try await again.sync(.foreground) == .installed(clean.version, activation: 1))
-  #expect(try await reopened.artifactBytes(account: account, named: "track") == knownTrack)
-  #expect(try await reopened.installedPlan(for: account)?.version == clean.version)
+  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == knownTrack)
+  #expect(try await reopened.readPlan(for: account)?.plan.version == clean.version)
 }
 
 @Test("an unchanged slug installs the new removed-curated list")
@@ -258,7 +256,7 @@ func unchangedSlugInstallsTheNewRemovedCuratedList() async throws {
   }
   corruptManifest(in: opened.url, account: account, version: fixture.version.rawValue, newest: true)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.installedPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account)?.plan == nil)
   #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
 }
 

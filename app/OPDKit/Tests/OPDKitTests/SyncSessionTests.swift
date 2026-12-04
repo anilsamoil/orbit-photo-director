@@ -25,11 +25,11 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
   }
   let switched = try await engine.sync(.connectivity)
   #expect(switched == .discardedStaleActivation(activation: 1))
-  #expect(try await store.installedPlan(for: other) == nil)
+  #expect(try await store.readPlan(for: other)?.plan == nil)
   #expect(try await store.servingSnapshot() == nil)
 
   try await store.setActiveSession(account: account, profile: alpha, revision: "1")
-  #expect(try await store.installedPlan(for: account)?.version == current.version)
+  #expect(try await store.readPlan(for: account)?.plan.version == current.version)
   await transport.prepare(incoming, account: account, profile: alpha)
   await transport.setBeforeProfile {
     _ = try? await store.setActiveSession(account: other, profile: beta, revision: "1")
@@ -37,7 +37,7 @@ func lateSyncDoesNotPublishAfterAccountSwitch() async throws {
   }
   let returned = try await engine.sync(.foreground)
   #expect(returned == .discardedStaleActivation(activation: 3))
-  #expect(try await store.installedPlan(for: account)?.version == current.version)
+  #expect(try await store.readPlan(for: account)?.plan.version == current.version)
   let serving = try #require(try await store.servingSnapshot())
   #expect(serving.accountID == account)
   #expect(serving.plan.version == current.version)
@@ -114,7 +114,7 @@ func partialProfileDoesNotReplaceTheInstalledCopy() async throws {
   await transport.setProfile(.failure(.unavailable), account: account, profile: profile)
   let failed = try await engine.sync(.connectivity)
   #expect(failed == .rejected(reason: "profile-unavailable", updateNeeded: false, activation: 2))
-  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
   let fetches = (await transport.counts()).manifest
   #expect(fetches == 3)
   let held = try await engine.sync(.timer)
@@ -143,7 +143,7 @@ func ambiguousProfileNotFoundKeepsTheInstalledCopy() async throws {
   await transport.setProfile(.failure(.notFound), account: account, profile: profile)
   let outcome = try await engine.sync(.foreground)
   #expect(outcome == .rejected(reason: "ambiguous-profile", updateNeeded: false, activation: 1))
-  #expect(try await opened.store.installedPlan(for: account)?.version == current.version)
+  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
     #expect(document.bytes == profileBody(["reef"]))
   } else {

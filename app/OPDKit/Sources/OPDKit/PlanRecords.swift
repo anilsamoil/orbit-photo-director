@@ -65,7 +65,7 @@ enum AttemptWrite: Equatable, Sendable {
 
 struct AttemptID: Equatable, Sendable {
   var raw: UInt64
-  var generation: String
+  var id: String
 }
 
 enum Admission: Equatable, Sendable {
@@ -73,7 +73,7 @@ enum Admission: Equatable, Sendable {
   case noSession
   case paused(UInt64)
   case backedOff(Date, UInt64)
-  case started(AttemptID, UInt64, AccountID, ProfileID)
+  case started(AttemptID, UInt64, AccountID, ProfileID, String)
 }
 
 enum PlanLimits {
@@ -82,20 +82,8 @@ enum PlanLimits {
   static let encodedBytes = maxArtifacts * maxFileBytes
 }
 
-/// One verified plan. The manifest and artifact bytes come from the same snapshot.
-public struct PlanSnapshotHandle: Equatable, Sendable {
+/// The manifest and artifact bytes from one authorized read of the sealed plan file.
+public struct PlanPair: Equatable, Sendable {
   public let plan: InstalledPlan
-  public let profile: ProfileAvailability
-  private let artifacts: [String: Data]
-
-  init(plan: InstalledPlan, profile: ProfileAvailability, artifacts: [String: Data]) {
-    self.plan = plan
-    self.profile = profile
-    self.artifacts = artifacts
-  }
-
-  public func artifact(named key: String) throws -> Data {
-    guard let data = artifacts[key] else { throw StoreFailure.missingArtifact }
-    return data
-  }
+  public let artifacts: [String: Data]
 }

@@ -62,8 +62,8 @@ public actor SyncEngine {
       return .pausedUnauthorized(activation: token)
     case .backedOff(let until, let token):
       return .backedOff(until: until, activation: token)
-    case .started(let attempt, let token, let account, let profile):
-      return try await run(attempt, token: token, account: account, profile: profile, stopAfter: stopAfter)
+    case .started(let attempt, let token, let account, let profile, let revision):
+      return try await run(attempt, token: token, account: account, profile: profile, revision: revision, stopAfter: stopAfter)
     }
   }
 
@@ -72,20 +72,12 @@ public actor SyncEngine {
     token: UInt64,
     account: AccountID,
     profile: ProfileID,
+    revision: String,
     stopAfter: InstallStep?
   ) async throws -> SyncOutcome {
     var artifactKey = ""
     var phase = Phase.manifest
     do {
-      try await store.prepareForSync(account: account)
-      guard let revision = await store.boundRevision(account: account, profile: profile) else {
-        return try await rejected(
-          PlanRejection(reason: "nil-revision", updateNeeded: true, backsOff: false),
-          attempt: attempt,
-          activation: token,
-          account: account
-        )
-      }
       let manifestBytes = try await transport.manifest(for: account)
       if stopAfter == .manifest { throw InstallInterruption() }
       let manifest = try PlanManifestParser.parse(manifestBytes)
@@ -133,13 +125,14 @@ public actor SyncEngine {
     } catch is InstallInterruption {
       throw InstallInterruption()
     } catch let rejection as PlanRejection {
-      await store.discardStaging(account: account, attempt: attempt)
+      if rejection.reason.hasPrefix("missing-field:") { try await store.invalidateInstalled(account) }
+      await store.discardAttempt(account: account, attempt: attempt)
       return try await rejected(rejection, attempt: attempt, activation: token, account: account)
     } catch let error as PlanTransportError {
-      await store.discardStaging(account: account, attempt: attempt)
+      await store.discardAttempt(account: account, attempt: attempt)
       return try await transportFailure(error, attempt: attempt, activation: token, account: account, phase: phase, artifactKey: artifactKey)
     } catch {
-      await store.discardStaging(account: account, attempt: attempt)
+      await store.discardAttempt(account: account, attempt: attempt)
       throw error
     }
   }
@@ -156,7 +149,7 @@ public actor SyncEngine {
     case .unchanged(let version):
       return .unchanged(version, activation: activation)
     case .staleActivation:
-      await store.discardStaging(account: account, attempt: attempt)
+      await store.discardAttempt(account: account, attempt: attempt)
       return .discardedStaleActivation(activation: activation)
     case .rejected(let rejection):
       return try await rejected(rejection, attempt: attempt, activation: activation, account: account)
