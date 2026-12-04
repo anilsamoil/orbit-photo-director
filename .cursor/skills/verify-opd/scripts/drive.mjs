@@ -3029,9 +3029,8 @@ async function proveLegendWarning(send, evidenceDir) {
       const dot = button?.querySelector('.map-legend-warning-dot');
       const text = (badge?.textContent || '').trim();
       const live = text.includes('LIVE now (not the scrubbed time)');
-      const down = text.includes('feed unavailable');
       if (!button || !badge) return { pending: 'missing' };
-      if (!live && !down) return { pending: text };
+      if (!live) return { pending: text };
       if (button.getAttribute('aria-expanded') !== 'false') return { error: 'legend open' };
       const badgeRect = badge.getBoundingClientRect();
       if (badgeRect.width !== 0 || badgeRect.height !== 0) return { error: 'imagery visible ' + text };
