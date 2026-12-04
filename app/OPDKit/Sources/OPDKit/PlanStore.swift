@@ -274,9 +274,6 @@ public actor PlanStore {
     }
     guard let snapshot = try verified(account) else { return nil }
     guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
-    for key in PlanManifestParser.requiredKeys where !snapshot.manifest.artifacts.contains(where: { $0.key == key }) {
-      return nil
-    }
     return snapshot
   }
 
