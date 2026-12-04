@@ -3,6 +3,18 @@ import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+function realEarthHourStamp(now) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
+}
+
+const REAL_EARTH_STAMP = realEarthHourStamp(new Date());
+
+function fulfillLatest(url) {
+  const product = new URL(url).searchParams.get('products') ?? '';
+  return Buffer.from(JSON.stringify({ [product]: REAL_EARTH_STAMP })).toString('base64');
+}
+
 const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'));
 const { webkit } = require('playwright');
 const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], requests: [] };
@@ -29,6 +41,16 @@ webkit.launch = async (...args) => {
       page.on('requestfinished', (request) => pending.delete(request));
       page.on('requestfailed', (request) => pending.delete(request));
       await page.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
+        const url = route.request().url();
+        if (url.includes('/api/latest')) {
+          const product = new URL(url).searchParams.get('products') ?? '';
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ [product]: REAL_EARTH_STAMP }),
+          });
+        }
+        if (!url.includes('/api/image')) return route.continue();
         hold(route.request());
         return new Promise(() => {});
       });
@@ -54,7 +76,26 @@ globalThis.WebSocket = class extends NativeWebSocket {
     this.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.method === 'Fetch.requestPaused') {
-        const request = { url: () => message.params.request.url };
+        const url = message.params.request.url;
+        const requestId = message.params.requestId;
+        if (url.includes('/api/latest')) {
+          super.send(JSON.stringify({
+            id: -2,
+            method: 'Fetch.fulfillRequest',
+            params: {
+              requestId,
+              responseCode: 200,
+              responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+              body: fulfillLatest(url),
+            },
+          }));
+          return;
+        }
+        if (!url.includes('/api/image')) {
+          super.send(JSON.stringify({ id: -3, method: 'Fetch.continueRequest', params: { requestId } }));
+          return;
+        }
+        const request = { url: () => url };
         this.heldRequests.set(message.params.networkId, request);
         hold(request);
       }

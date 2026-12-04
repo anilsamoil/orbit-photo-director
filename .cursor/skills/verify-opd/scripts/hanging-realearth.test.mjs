@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { isolateSnapRequests, serveSnap } from './context-state-fixture.mjs';
 import { WEBKIT_DEVICES, launchWebkit, openDeviceContext, replaceDeviceContext } from './webkit-devices.mjs';
 
+function realEarthHourStamp(now) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
+}
+
 const scripts = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scripts, '../../../..');
 
@@ -32,6 +37,14 @@ test('painted replacement completes with its own RealEarth source still pending'
       context.on('requestfailed', (request) => evidence.pending.delete(request));
       await context.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
         const url = route.request().url();
+        if (url.includes('/api/latest')) {
+          const product = new URL(url).searchParams.get('products') ?? '';
+          return route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({ [product]: realEarthHourStamp(new Date()) }),
+          });
+        }
         if (!url.includes('/api/image')) return route.continue();
         evidence.pending.add(route.request());
         evidence.intercepted += 1;
