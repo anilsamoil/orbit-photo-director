@@ -6,7 +6,7 @@ Run the pure Swift package without Xcode.
 swift test --package-path app/OPDKit
 ```
 
-The package currently has no business API. Its single Swift Testing test proves that the module and test runner load. W-30 adds persistence and sync behavior.
+`PlanStore` keeps one sealed plan file per account. The seal covers the account, profile, revision, removals, floor, and payload, and it is computed before the file is written. Every read verifies that file for the active account, selected profile, and revision. Nothing is kept beside it. A file that fails the seal serves the bundled baseline and has no floor. `SyncEngine` verifies the download against the bytes on disk and replaces that one file. Sign-out closes the session before it renames the account directory into `trash/`, and the outbox stays outside that directory.
 
 This Mac's Swift 6.4 Command Line Tools can omit the installed Swift Testing macro plugin from a clean build. If the compiler reports `plugin for module 'TestingMacros' not found`, use its supported plugin search option:
 
