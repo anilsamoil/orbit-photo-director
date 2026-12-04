@@ -471,8 +471,7 @@ describe('Feature C, live IR overlay', () => {
     expect(renderedMap().visibilityOf('geo-ir-goes-west-layer')).toBe('visible');
     expect(renderedMap().visibilityOf('geo-ir-goes-east-layer')).toBe('none');
     expect(badge()).toContain('IR · GOES-West · frame 11:40 UTC · ~30m old');
-    expect(badge()).not.toContain('feed unavailable');
-    expect(badge()).not.toContain('GOES-East');
+    expect(badge()).toContain('IR · GOES-East · feed unavailable');
   });
 
   it('lists each in-view source in the legend with its name, frame time, and age', async () => {

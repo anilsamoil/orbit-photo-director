@@ -31,11 +31,9 @@ export function gibsIrLegendLine(label: string, frameIso: string, nowMs: number,
 type IrRun = {
   frameIso: string | null;
   unavailable: boolean;
-  probeInFlight: boolean;
   generation: number;
   scan: {
     controller: AbortController;
-    startedAtMs: number;
     timer: ReturnType<typeof setTimeout>;
   } | null;
   holdTimer: ReturnType<typeof setTimeout> | null;
@@ -50,14 +48,12 @@ type IrState = {
   lastGoodByLayer: Record<string, GeoIRLastGood>;
   byId: Record<GeoIRSource['id'], IrRun>;
   bound: boolean;
-  covering: RasterTileRef[];
 };
 
 function freshRun(): IrRun {
   return {
     frameIso: null,
     unavailable: false,
-    probeInFlight: false,
     generation: 0,
     scan: null,
     holdTimer: null,
@@ -83,7 +79,6 @@ const ir: IrState = {
   lastGoodByLayer: {},
   byId: freshById(),
   bound: false,
-  covering: [],
 };
 
 function runOf(source: GeoIRSource): IrRun {
@@ -103,14 +98,10 @@ function clearHoldTimer(source: GeoIRSource): void {
 
 function stopScan(source: GeoIRSource): void {
   const run = runOf(source);
-  if (!run.scan) {
-    run.probeInFlight = false;
-    return;
-  }
+  if (!run.scan) return;
   clearTimeout(run.scan.timer);
   run.scan.controller.abort();
   run.scan = null;
-  run.probeInFlight = false;
   run.generation += 1;
 }
 
@@ -200,7 +191,6 @@ function releaseScan(source: GeoIRSource, controller: AbortController): void {
   clearTimeout(run.scan.timer);
   run.scan.controller.abort();
   run.scan = null;
-  run.probeInFlight = false;
   run.generation += 1;
   if (ir.irVisible && isActive(source)) applyFallback(source);
   applyVisibility();
@@ -215,8 +205,7 @@ function startScan(source: GeoIRSource): void {
   const generation = run.generation + 1;
   run.generation = generation;
   const timer = setTimeout(() => releaseScan(source, controller), GIBS_IR_SCAN_DEADLINE_MS);
-  run.scan = { controller, startedAtMs, timer };
-  run.probeInFlight = true;
+  run.scan = { controller, timer };
   void resolveFrame(source, controller, startedAtMs, generation);
 }
 
@@ -259,7 +248,6 @@ async function resolveFrame(
     clearTimeout(run.scan.timer);
     run.scan = null;
   }
-  run.probeInFlight = false;
   if (!ir.irVisible || !isActive(source)) return;
   const confirmed = resolution.status === 'live' && !gibsHoldExpired(Date.parse(resolution.timeIso), startedAtMs)
     ? { timeIso: resolution.timeIso, resolvedAtMs: startedAtMs }
@@ -323,7 +311,6 @@ export function resetIrState(): void {
   ir.activeIds = [];
   ir.lastGoodByLayer = {};
   ir.byId = freshById();
-  ir.covering = [];
 }
 
 export function setIrHooks(hooks: { core: MapCore | null; nowMs: () => number; onChange: () => void }): void {
@@ -352,7 +339,6 @@ export function syncIr(irVisible: boolean, probe: boolean): void {
   } catch {
     return;
   }
-  ir.covering = covering;
   const active = geoIRSourcesForCoveringTiles(covering);
   ir.activeIds = active.map((source) => source.id);
   const activeIds = new Set(ir.activeIds);
@@ -377,7 +363,10 @@ export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
   for (const source of GEO_IR_SOURCES) {
     if (!isActive(source)) continue;
     const run = runOf(source);
-    if (run.unavailable) continue;
+    if (run.unavailable) {
+      lines.push(`IR · ${source.label} · feed unavailable`);
+      continue;
+    }
     if (run.frameIso) {
       lines.push(gibsIrLegendLine(source.label, run.frameIso, nowMs, scrubbed));
       continue;
