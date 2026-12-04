@@ -26,7 +26,7 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
     if errors:
         return errors
     assets = document["assets"]
-    if catalogue_path is not None and document.get("status") != "dormant":
+    if catalogue_path is not None:
         expected = [layer.id for layer in baseline_members(load_catalogue(catalogue_path))]
         if [asset["id"] for asset in assets] != expected:
             return ["catalogue-mismatch"]
@@ -55,7 +55,7 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
     if found:
         return found
     pack_dir = lock_path.parent
-    if document.get("status") != "dormant" and pack_dir.is_dir():
+    if pack_dir.is_dir():
         for candidate in pack_dir.rglob("*"):
             if not candidate.is_file():
                 continue
@@ -90,9 +90,7 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
                 found.append("source-mismatch")
         layer = by_id.get(asset["id"])
         if layer is not None and path.suffix == ".mbtiles":
-            from app.tiles.mbtiles import read_metadata
-
-            if read_metadata(path).get("license") != layer.license:
+            if _embedded_license(path) != layer.license:
                 found.append("licence-mismatch")
     return found
 
@@ -151,6 +149,24 @@ def _shape_errors(document: object) -> list[str]:
         if not digest_ok or not source_ok or not size_ok:
             return ["bad-schema"]
     return []
+
+
+def _embedded_license(path: Path) -> str | None:
+    import sqlite3
+
+    try:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        row = connection.execute("SELECT value FROM metadata WHERE name = 'license'").fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+    if row is None or not isinstance(row[0], str):
+        return None
+    return row[0]
 
 
 def _role_for(path: str) -> str | None:

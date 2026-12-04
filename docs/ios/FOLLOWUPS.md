@@ -26,7 +26,7 @@ Astra round 3 raised these findings during W-02.
 
 ## W-40 baseline map pack
 
-**Real Blue Marble, Black Marble 2016, and Natural Earth image bytes are still not in git.** The rights record is in the repo. `python -m app.tiles.build --out /tmp/baseline-pack` completes from a procedural equirectangular stand-in and the bundled Natural Earth lines-and-labels fixture. It does not harvest GIBS tiles. The design estimate for the real imagery remains 68,250,000 payload bytes (1,365 tiles per raster, two rasters, 25,000 bytes each).
+**Real Blue Marble, Black Marble 2016, and Natural Earth image bytes are still not in git.** W-40(a) does not contain the pack builder. W-40(b) owns `app/tiles/build.py`, the latitude and TMS tests, and the workflow lock check. The design estimate for the real imagery remains 68,250,000 payload bytes (1,365 tiles per raster, two rasters, 25,000 bytes each).
 
 **Two credit strings differ between the machine catalogue and `SOURCES.md`.** The files were stored verbatim. `black-marble-2016-baseline` attribution in `tile-layers.json` is the HTML night-lights line. `SOURCES.md` uses a plain sentence and a separate GIBS acknowledgement. `natural-earth-lines-labels` attribution in the JSON is the HTML coastline credit plus "Made with Natural Earth." `SOURCES.md` lists two shorter alternatives. The pack copies the JSON attribution.
 

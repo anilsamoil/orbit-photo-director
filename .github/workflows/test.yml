@@ -49,9 +49,6 @@ jobs:
       - name: Lint
         run: ruff check generator/ tests/ app/tiles
 
-      - name: Check baseline pack lock
-        run: python -m app.tiles.lockcheck
-
       - name: Test + coverage
         run: pytest tests/ --cov=generator --cov-fail-under=85
 
