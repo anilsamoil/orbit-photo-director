@@ -58,33 +58,50 @@ function freePort(): Promise<number> {
   });
 }
 
-async function startFrontend(): Promise<{ origin: string; stop: () => void }> {
+function realEarthHourStamp(now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
+}
+
+async function startFrontend(): Promise<{ origin: string; stop: () => Promise<void> }> {
   const port = await freePort();
   const child: ChildProcess = spawn(
     'bun',
     ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none' }, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none' }, stdio: 'ignore' },
   );
   const origin = `http://127.0.0.1:${port}`;
-  await new Promise<void>((ready, reject) => {
-    const timer = setTimeout(() => reject(new Error('frontend dev server did not start')), 30_000);
-    const watch = (chunk: Buffer) => {
-      if (chunk.toString().includes(String(port))) {
-        clearTimeout(timer);
-        ready();
-      }
-    };
-    child.stdout?.on('data', watch);
-    child.stderr?.on('data', watch);
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`frontend dev server exited ${code}`));
-    });
+  let spawnError: Error | undefined;
+  child.once('error', (error) => {
+    spawnError = error;
   });
+  const exited = new Promise<void>((resolveExit) => {
+    child.once('exit', () => resolveExit());
+  });
+  const deadline = Date.now() + 30_000;
+  let responding = false;
+  while (Date.now() < deadline) {
+    if (spawnError) throw spawnError;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`frontend dev server exited ${child.exitCode ?? child.signalCode}`);
+    }
+    try {
+      const response = await fetch(origin);
+      if (response.status > 0) {
+        responding = true;
+        break;
+      }
+    } catch {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+  }
+  if (spawnError) throw spawnError;
+  if (!responding) throw new Error('frontend dev server did not start');
   return {
     origin,
-    stop: () => {
-      if (child.pid) child.kill('SIGTERM');
+    stop: async () => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+      await exited;
     },
   };
 }
@@ -102,7 +119,7 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ [product]: '20261203.220000' }),
+      body: JSON.stringify({ [product]: realEarthHourStamp(new Date()) }),
     });
     return;
   }
@@ -169,9 +186,22 @@ async function openIr(page: Page, origin: string, center: [number, number]): Pro
   }, center);
 }
 
+async function waitUntilHandled(page: Page, matches: (response: { url: () => string; status: () => number }) => boolean): Promise<void> {
+  await page.waitForResponse((response) => matches(response), { timeout: 20_000 });
+  await page.evaluate(() => new Promise<void>((resolveIdle) => {
+    const map = (window as unknown as {
+      __opdMap: { triggerRepaint: () => void; once: (event: string, listener: () => void) => void };
+    }).__opdMap;
+    requestAnimationFrame(() => {
+      map.triggerRepaint();
+      map.once('idle', () => resolveIdle());
+    });
+  }));
+}
+
 describe('GEO IR ownership gate in Chrome', () => {
   let origin = '';
-  let stop = (): void => undefined;
+  let stop = async (): Promise<void> => undefined;
 
   beforeAll(async () => {
     const server = await startFrontend();
@@ -179,8 +209,8 @@ describe('GEO IR ownership gate in Chrome', () => {
     stop = server.stop;
   }, 40_000);
 
-  afterAll(() => {
-    stop();
+  afterAll(async () => {
+    await stop();
   });
 
   it('requests an IODC z4/x9 upstream 404 and does not fetch the Meteosat parent', async () => {
@@ -193,14 +223,12 @@ describe('GEO IR ownership gate in Chrome', () => {
     try {
       const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
       await page.route('**/*', (route) => fulfillIr(route, requests));
+      const handled = waitUntilHandled(page, (response) => {
+        const tile = tileQuery(response.url());
+        return response.url().includes('Met8-SEVIRI') && tile.z === '4' && tile.x === '9' && response.status() === 404;
+      });
       await openIr(page, origin, [33.75, 0]);
-      const deadline = Date.now() + 15_000;
-      while (Date.now() < deadline && !requests.some((item) => {
-        const tile = tileQuery(item.url);
-        return item.url.includes('Met8-SEVIRI') && tile.z === '4' && tile.x === '9';
-      })) {
-        await page.waitForTimeout(200);
-      }
+      await handled;
       const ideal = requests.filter((item) => {
         if (!item.url.includes('Met8-SEVIRI')) return false;
         const tile = tileQuery(item.url);
@@ -229,7 +257,11 @@ describe('GEO IR ownership gate in Chrome', () => {
     try {
       const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
       await page.route('**/*', (route) => fulfillIr(route, requests));
+      const handled = waitUntilHandled(page, (response) => (
+        response.url().includes('GOES-East_ABI') && /\/4\/\d+\/3\.png/.test(response.url()) && response.status() === 404
+      ));
       await openIr(page, origin, [-101.25, 0]);
+      await handled;
       await page.waitForFunction(() => /GOES-West[\s\S]*frame \d{2}:\d{2} UTC/.test(document.querySelector('.map-imagery-date')?.textContent ?? ''), undefined, { timeout: 20_000 });
       const text = await page.locator('.map-imagery-date').innerText();
       const west = text.split(/IR · /).find((row) => row.startsWith('GOES-West'));
