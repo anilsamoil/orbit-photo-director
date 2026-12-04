@@ -1,0 +1,71 @@
+GEO IR r7 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/.
+
+final ir.ts clean blob: 2464bcd305cf0ba78e050d305992394e981d9b4d
+final geo-ir-tiles.ts clean blob: 3bc99103bb2fbdeee12f68fbda6ba785e450932a
+
+## unavailable row is skipped
+file: frontend/src/map/features/basemap/ir.ts
+clean: 2464bcd305cf0ba78e050d305992394e981d9b4d
+mutated: 5ba1860c5070c2b8c29c5a0e45cd45f11f1f997f
+command: bunx vitest run src/map/features/basemap/basemap.test.ts -t 'past the 3 hour hold' --reporter=verbose
+patch:
+diff --git a/frontend/src/map/features/basemap/ir.ts b/frontend/src/map/features/basemap/ir.ts
+--- a/frontend/src/map/features/basemap/ir.ts
++++ b/frontend/src/map/features/basemap/ir.ts
+@@ -363,10 +363,7 @@ export function irLegendText(nowMs: number, scrubbed: boolean): string | null {
+   for (const source of GEO_IR_SOURCES) {
+     if (!isActive(source)) continue;
+     const run = runOf(source);
+-    if (run.unavailable) {
+-      lines.push(`IR · ${source.label} · feed unavailable`);
+-      continue;
+-    }
++    if (run.unavailable) continue;
+     if (run.frameIso) {
+       lines.push(gibsIrLegendLine(source.label, run.frameIso, nowMs, scrubbed));
+       continue;
+failing assertion: src/map/features/basemap/basemap.test.ts:195 expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable')
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 18 skipped (19)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 18 skipped (19)
+
+## loose tile url 404s a foreign center
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean: 3bc99103bb2fbdeee12f68fbda6ba785e450932a
+mutated: 6f3ad58b95fdc6ae9f79000258cf7e3a5bb424a4
+command: bunx vitest run test/geo-ir-tiles.test.ts -t 'extra path segment' --reporter=verbose
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -13,19 +13,10 @@ export function readGeoIRTileRequest(url: string): { sourceId: string; z: number
+   } catch {
+     return null;
+   }
+-  const parts = parsed.pathname.split('/').filter((part) => part.length > 0);
+-  if (parts.length !== 4) return null;
+-  const [sourceId, z, x, y] = parts;
++  const [sourceId, z, x, y] = parsed.pathname.split('/').filter((part) => part.length > 0);
+   const upstream = parsed.searchParams.get('u');
+   if (!sourceId || z === undefined || x === undefined || y === undefined || !upstream) return null;
+   if (!/^\d+$/.test(z) || !/^-?\d+$/.test(x) || !/^-?\d+$/.test(y)) return null;
+-  let upstreamUrl: URL;
+-  try {
+-    upstreamUrl = new URL(upstream);
+-  } catch {
+-    return null;
+-  }
+-  if (upstreamUrl.protocol !== 'https:' && upstreamUrl.protocol !== 'http:') return null;
+   return { sourceId, z: Number(z), x: Number(x), y: Number(y), upstream };
+ }
+ 
+failing assertion: test/geo-ir-tiles.test.ts:110 expected throw 'missing its source or upstream' but got AJAXError 404
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 7 skipped (8)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 7 skipped (8)
