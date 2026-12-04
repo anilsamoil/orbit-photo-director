@@ -14,11 +14,26 @@ const PNG = Buffer.from(
   'base64',
 );
 
+function gateHour(now: Date): { stamp: string; iso: string; version: string } {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const year = now.getUTCFullYear();
+  const month = pad(now.getUTCMonth() + 1);
+  const day = pad(now.getUTCDate());
+  const hour = pad(now.getUTCHours());
+  return {
+    stamp: `${year}${month}${day}.${hour}0000`,
+    iso: `${year}-${month}-${day}T${hour}:00:00Z`,
+    version: `${year}${month}${day}T${hour}0000Z`,
+  };
+}
+
+const gate = gateHour(new Date());
+
 const MANIFEST = {
-  version: '20261203T220000Z',
-  generated_at: '2026-12-03T22:00:00Z',
-  tle_epoch: '2026-12-03T00:00:00Z',
-  cloud_composite_hour: '2026-12-03T21:00:00Z',
+  version: gate.version,
+  generated_at: gate.iso,
+  tle_epoch: gate.iso,
+  cloud_composite_hour: gate.iso,
   target_data_version: 'v1',
   build_version: '2.0.0.0',
   freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
@@ -32,14 +47,14 @@ const MANIFEST = {
 
 const TRACK = {
   iss_polynomial: {
-    start: '2026-12-03T22:00:00Z',
+    start: gate.iso,
     duration_seconds: 5400,
     lat_coeffs: [0, 0],
     lon_coeffs: [0, 0],
     polynomial_order: 1,
   },
   track_points: [[0, 0, 0]],
-  tle_epoch: '2026-12-03T00:00:00Z',
+  tle_epoch: gate.iso,
   tle_age_hours: 1,
   tle_freshness_factor: 1,
 };
@@ -56,11 +71,6 @@ function freePort(): Promise<number> {
       server.close(() => resolvePort(port));
     });
   });
-}
-
-function realEarthHourStamp(now: Date): string {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
 }
 
 async function startFrontend(): Promise<{ origin: string; stop: () => Promise<void> }> {
@@ -119,7 +129,7 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ [product]: realEarthHourStamp(new Date()) }),
+      body: JSON.stringify({ [product]: gate.stamp }),
     });
     return;
   }
@@ -136,7 +146,7 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
     return;
   }
   if (parsed.pathname === '/status.json') {
-    await route.fulfill({ json: { last_run: '2026-12-03T22:00:00Z', tick_minutes: 30, tle_age_hours: 1, tle_freshness_factor: 1, cloud_source: 'gibs', cloud_composite_hour: '2026-12-03T21:00:00Z', target_count: 0, pass_count: 0, version: 'gate', build_version: 'gate' } });
+    await route.fulfill({ json: { last_run: gate.iso, tick_minutes: 30, tle_age_hours: 1, tle_freshness_factor: 1, cloud_source: 'gibs', cloud_composite_hour: gate.iso, target_count: 0, pass_count: 0, version: 'gate', build_version: 'gate' } });
     return;
   }
   if (parsed.hostname !== 'realearth.ssec.wisc.edu' && parsed.pathname.startsWith('/api/')) {
