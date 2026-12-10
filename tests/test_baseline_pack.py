@@ -32,6 +32,7 @@ def _document(output: bytes, source: bytes, **overrides: object) -> dict:
         "pack": "baseline",
         "row_order": "tms",
         "schema": 1,
+        "source_pins": {asset["id"]: asset["source_sha256"]},
         "tile_px": 256,
         "zoom": {"max": 5, "min": 0},
     }
@@ -173,3 +174,32 @@ def test_wrong_licence_under_an_approved_id(tmp_path: Path) -> None:
     document["assets"][0]["license"] = "not-the-catalogue-licence"
     lock_path.write_text(json.dumps(document), encoding="utf-8")
     assert "licence-mismatch" in check_lock(lock_path, catalogue)
+
+
+def test_lock_binds_the_id_and_rejects_unapproved_payloads(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    out = tmp_path / "pack"
+    document = _document(output, source, path="blue-marble.geojson", role="vector")
+    lock_path = _write(out, document, output, source)
+    (out / "blue-marble.geojson").write_bytes(output)
+    catalogue = _catalogue(tmp_path)
+    assert "canonical-path" in check_lock(lock_path, catalogue)
+    upper = out / "blue-marble.MBTILES"
+    _sqlite_license(upper, "wrong-licence")
+    fresh = upper.read_bytes()
+    document["assets"][0]["path"] = "blue-marble.MBTILES"
+    document["assets"][0]["role"] = "raster"
+    document["assets"][0]["bytes"] = len(fresh)
+    document["assets"][0]["sha256"] = _sha(fresh)
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert "licence-mismatch" in check_lock(lock_path, catalogue)
+    same = _document(output, output, source_path="blue-marble.mbtiles")
+    same["source_pins"] = {"blue-marble": _sha(output)}
+    same_path = _write(tmp_path / "same", same, output, output)
+    assert "source-is-output" in check_lock(same_path)
+    (out / "notes.json").write_bytes(b"{}")
+    assert "unlisted-file" in check_lock(lock_path)
+    link = out / "linked.mbtiles"
+    link.symlink_to(out / "blue-marble.mbtiles")
+    assert "symlink" in check_lock(lock_path)

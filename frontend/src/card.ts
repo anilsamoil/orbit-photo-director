@@ -140,7 +140,9 @@ export function renderCard(
     meta.appendChild(chip);
   }
   meta.appendChild(makeTag(`regime-${p.pass_regime}`, p.pass_regime));
-  meta.appendChild(makeTag(obstructionClass(p.obstruction_class), p.obstruction_class));
+  if (p.obstruction_class) {
+    meta.appendChild(makeTag(obstructionClass(p.obstruction_class), p.obstruction_class));
+  }
   meta.appendChild(makeTag('', `${formatUtcLabel(p.closest_approach)}`));
   meta.appendChild(makeTag('', `nadir ${Math.round(p.nadir_distance_km)} km`));
   // Angle off nadir → WORF window vs Cupola hint. Older manifests may not
@@ -229,8 +231,18 @@ export function renderCard(
       'forecast-tag',
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
-    const meteoCredit = surfaceCredit(['open-meteo-gfs'], hostKind());
-    if (meteoCredit) meta.appendChild(makeTag('weather-credit', meteoCredit));
+    if (hostKind() === 'ios') {
+      const credit = document.createElement('p');
+      credit.className = 'weather-credit';
+      const home = document.createElement('a');
+      home.href = 'https://open-meteo.com/';
+      home.textContent = 'Weather data by Open-Meteo.com';
+      const licence = document.createElement('a');
+      licence.href = 'https://open-meteo.com/en/licence';
+      licence.textContent = 'CC BY 4.0';
+      credit.append(home, document.createTextNode(' '), licence, document.createTextNode(' Unmodified GFS field.'));
+      meta.appendChild(credit);
+    }
   }
 
   const score = hideRestrictedCloud

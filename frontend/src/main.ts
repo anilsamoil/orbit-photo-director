@@ -7,7 +7,7 @@
  */
 
 import { renderCards, type CardAction } from './card';
-import { hostKind, presentPasses, showLaunchRows } from './host/catalogue';
+import { hostKind, ingestPasses, queueCandidates, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
 import { bindMapChrome, syncMapChrome } from './map-chrome';
@@ -336,8 +336,8 @@ async function doRefresh(): Promise<void> {
       Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
     ]);
     currentManifest = manifest;
-    currentTop5 = presentPasses(top5);
-    currentTop24h = presentPasses(top24h);
+    currentTop5 = ingestPasses(top5);
+    currentTop24h = ingestPasses(top24h);
     currentTrack = track;
     rememberPublishedIssTle(track);
     publishIssSnapshot();
@@ -377,8 +377,8 @@ async function doRefresh(): Promise<void> {
     if (isNewer && !currentlyOffline) {
       saveSnapshot({
         manifest,
-        top5,
-        top_24h: top24h,
+        top5: ingestPasses(top5),
+        top_24h: ingestPasses(top24h),
         track,
         // Status now fetched alongside the others (V3.0). Tolerates null
         // for older snapshots that predate this field.
@@ -395,7 +395,7 @@ async function doRefresh(): Promise<void> {
       // 60× over the budgeted carto rate limit, plus pointless because
       // the same tile bytes are already in the SW cache from the previous
       // version. Top-3 targets only change when the manifest does.
-      precacheTilesForTargets(top5, gibsTrueColorUrl(yesterdayIso()));
+      precacheTilesForTargets(ingestPasses(top5), gibsTrueColorUrl(yesterdayIso()));
     }
 
     // Keep the Map tab's ground track + marker current as new manifests land.
@@ -595,9 +595,12 @@ function renderQueue(): void {
   }
   const queueFilter = getQueueFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
+  const pool = hostKind() === 'ios'
+    ? queueCandidates(currentTop5, currentTop24h, 'ios')
+    : currentTop5;
   const ground = queueFilter === 'launches' ? [] : applyTargetFilter(
     filterPassesByDistance(
-      upcomingPasses(filterRemovedCurated(currentTop5.filter((p) => !isLaunchPass(p)), hidden), now),
+      upcomingPasses(filterRemovedCurated(pool.filter((p) => !isLaunchPass(p)), hidden), now),
       queueDistanceThresholdKm(),
     ),
     queueFilter === 'mine' ? 'mine' : 'all',
@@ -650,8 +653,8 @@ function bootFromSnapshot(): boolean {
   const snap: Snapshot | null = readSnapshot();
   if (!snap) return false;
   currentManifest = snap.manifest;
-  currentTop5 = presentPasses(snap.top5);
-  currentTop24h = presentPasses(snap.top_24h);
+  currentTop5 = ingestPasses(snap.top5);
+  currentTop24h = ingestPasses(snap.top_24h);
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
   currentStatus = snap.status;
@@ -769,7 +772,7 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   );
   // One global fallback mode. Legacy launches remain map-only and never
   // consume an immediate Queue slot or pass through personal filters.
-  const legacy = launches.artifact ? [] : [...currentTop5, ...currentTop24h]
+  const legacy = hostKind() === 'ios' || launches.artifact ? [] : [...currentTop5, ...currentTop24h]
     .filter((p, index, all) => p.launch && all.findIndex((other) => other.launch?.name === p.launch?.name && other.launch?.t0 === p.launch?.t0) === index)
     .filter((p) => legacyLaunchInHorizon(p, nowMs, 36 * 3600_000));
   if (visible.length === 0 && launchSelections.length === 0 && legacy.length === 0) {

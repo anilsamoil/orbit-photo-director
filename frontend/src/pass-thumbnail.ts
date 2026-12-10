@@ -29,7 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
-import { fillCatalogueTile, hostKind, layerById, surfaceCredit } from './host/catalogue';
+import { fillCatalogueTile, hostKind, layerById, surfaceCredit, tileMayPersist } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -220,7 +220,18 @@ function appendCenteredTileLayer(
       img.style.left = `${Math.round(tx * 256 - originX)}px`;
       img.style.top = `${Math.round(ty * 256 - originY)}px`;
       if (removeOnError) img.addEventListener('error', () => img.remove());
-      img.src = urlFor(z, ((tx % n) + n) % n, ty);  // wrap x for the antimeridian
+      const tileUrl = urlFor(z, ((tx % n) + n) % n, ty);
+      if (tileMayPersist(tileUrl)) img.src = tileUrl;
+      else {
+        img.dataset.tileCache = 'no-store';
+        void fetch(tileUrl, { cache: 'no-store' }).then(async (response) => {
+          if (!response.ok) {
+            img.dispatchEvent(new Event('error'));
+            return;
+          }
+          img.src = URL.createObjectURL(await response.blob());
+        }).catch(() => img.dispatchEvent(new Event('error')));
+      }
       wrap.appendChild(img);
       if (tx === centerTileX && ty === centerTileY) centerImg = img;
     }
@@ -410,15 +421,10 @@ export function renderPassThumbnail(
   // contribution (countdown + the initial encounter the card lacks).
 
   wrap.appendChild(caption);
-
-  // Esri attribution (ToS requirement; free-tier non-commercial use).
-  const attr = document.createElement('div');
-  attr.className = 'pass-thumbnail-attribution';
   const imageryCredit = layerById('esri-world-imagery')!.attribution;
   const plainCredit = 'Esri, Vantor, Earthstar Geographics, and the GIS User Community';
-  attr.textContent = imageryCredit.includes(plainCredit) ? plainCredit : imageryCredit;
-  wrap.appendChild(attr);
-  const labelsCredit = surfaceCredit(['esri-reference-labels'], hostKind());
+  const imageryText = imageryCredit.includes(plainCredit) ? plainCredit : visibleCredit(imageryCredit);
+  const labelsCredit = visibleCredit(surfaceCredit(['esri-reference-labels'], hostKind()));
 
   // Photo conditions (Unit 1, D4): the block must be a SIBLING of the
   // 256px thumbnail box, not a child — .pass-thumbnail is overflow:hidden
@@ -439,6 +445,10 @@ export function renderPassThumbnail(
   top.appendChild(wrap);
   top.appendChild(renderWxColumn(pass));
   panel.appendChild(top);
+  const attr = document.createElement('p');
+  attr.className = 'pass-thumbnail-attribution';
+  attr.textContent = imageryText;
+  panel.appendChild(attr);
   if (labelsCredit) {
     const labels = document.createElement('p');
     labels.className = 'pass-thumbnail-labels-attribution';
@@ -452,6 +462,13 @@ export function renderPassThumbnail(
 /** Replace the tile <img> with a gray placeholder + caption when the
  *  Esri tile fails to load. Caller-side use only — this is internal to
  *  renderPassThumbnail's error handler. */
+function visibleCredit(value: string): string {
+  if (!value.includes('<')) return value;
+  const holder = document.createElement('div');
+  holder.innerHTML = value;
+  return holder.textContent ?? '';
+}
+
 function showTileFailurePlaceholder(
   wrap: HTMLElement,
   img: HTMLImageElement,

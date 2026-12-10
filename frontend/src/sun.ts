@@ -63,11 +63,13 @@ export function initSunWidget(el: HTMLElement): void {
     el.hidden = true;
   };
 
-  const credit = document.createElement('p');
-  credit.className = 'sun-credit';
-  credit.textContent = sunCredit;
-  credit.hidden = sunCredit.length === 0;
-  el.replaceChildren(img, credit);
+  el.replaceChildren(img);
+  if (sunCredit) {
+    const credit = document.createElement('p');
+    credit.className = 'sun-credit';
+    credit.textContent = sunCredit;
+    el.insertAdjacentElement('afterend', credit);
+  }
 
   const open = () => {
     window.open(SWPC_SUN_DASHBOARD_URL, '_blank', 'noopener,noreferrer');

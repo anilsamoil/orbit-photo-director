@@ -1,5 +1,5 @@
 import { fetchLiveCloud } from '../../../cloud';
-import { hostKind, presentPasses } from '../../../host/catalogue';
+import { hostKind, ingestPasses } from '../../../host/catalogue';
 import { isRosterProfile, rosterProfiles } from '../../../crew-roster';
 import { getMapLaunchMode } from '../../../map-launch-mode';
 import { isLaunchPass } from '../../../launch-selectors';
@@ -63,7 +63,7 @@ export function noteTargetCore(core: MapCore | null): void {
 }
 
 export function setTargetPasses(passes: PassEntry[]): void {
-  state.passes = presentPasses(passes, hostKind());
+  state.passes = ingestPasses(passes, hostKind());
 }
 
 function readRemovedCuratedIds(): string[] {

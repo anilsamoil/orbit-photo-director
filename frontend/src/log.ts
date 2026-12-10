@@ -7,6 +7,7 @@
  */
 
 import { buildPayload, getToken, postCalib } from './calib';
+import { hostKind } from './host/catalogue';
 import { formatUtcLabel } from './countdown';
 import type { CalibPayload } from './types';
 import { getAccountProfile } from './profile-session';
@@ -17,9 +18,16 @@ export interface LogEntry {
   pass_time: string;
   action: 'shoot' | 'skip' | 'rate';
   score_at_time?: number;
+  score_provenance?: string;
   rating?: number;
   observed_obstruction?: string;
   received_at?: string;
+}
+
+function historicalScoreVisible(row: { score_at_time?: number; score_provenance?: string }): boolean {
+  if (row.score_at_time === undefined) return false;
+  if (hostKind() !== 'ios') return true;
+  return typeof row.score_provenance === 'string' && row.score_provenance.length > 0;
 }
 
 export interface MergedRow {
@@ -28,6 +36,7 @@ export interface MergedRow {
   pass_time: string;
   action: 'shoot' | 'skip';
   score_at_time?: number;
+  score_provenance?: string;
   rating?: number;
   observed_obstruction?: string;
   received_at?: string;
@@ -123,6 +132,7 @@ export function mergeLogEntries(entries: LogEntry[], names: ReadonlyMap<string, 
           pass_time: e.pass_time,
           action: e.action,
           score_at_time: e.score_at_time,
+          score_provenance: e.score_provenance,
           received_at: e.received_at,
         });
       }
@@ -204,8 +214,8 @@ function renderRow(row: MergedRow, onRate: (row: MergedRow) => void): HTMLElemen
   const meta = document.createElement('div');
   meta.className = 'row-meta';
   meta.appendChild(span(formatUtcLabel(row.pass_time)));
-  if (row.score_at_time !== undefined) {
-    meta.appendChild(span(`score ${Math.round(row.score_at_time)}`));
+  if (historicalScoreVisible(row)) {
+    meta.appendChild(span(`score ${Math.round(row.score_at_time ?? 0)}`));
   }
   if (row.observed_obstruction) {
     meta.appendChild(span(`observed: ${row.observed_obstruction}`));
@@ -260,7 +270,9 @@ export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
     h3.textContent = `Rate this shoot: ${row.target_name}`;
     const metaP = document.createElement('p');
     metaP.className = 'modal-meta';
-    metaP.textContent = `Pass at ${formatUtcLabel(row.pass_time)} · predicted score ${Math.round(row.score_at_time ?? 0)}`;
+    metaP.textContent = historicalScoreVisible(row)
+      ? `Pass at ${formatUtcLabel(row.pass_time)} · predicted score ${Math.round(row.score_at_time ?? 0)}`
+      : `Pass at ${formatUtcLabel(row.pass_time)}`;
 
     const ratingLabel = document.createElement('label');
     ratingLabel.textContent = 'Image quality (1-5)';

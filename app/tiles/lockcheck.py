@@ -9,10 +9,11 @@ from pathlib import Path
 
 from app.tiles.errors import PackError
 from app.tiles.grid import BASELINE_ZOOM_MAX, BASELINE_ZOOM_MIN, TILE_PX
-from app.tiles.rights import baseline_members, load_catalogue
+from app.tiles.rights import baseline_members, is_raster, load_catalogue
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _ESRI = ("esri", "arcgis", "arcgisonline")
+_METADATA_ALLOW = frozenset({"pack.lock.json"})
 
 
 def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]:
@@ -33,6 +34,10 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
     found: list[str] = []
     catalogue = load_catalogue(catalogue_path) if catalogue_path is not None else []
     by_id = {layer.id: layer for layer in catalogue}
+    pins = document.get("source_pins")
+    if not isinstance(pins, dict):
+        found.append("unpinned-source")
+        pins = {}
     declared: set[str] = set()
     for asset in assets:
         if asset.get("sha256") is None or asset.get("source_sha256") is None:
@@ -42,27 +47,41 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
             found.append("licence-mismatch")
         output = asset.get("path")
         source = asset.get("source_path")
+        role = asset.get("role")
+        layer_id = asset.get("id")
+        if isinstance(layer_id, str) and isinstance(role, str):
+            expected_role = role
+            if layer is not None:
+                expected_role = "raster" if is_raster(layer) else "vector"
+            canonical = _canonical_path(layer_id, expected_role)
+            if output != canonical or role != expected_role:
+                found.append("canonical-path")
         if isinstance(output, str):
             found.extend(_path_errors(output))
             declared.add(output)
-            if _role_for(output) not in {None, asset.get("role")}:
+            if _role_for(output) not in {None, role}:
                 found.append("role-mismatch")
         if isinstance(source, str):
             found.extend(_path_errors(source, source=True))
             declared.add(source)
+            if source == output:
+                found.append("source-is-output")
         elif asset.get("source_sha256") is not None:
             found.append("missing-source")
-    if found:
+        if isinstance(layer_id, str) and pins.get(layer_id) != asset.get("source_sha256"):
+            found.append("unpinned-source")
+    if "unset-hash" in found or any(code in {"unsafe-path", "bad-extension"} for code in found):
         return found
     pack_dir = lock_path.parent
     if pack_dir.is_dir():
         for candidate in pack_dir.rglob("*"):
+            if candidate.is_symlink():
+                found.append("symlink")
+                continue
             if not candidate.is_file():
                 continue
             relative = candidate.relative_to(pack_dir).as_posix()
-            if relative == "pack.lock.json" or relative in declared:
-                continue
-            if "/" not in relative and candidate.suffix.casefold() == ".json":
+            if relative in _METADATA_ALLOW or relative in declared:
                 continue
             found.append("unlisted-file")
     for asset in assets:
@@ -86,10 +105,13 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
             source_path = pack_dir / source_name
             if not source_path.is_file():
                 found.append("missing-source")
-            elif hashlib.sha256(source_path.read_bytes()).hexdigest() != asset["source_sha256"]:
-                found.append("source-mismatch")
+            else:
+                digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+                pinned = pins.get(asset["id"]) if isinstance(pins, dict) else None
+                if digest != pinned or digest != asset["source_sha256"]:
+                    found.append("source-mismatch")
         layer = by_id.get(asset["id"])
-        if layer is not None and path.suffix == ".mbtiles":
+        if layer is not None and path.suffix.casefold() == ".mbtiles":
             if _embedded_license(path) != layer.license:
                 found.append("licence-mismatch")
     return found
@@ -167,6 +189,11 @@ def _embedded_license(path: Path) -> str | None:
     if row is None or not isinstance(row[0], str):
         return None
     return row[0]
+
+
+def _canonical_path(layer_id: str, role: str) -> str:
+    suffix = ".mbtiles" if role == "raster" else ".geojson"
+    return f"{layer_id}{suffix}"
 
 
 def _role_for(path: str) -> str | None:

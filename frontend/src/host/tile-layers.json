@@ -204,14 +204,14 @@
       "url": "/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png",
       "minzoom": 0,
       "maxzoom": 3,
-      "attribution": "NASA GIBS acknowledgement for MODIS-derived frames. Weather data by Open-Meteo.com",
+      "attribution": "Weather data by Open-Meteo.com",
       "storage_policy": "durable",
-      "license": "Derived frames only when every contributing upstream source is cleared for user-facing use",
-      "terms_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+      "license": "CC BY 4.0. Non-commercial. The raster is a display transformation of the Open-Meteo GFS field, not a NASA MODIS product.",
+      "terms_url": "https://open-meteo.com/en/licence",
       "retrieved": "2026-12-03",
       "bundling_allowed": false,
       "enabled_on_ios": true,
-      "notes": "GFS forecast raster published at /clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png. Zoom cap is 3. Not a baseline pack member."
+      "notes": "Open-Meteo GFS raster at /clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png. Zoom cap is 3. Licence and attribution are Open-Meteo's. The pixels are a map transformation of that field."
     },
     {
       "id": "open-meteo-observed",

@@ -1,7 +1,7 @@
 import { Map, Marker, type LngLat, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import { catalogueTileTemplate, hostKind, shownAttribution } from '../../../host/catalogue';
+import { catalogueTileTemplate, hostKind, shownAttribution, tileMayPersist } from '../../../host/catalogue';
 import { insetTrackBounds, type LonLat } from '../../../insets/bounds';
 import { PLAN_RASTER_NAME_ZOOM, PLAN_WORLD_LABEL_ZOOM, PLAN_WORLD_PLACES, planTier, type PlanPlace } from '../../../insets/plan-labels';
 import { terminatorNightPolygonFeatures } from '../../../terminator';
@@ -212,6 +212,9 @@ export function planShouldRefit(freed: boolean, trackDirty: boolean, sizeChanged
 export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement): TrackInset {
   const map: MapLibreMap = new Map({
     container: frame,
+    transformRequest: (url: string) => (
+      tileMayPersist(url) ? { url } : { url, headers: { 'Cache-Control': 'no-store' } }
+    ),
     interactive: true,
     attributionControl: hostKind() === 'ios' ? { compact: false } : false,
     fadeDuration: 0,

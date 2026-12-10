@@ -190,20 +190,6 @@ function renderWxInto(col: HTMLElement, data: WxData): void {
   if (data.degraded) col.appendChild(row('pass-thumbnail-wx-degraded', '· last good'));
   const aviationCredit = surfaceCredit(['awc-aviation-weather'], hostKind());
   if (aviationCredit) col.appendChild(row('pass-thumbnail-wx-credit', aviationCredit));
-  const meteoCredit = surfaceCredit(['open-meteo-observed'], hostKind());
-  if (meteoCredit) {
-    const note = document.createElement('p');
-    note.className = 'pass-thumbnail-wx-credit';
-    note.append(document.createTextNode(`${meteoCredit}. `));
-    const home = document.createElement('a');
-    home.href = 'https://open-meteo.com/';
-    home.textContent = 'Open-Meteo.com';
-    const licence = document.createElement('a');
-    licence.href = 'https://open-meteo.com/en/licence';
-    licence.textContent = 'CC BY 4.0';
-    note.append(home, document.createTextNode(' '), licence, document.createTextNode(' Unmodified from the provider.'));
-    col.appendChild(note);
-  }
 }
 
 /**

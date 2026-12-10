@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 
-import { hostKind } from '../../../host/catalogue';
+import { hostKind, layerById, tileMayPersist } from '../../../host/catalogue';
 
 import {
   asLayerId,
@@ -450,7 +450,19 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
     container: options.container,
     style: maplibreStyle(options.style),
     ...maplibreMapOptions(options.camera),
+    transformRequest: (url: string) => (
+      tileMayPersist(url) ? { url } : { url, headers: { 'Cache-Control': 'no-store' } }
+    ),
   });
+  if (hostKind() === 'ios') {
+    const credit = document.createElement('p');
+    credit.className = 'map-ios-credit';
+    const imagery = layerById('esri-world-imagery')?.attribution ?? '';
+    const holder = document.createElement('div');
+    holder.innerHTML = imagery;
+    credit.textContent = holder.textContent ?? imagery;
+    options.container.insertAdjacentElement('afterend', credit);
+  }
   map.addControl(new maplibregl.NavigationControl(), 'top-left');
   collapseAttribution(options.container);
   exposeForEndToEnd(map);

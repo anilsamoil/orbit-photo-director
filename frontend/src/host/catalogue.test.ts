@@ -11,6 +11,7 @@ import {
   iosMayRequest,
   layerById,
   layerForUrl,
+  tileMayPersist,
   mayBundle,
   mayPersist,
   mayPrefetch,
@@ -86,6 +87,9 @@ describe('tile catalogue flags', () => {
     expect(layerForUrl(z3)?.id).toBe('blue-marble-baseline');
     expect(layerForUrl(otherMatrix)).toBeUndefined();
     expect(layerForUrl(z8.replace('/2.jpeg', '/2/extra.jpeg'))).toBeUndefined();
+    expect(layerForUrl(z8.replace('/2.jpeg', '/999.jpeg'))).toBeUndefined();
+    expect(tileMayPersist(layerById('esri-world-imagery')!.url!.replace('{z}', '3').replace('{y}', '1').replace('{x}', '2'), 'ios')).toBe(false);
+    expect(tileMayPersist(layerById('gibs-goes-east-ir')!.url!.replace('{time}', '2026-01-01T00:00:00Z').replace('{z}', '1').replace('{y}', '0').replace('{x}', '0'), 'ios')).toBe(false);
     expect(layerById('snap-forecast-cloud')!.url).toContain('{z}');
     expect(layerById('snap-forecast-cloud')!.maxzoom).toBe(3);
     expect(layerById('firms-fires')!.url).toContain('.csv');

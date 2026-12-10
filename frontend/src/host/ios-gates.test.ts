@@ -16,7 +16,9 @@ import { renderPassThumbnail } from '../pass-thumbnail';
 import {
   hostKind,
   layerForUrl,
+  ingestPasses,
   presentPass,
+  queueCandidates,
   restrictedCloudSource,
   showLaunchRows,
   showLightningSource,
@@ -164,11 +166,23 @@ describe('iOS consumer gates', () => {
     });
     expect(presentPass(raw, 'browser').score).toBe(91);
     expect(presentPass(raw, 'browser').lightning_potential).toBe(0.8);
-    const hidden = presentPass(raw, 'ios');
+    const hidden = presentPass({ ...raw, obstruction_class: 'cloudy' }, 'ios');
     expect(hidden.score).toBeUndefined();
     expect(hidden.cloud_fraction).toBeUndefined();
+    expect(hidden.obstruction_class).toBeUndefined();
     expect(hidden.lightning_potential).toBeUndefined();
     expect(hidden.lightning_source).toBeUndefined();
+    const launches = ingestPasses([
+      pass({ target_id: 'launch:site', launch: { name: 'Demo' } as PassEntry['launch'] }),
+      pass(),
+    ], 'ios');
+    expect(launches.map((row) => row.target_id)).toEqual(['tokyo-night']);
+    const pool = queueCandidates(
+      [pass({ target_id: 'late', closest_approach: '2024-10-17T18:00:00Z', score: 99 })],
+      [pass({ target_id: 'early', closest_approach: '2024-10-17T13:00:00Z', score: 1 })],
+      'ios',
+    );
+    expect(pool.map((row) => row.target_id)).toEqual(['early', 'late']);
     const body = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'map-popup-weather';
@@ -185,8 +199,10 @@ describe('iOS consumer gates', () => {
     expect(css).not.toMatch(/#map \.maplibregl-ctrl-attrib,\n\.view-map #map \.maplibregl-ctrl-attrib-button \{\n  display: none/);
     setHost('ios');
     const sun = document.createElement('div');
+    document.body.append(sun);
     initSunWidget(sun);
-    expect(sun.querySelector('.sun-credit')?.textContent).toContain('Courtesy of NASA/SDO');
+    expect(sun.nextElementSibling?.textContent).toContain('Courtesy of NASA/SDO');
+    expect(sun.querySelector('.sun-credit')).toBeNull();
     expect(sun.title).not.toContain('Courtesy of NASA/SDO');
     const kp = document.createElement('div');
     renderKpWidget({ kp: 4, timestamp: '2024-10-17T12:00:00Z', age_min: 5 }, kp);
@@ -213,17 +229,19 @@ describe('iOS consumer gates', () => {
     }));
     const column = renderWxColumn(pass(), fetchImpl as unknown as typeof fetch);
     await vi.waitFor(() => {
-      expect(column.textContent).toContain('Open-Meteo.com');
+      expect(column.textContent).toContain('Aviation Weather Center');
     });
-    const link = column.querySelector('a[href="https://open-meteo.com/"]');
-    const licence = column.querySelector('a[href="https://open-meteo.com/en/licence"]');
-    expect(link?.textContent).toContain('Open-Meteo.com');
-    expect(licence?.textContent).toContain('CC BY 4.0');
-    expect(column.textContent).toContain('Unmodified');
+    expect(column.textContent).not.toContain('Open-Meteo');
+    const forecast = renderCard(pass({ cloud_source: 'gfs-forecast' }), NOW, false, () => undefined, { variant: 'forecast' });
+    expect(forecast.querySelector('a[href="https://open-meteo.com/"]')?.textContent).toContain('Open-Meteo.com');
+    expect(forecast.querySelector('a[href="https://open-meteo.com/en/licence"]')?.textContent).toContain('CC BY 4.0');
+    expect(forecast.textContent).toContain('Unmodified');
     const thumb = renderPassThumbnail(pass(), null, NOW);
     const labels = thumb.querySelector('.pass-thumbnail-labels-attribution');
     expect(labels?.textContent).toContain('Esri');
+    expect(labels?.textContent).not.toContain('<');
     expect(labels?.closest('.pass-thumbnail')).toBeNull();
+    expect(thumb.querySelector('.pass-thumbnail-attribution')?.closest('.pass-thumbnail')).toBeNull();
     expect(layerForUrl('https://example.test/not-a-tile')).toBeUndefined();
   });
 });

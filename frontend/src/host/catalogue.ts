@@ -61,11 +61,18 @@ export function layerById(id: string): TileLayer | undefined {
 export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
   const filled = rows.find((layer) => {
     if (!layer.url) return false;
-    const zoom = filledZoom(url, layer.url);
-    return zoom !== undefined && zoomFits(layer, zoom);
+    const tile = filledTile(url, layer.url);
+    return tile !== undefined && zoomFits(layer, tile.z);
   });
   if (filled) return filled;
   return rows.find((layer) => layer.url !== null && layer.url === url);
+}
+
+export function tileMayPersist(url: string, host: HostKind = hostKind()): boolean {
+  if (host !== 'ios') return true;
+  const layer = layerForUrl(url);
+  if (!layer || !layer.enabled_on_ios) return false;
+  return mayPersist(layer) && layer.storage_policy !== 'online' && layer.storage_policy !== 'session';
 }
 
 export function catalogueTileTemplate(id: string): string {
@@ -142,6 +149,9 @@ export function presentPass<T extends {
   cloud_source?: string;
   cloud_fraction?: number;
   score?: number;
+  p_unobstructed?: number;
+  obstruction_class?: string;
+  score_components?: { p_unobstructed: number };
   lightning_source?: string;
   lightning_potential?: number;
   flash_rate_per_min?: number;
@@ -151,41 +161,78 @@ export function presentPass<T extends {
   if (restrictedCloudSource(pass.cloud_source)) {
     delete next.score;
     delete next.cloud_fraction;
+    delete next.p_unobstructed;
+    if (next.obstruction_class === 'cloudy' || next.obstruction_class === 'sun-glint risk') {
+      delete next.obstruction_class;
+    }
+    if (next.score_components) {
+      next.score_components = { ...next.score_components, p_unobstructed: Number.NaN };
+    }
   }
   if (pass.lightning_source === 'blitzortung') {
     delete next.lightning_source;
     delete next.lightning_potential;
     delete next.flash_rate_per_min;
+    delete next.score;
+    delete next.score_components;
   }
   return next;
+}
+
+export function ingestPasses<T extends Parameters<typeof presentPass>[0] & { target_id?: string; launch?: unknown }>(
+  passes: readonly T[],
+  host: HostKind = hostKind(),
+): T[] {
+  const presented = passes.map((pass) => presentPass(pass, host));
+  if (host !== 'ios') return presented;
+  return presented.filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'));
+}
+
+export function queueCandidates<T extends { target_id: string; closest_approach: string }>(
+  ranked: readonly T[],
+  wider: readonly T[],
+  host: HostKind,
+): T[] {
+  if (host !== 'ios') return [...ranked];
+  const seen = new Set<string>();
+  return [...wider, ...ranked]
+    .filter((pass) => {
+      const key = `${pass.target_id}|${pass.closest_approach}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => Date.parse(a.closest_approach) - Date.parse(b.closest_approach));
 }
 
 export function presentPasses<T extends Parameters<typeof presentPass>[0]>(passes: readonly T[], host: HostKind = hostKind()): T[] {
   return passes.map((pass) => presentPass(pass, host));
 }
 
-function filledZoom(url: string, template: string): number | undefined {
-  const parts = template.split(/(\{[a-z]+\})/gi);
-  let end = parts.length;
-  for (let index = parts.length - 1; index >= 0; index -= 1) {
-    if (/^\{[xyz]\}$/i.test(parts[index] ?? '')) {
-      end = index + 1;
-      break;
-    }
-  }
+function filledTile(url: string, template: string): { z: number; x: number; y: number } | undefined {
   const names: string[] = [];
-  const pattern = parts.slice(0, end).map((part) => {
+  const pattern = template.split(/(\{[a-z]+\})/gi).map((part) => {
     const slot = part.match(/^\{([a-z]+)\}$/i);
     if (!slot) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const name = (slot[1] ?? '').toLowerCase();
     names.push(name);
     return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
   }).join('');
-  const matched = new RegExp(`^${pattern}(?:$|[.?&#])`).exec(url);
+  const matched = new RegExp(`^${pattern}$`).exec(url);
   if (!matched) return undefined;
-  const zoomAt = names.indexOf('z');
-  if (zoomAt < 0) return undefined;
-  return Number(matched[zoomAt + 1]);
+  const read = (name: string): number | undefined => {
+    const index = names.indexOf(name);
+    if (index < 0) return undefined;
+    return Number(matched[index + 1]);
+  };
+  const z = read('z');
+  const x = read('x');
+  const y = read('y');
+  if (z === undefined || x === undefined || y === undefined) return undefined;
+  if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) return undefined;
+  const count = 2 ** z;
+  if (z < 0 || z > 30 || x < 0 || y < 0 || x >= count || y >= count) return undefined;
+  return { z, x, y };
 }
 
 function zoomFits(layer: TileLayer, zoom: number | undefined): boolean {
