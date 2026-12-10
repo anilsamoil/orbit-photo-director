@@ -1759,6 +1759,36 @@ describe('device access', () => {
     vi.useRealTimers();
   });
 
+  it('rejects deletion when the account gate refuses retirement', async () => {
+    const enrolled = await googleEnroll('refuse-crew@example.com', 'refuse-crew');
+    const namespace = env.DEVICE_ACCOUNTS as unknown as { get: (id: DurableObjectId) => { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> } };
+    const originalGet = namespace.get.bind(namespace);
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    namespace.get = (id) => {
+      const stub = originalGet(id);
+      return { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const text = typeof init?.body === 'string' ? init.body : '';
+        if (armed && text.includes('"op":"retire"')) {
+          armed = false;
+          mark();
+          await hold;
+        }
+        return stub.fetch(input, init);
+      } };
+    };
+    const pending = deleteAccount(enrolled.body!.token, enrolled.keys.primary);
+    await entered;
+    expect((await call('/d/installations/revoke', { authorization: `Bearer ${enrolled.body!.revoke_proof}` }, '', 'POST')).status).toBe(200);
+    release();
+    const deleted = await pending;
+    expect(deleted.response.status).toBe(401);
+    expect((accounts.dumps()[0]?.get('account') as { view: { deleted: boolean } }).view.deleted).toBe(false);
+  });
+
   it('rejects a deletion retry that changes the primary key and resumes after each interruption', async () => {
     const enrolled = await googleEnroll('resume-crew@example.com', 'resume-crew');
     const token = enrolled.body!.token;
