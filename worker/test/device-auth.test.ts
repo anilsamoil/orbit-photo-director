@@ -2253,4 +2253,59 @@ describe('device access', () => {
     expect((accounts.dumps()[0]?.get('account') as { view: { installation_count: number } }).view.installation_count).toBe(3);
     vi.useRealTimers();
   });
+
+  it('keeps the subject unbound when withdrawal lands during a resumed binding', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T17:30:00.000Z'));
+    failSubject = true;
+    const keys = await verifiers();
+    const opened = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.90' }, '', 'POST');
+    const firstBody = await opened.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'resume-window', nonce: firstBody.nonce };
+    const first = await call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: firstBody.session_id, identity_token: await appleJwt({ sub: 'resume-window', nonce: firstBody.nonce }),
+      authorization_code: 'auth-code-resume-first', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(firstBody.nonce) },
+    }), 'POST');
+    expect(first.status).toBe(503);
+    failSubject = false;
+    const provisional = accounts.dumps()[0]?.get('account') as { view: { account_id: string; installation_count: number; deletion_verifier: string } };
+    expect(provisional.view.deletion_verifier).toBe('');
+    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) => Promise<unknown> };
+    const originalPut = bucket.put.bind(bucket);
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    bucket.put = async (key, body, options) => {
+      const linking = key.includes('/subject/') && (JSON.parse(body) as { account_id?: string | null }).account_id;
+      if (armed && linking) {
+        armed = false;
+        mark();
+        await hold;
+      }
+      return originalPut(key, body, options);
+    };
+    const again = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.91' }, '', 'POST');
+    const againBody = await again.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'resume-window', nonce: againBody.nonce };
+    const pending = call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: againBody.session_id, identity_token: await appleJwt({ sub: 'resume-window', nonce: againBody.nonce }),
+      authorization_code: 'auth-code-resume-second', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(againBody.nonce) },
+    }), 'POST');
+    await entered;
+    const notice = await appleNotice({ type: 'consent-revoked', sub: 'resume-window', event_time: noticeSeconds(Date.parse('2026-12-03T17:30:05.000Z')) }, 'notice-resume-window');
+    expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, notice, 'POST')).status).toBe(200);
+    release();
+    const rejected = await pending;
+    expect(rejected.status).toBe(401);
+    expect(await rejected.json()).toEqual({ error: 'reauthorization' });
+    const subjectKey = [...records.keys()].find((key) => key.includes('/subject/') && (JSON.parse(records.get(key)!.body) as { consent_cutoff?: number }).consent_cutoff);
+    expect((JSON.parse(records.get(subjectKey!)!.body) as { account_id: string | null }).account_id).toBeNull();
+    expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.installation_count).toBe(0);
+    expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.deletion_verifier).toBe('');
+    vi.useRealTimers();
+  });
 });
