@@ -437,8 +437,14 @@ private enum FileIO {
     if fd < 0 { throw StoreFailure.io("root") }
     for part in parts {
       var next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-      if next < 0, create, errno == ENOENT, mkdirat(fd, part, S_IRWXU) == 0 {
-        if fsync(fd) != 0 {
+      if next < 0, create, errno == ENOENT {
+        let created = mkdirat(fd, part, S_IRWXU)
+        if created != 0, errno != EEXIST {
+          let code = errno
+          _ = close(fd)
+          throw StoreFailure.io(errnoName(code, missing: "path"))
+        }
+        if created == 0, fsync(fd) != 0 {
           _ = close(fd)
           throw StoreFailure.io("fsync")
         }
