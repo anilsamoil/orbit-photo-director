@@ -868,6 +868,9 @@ describe('device access', () => {
     const bad = await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: flipSignatureByte((JSON.parse(fresh) as { payload: string }).payload) }), 'POST');
     expect(bad.status).toBe(401);
     expect((await protectedCall(replacement.token, 'GET', '/d/session')).status).toBe(200);
+    const altered = await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: flipSignatureByte((JSON.parse(notice) as { payload: string }).payload) }), 'POST');
+    expect(altered.status).toBe(401);
+    expect((await protectedCall(replacement.token, 'GET', '/d/session')).status).toBe(200);
     const deleted = await open('delete-subject');
     const deletion = await appleNotice({ type: 'account-deleted', sub: 'delete-subject', event_time: noticeSeconds() }, 'notice-deleted-1');
     expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, deletion, 'POST')).status).toBe(200);
@@ -2075,5 +2078,126 @@ describe('device access', () => {
     const restoredToken = (await restored.json() as { token: string }).token;
     expect((await protectedCall(restoredToken, 'GET', '/d/session')).status).toBe(200);
     vi.useRealTimers();
+  });
+
+  it('rejects an older Apple nonce after the newer credential commits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T16:00:00.000Z'));
+    const olderKeys = await verifiers();
+    const olderSession = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.80' }, '', 'POST');
+    const olderBody = await olderSession.json() as { session_id: string; nonce: string };
+    vi.setSystemTime(new Date('2026-12-03T16:00:10.000Z'));
+    const newerKeys = await verifiers();
+    const newerSession = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.81' }, '', 'POST');
+    const newerBody = await newerSession.json() as { session_id: string; nonce: string };
+    const releases: Array<() => void> = [];
+    let signal = () => {};
+    const arrived = () => new Promise<void>((resolve) => { signal = resolve; });
+    accounts.pauseCommit = () => {
+      const gate = new Promise<void>((resolve) => { releases.push(resolve); });
+      signal();
+      return gate;
+    };
+    const enroll = async (body: { session_id: string; nonce: string }, keys: { deletion_verifier: string; spare_verifier: string }, code: string) => {
+      nextApple = { sub: 'nonce-race', nonce: body.nonce };
+      return call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+        session_id: body.session_id, identity_token: await appleJwt({ sub: 'nonce-race', nonce: body.nonce }),
+        authorization_code: code, deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+        installation: { app_id: appId, public_key: publicKey, signature: await sign(body.nonce) },
+      }), 'POST');
+    };
+    let next = arrived();
+    const newerPending = enroll(newerBody, newerKeys, 'auth-code-newer-nonce');
+    await next;
+    next = arrived();
+    const olderPending = enroll(olderBody, olderKeys, 'auth-code-older-nonce');
+    await next;
+    expect(releases).toHaveLength(2);
+    releases[0]!();
+    const newer = await newerPending;
+    expect(newer.status).toBe(200);
+    const committed = accounts.dumps()[0]?.get('account') as { view: { installation_count: number; credential_issued_at: number; deletion_verifier: string; spare_verifier: string } };
+    releases[1]!();
+    const older = await olderPending;
+    expect(older.status).toBe(401);
+    const after = accounts.dumps()[0]?.get('account') as typeof committed;
+    expect(after.view.installation_count).toBe(1);
+    expect(after.view.credential_issued_at).toBe(committed.view.credential_issued_at);
+    expect(after.view.deletion_verifier).toBe(newerKeys.deletion_verifier);
+    expect(after.view.spare_verifier).toBe(newerKeys.spare_verifier);
+    vi.useRealTimers();
+  });
+
+  it('keeps the subject unbound when withdrawal lands during the first binding', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T17:00:00.000Z'));
+    const keys = await verifiers();
+    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) => Promise<unknown> };
+    const originalPut = bucket.put.bind(bucket);
+    let release = () => {};
+    let mark = () => {};
+    const entered = new Promise<void>((resolve) => { mark = resolve; });
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    let armed = true;
+    bucket.put = async (key, body, options) => {
+      const linking = key.includes('/subject/') && (JSON.parse(body) as { account_id?: string | null }).account_id;
+      if (armed && linking) {
+        armed = false;
+        mark();
+        await hold;
+      }
+      return originalPut(key, body, options);
+    };
+    const session = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.82' }, '', 'POST');
+    const opened = await session.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'bind-window', nonce: opened.nonce };
+    const pending = call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: opened.session_id, identity_token: await appleJwt({ sub: 'bind-window', nonce: opened.nonce }),
+      authorization_code: 'auth-code-bind-window', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(opened.nonce) },
+    }), 'POST');
+    await entered;
+    const provisional = accounts.dumps()[0]?.get('account') as { view: { account_id: string; installation_count: number; deletion_verifier: string } };
+    expect(provisional.view.deletion_verifier).toBe('');
+    const notice = await appleNotice({ type: 'consent-revoked', sub: 'bind-window', event_time: noticeSeconds(Date.parse('2026-12-03T17:00:05.000Z')) }, 'notice-bind-window');
+    expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, notice, 'POST')).status).toBe(200);
+    release();
+    const rejected = await pending;
+    expect(rejected.status).toBe(401);
+    expect(await rejected.json()).toEqual({ error: 'reauthorization' });
+    const subjectKey = [...records.keys()].find((key) => key.includes('/subject/') && (JSON.parse(records.get(key)!.body) as { consent_cutoff?: number }).consent_cutoff);
+    expect((JSON.parse(records.get(subjectKey!)!.body) as { account_id: string | null }).account_id).toBeNull();
+    expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.installation_count).toBe(0);
+    expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.deletion_verifier).toBe('');
+    vi.setSystemTime(new Date('2026-12-03T17:00:20.000Z'));
+    const freshKeys = await verifiers();
+    const again = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.83' }, '', 'POST');
+    const againBody = await again.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'bind-window', nonce: againBody.nonce };
+    const restored = await call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: againBody.session_id, identity_token: await appleJwt({ sub: 'bind-window', nonce: againBody.nonce }),
+      authorization_code: 'auth-code-bind-later', deletion_verifier: freshKeys.deletion_verifier, spare_verifier: freshKeys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(againBody.nonce) },
+    }), 'POST');
+    expect(restored.status).toBe(200);
+    const restoredAccount = accounts.dumps().map((dump) => dump.get('account') as { view: { account_id: string; installation_count: number; deletion_verifier: string; spare_verifier: string } }).find((state) => state.view.account_id === provisional.view.account_id);
+    expect(restoredAccount?.view.installation_count).toBe(1);
+    expect(restoredAccount?.view.deletion_verifier).toBe(freshKeys.deletion_verifier);
+    expect(restoredAccount?.view.spare_verifier).toBe(freshKeys.spare_verifier);
+    vi.useRealTimers();
+  });
+
+  it('rejects an empty deletion digest on a provisional account', async () => {
+    accounts.failCommit = true;
+    const enrolled = await googleEnroll('empty-digest@example.com', 'empty-digest');
+    expect(enrolled.response.status).toBe(503);
+    const stored = accounts.dumps()[0]?.get('account') as { view: { account_id: string; generation: number; deleted: boolean; deletion_verifier: string } };
+    expect(stored.view.deletion_verifier).toBe('');
+    const retire = (digest?: string) => env.DEVICE_ACCOUNTS!.get(env.DEVICE_ACCOUNTS!.idFromName(`_fx:${stored.view.account_id}`)).fetch('https://account.internal/', {
+      method: 'POST', body: JSON.stringify({ op: 'retire', ...(digest === undefined ? {} : { digest }), generation: stored.view.generation, deviceId: 'missing' }),
+    });
+    expect(((await (await retire()).json()) as { ok: boolean }).ok).toBe(false);
+    expect(((await (await retire('')).json()) as { ok: boolean }).ok).toBe(false);
+    expect((accounts.dumps()[0]?.get('account') as typeof stored).view.deleted).toBe(false);
   });
 });

@@ -232,6 +232,12 @@ export class AccountGate {
       this.save(state);
       return { ok: false as const, reason: 'reauthorization' as const };
     }
+    const authorizedAt = typeof body.authorizedAt === 'number' ? body.authorizedAt : null;
+    if (state.view.credential_issued_at > 0 && authorizedAt !== null && authorizedAt < state.view.credential_issued_at) {
+      delete state.installations[installation.device_id];
+      this.save(state);
+      return { ok: false as const, reason: 'stale' as const };
+    }
     if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
     if (state.view.installation_count === 0) {
       if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
@@ -357,7 +363,8 @@ export class AccountGate {
     return this.transition(() => {
       const state = this.state();
       if (!state) return { ok: false as const };
-      const digest = typeof body.digest === 'string' ? body.digest : '';
+      const digest = body.digest;
+      if (!digest64(digest) || !digest64(state.view.deletion_verifier)) return { ok: false as const };
       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
       const stored = this.deletionBinding();
       const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
@@ -391,7 +398,7 @@ export class AccountGate {
   }
 
   private deletionAllowed(state: AccountState, body: Record<string, unknown>): boolean {
-    if (typeof body.digest !== 'string' || !constantTimeEqual(body.digest, state.view.deletion_verifier)) return false;
+    if (!digest64(body.digest) || !digest64(state.view.deletion_verifier) || !constantTimeEqual(body.digest, state.view.deletion_verifier)) return false;
     if (body.generation !== state.view.generation) return false;
     const installation = state.installations[String(body.deviceId)];
     return Boolean(installation && installation.committed !== false && !installation.revoked && !installation.provider_revoked);

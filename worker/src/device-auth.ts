@@ -505,6 +505,7 @@ async function issueInstallation(
   }
   if (!issued.ok) {
     if (issued.reason === 'reauthorization') return reply({ error: 'reauthorization' }, 401);
+    if (issued.reason === 'stale') return reply({ error: 'rejected' }, 401);
     return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
   }
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
