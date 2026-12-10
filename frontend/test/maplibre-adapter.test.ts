@@ -250,7 +250,7 @@ describe('input', () => {
     expect(rotates).toEqual([{ byUser: true }, { byUser: false }]);
   });
 
-  it('reads the source id off error and data events, and whether a tile loaded', () => {
+  it('reads the source id off error and data events', () => {
     const errors: unknown[] = [];
     const data: unknown[] = [];
     vendor.on('error', (error) => errors.push(error));
@@ -262,9 +262,9 @@ describe('input', () => {
     map.fire('data', { dataType: 'style' });
     expect(errors).toEqual([{ sourceId: 'geo-ir-goes-east' }, { sourceId: undefined }]);
     expect(data).toEqual([
-      { sourceId: 'geo-ir-goes-east', tileLoaded: true },
-      { sourceId: 'geo-ir-goes-east', tileLoaded: false },
-      { sourceId: undefined, tileLoaded: false },
+      { sourceId: 'geo-ir-goes-east' },
+      { sourceId: 'geo-ir-goes-east' },
+      { sourceId: undefined },
     ]);
   });
 

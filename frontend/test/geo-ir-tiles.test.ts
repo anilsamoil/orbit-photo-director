@@ -117,6 +117,45 @@ describe('geo-ir tile protocol', () => {
     expect(fetched).toBe(false);
   });
 
+  it.each([
+    ['a y past the z3 row', 'geo-ir://goes-east/3/1/12'],
+    ['a negative y', 'geo-ir://goes-east/3/1/-1'],
+    ['a zoom above 6', 'geo-ir://goes-east/7/1/4'],
+    ['an unsafe integer x', 'geo-ir://goes-east/3/9007199254740993/4'],
+    ['a doubled slash', 'geo-ir://goes-east/3//1/4'],
+    ['a dot segment', 'geo-ir://goes-east/3/./1/4'],
+  ])('rejects %s before ownership', async (_label, path) => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    let fetched = false;
+    const handler = createGeoIRTileHandler(async () => {
+      fetched = true;
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    const pending = handler(
+      { url: `${path}?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    await expect(pending).rejects.toThrow('missing its source or upstream');
+    await expect(pending).rejects.not.toBeInstanceOf(AJAXError);
+    expect(fetched).toBe(false);
+  });
+
+  it('wraps a negative x onto the tile the source owns', async () => {
+    const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
+    const urls: string[] = [];
+    const handler = createGeoIRTileHandler(async (input: unknown) => {
+      urls.push(String(input));
+      return new Response(new Uint8Array([1]), { status: 200 });
+    });
+    await handler(
+      { url: `geo-ir://goes-west/3/-7/4?u=${encodeURIComponent(upstream)}` },
+      new AbortController(),
+    );
+    expect(urls).toEqual([
+      'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-West_ABI_Band13_Clean_Infrared/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/3/4/1.png',
+    ]);
+  });
+
   it('rejects a pre-aborted request as an abort', async () => {
     const upstream = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${goesWest.layer}/default/2026-05-04T11:40:00Z/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
     let fetched = false;

@@ -3053,8 +3053,9 @@ async function proveLegendWarning(send, evidenceDir) {
       const text = (document.querySelector('.map-imagery-date')?.textContent || '').trim();
       const dot = document.querySelector('.map-legend-warning-dot');
       if (readout !== 'Now' || !dot) return { pending: { readout, text } };
-      const warning = text.includes('LIVE now (not the scrubbed time)') || text.includes('feed unavailable');
-      if (warning) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
+      if (text.includes('LIVE now (not the scrubbed time)')) return { pending: text };
+      const down = text.includes('feed unavailable');
+      if (down) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
       return dot.hasAttribute('hidden') ? { ok: true } : { pending: text };
     })()`,
     'legend warning cleared',

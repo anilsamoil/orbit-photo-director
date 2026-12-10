@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Page, type Route } from 'playwright';
 
+import { gibsIRProbeTimes } from '../src/tile-precache';
 import { chromiumExecutablePath } from './chromium-executable';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +29,10 @@ function gateHour(now: Date): { stamp: string; iso: string; version: string } {
 }
 
 const gate = gateHour(new Date());
+const gateMs = Date.parse(gate.iso);
+const westFrame = gibsIRProbeTimes(gateMs)[0] ?? '';
+const westStamp = `frame ${westFrame.slice(11, 16)} UTC`;
+const iodcProduct = `Met8-SEVIRI-FD-BAND09-enh_${gate.stamp.slice(0, 8)}_${gate.stamp.slice(9)}`;
 
 const MANIFEST = {
   version: gate.version,
@@ -73,47 +78,71 @@ function freePort(): Promise<number> {
   });
 }
 
+function reapDevServer(child: ChildProcess): Promise<void> {
+  const pid = child.pid;
+  if (!pid || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      try { process.kill(-pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    }, 3_000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      finish();
+    });
+    try { process.kill(-pid, 'SIGTERM'); }
+    catch { clearTimeout(timer); finish(); }
+  });
+}
+
+async function appIsServing(origin: string): Promise<boolean> {
+  try {
+    const response = await fetch(origin, { signal: AbortSignal.timeout(1_500) });
+    if (!response.ok) return false;
+    const html = await response.text();
+    return html.includes('<title>SNAP (SNAP\'s Not an Astro Photographer)</title>') && html.includes('id="tab-map"');
+  } catch {
+    return false;
+  }
+}
+
 async function startFrontend(): Promise<{ origin: string; stop: () => Promise<void> }> {
   const port = await freePort();
   const child: ChildProcess = spawn(
     'bun',
-    ['run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none' }, stdio: 'ignore' },
+    [resolve(frontendRoot, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none' }, stdio: 'ignore', detached: true },
   );
   const origin = `http://127.0.0.1:${port}`;
+  const stop = () => reapDevServer(child);
   let spawnError: Error | undefined;
   child.once('error', (error) => {
     spawnError = error;
   });
-  const exited = new Promise<void>((resolveExit) => {
-    child.once('exit', () => resolveExit());
-  });
   const deadline = Date.now() + 30_000;
-  let responding = false;
-  while (Date.now() < deadline) {
-    if (spawnError) throw spawnError;
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error(`frontend dev server exited ${child.exitCode ?? child.signalCode}`);
-    }
-    try {
-      const response = await fetch(origin);
-      if (response.status > 0) {
-        responding = true;
-        break;
+  let serving = false;
+  try {
+    while (Date.now() < deadline) {
+      if (spawnError) throw spawnError;
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`frontend dev server exited ${child.exitCode ?? child.signalCode}`);
       }
-    } catch {
+      serving = await appIsServing(origin);
+      if (serving) break;
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
+    if (spawnError) throw spawnError;
+    if (!serving) throw new Error('frontend dev server did not start');
+  } catch (error) {
+    await stop();
+    throw error;
   }
-  if (spawnError) throw spawnError;
-  if (!responding) throw new Error('frontend dev server did not start');
-  return {
-    origin,
-    stop: async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
-      await exited;
-    },
-  };
+  return { origin, stop };
 }
 
 function tileQuery(url: string): { z: string | null; x: string | null } {
@@ -129,6 +158,7 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify({ [product]: gate.stamp }),
     });
     return;
@@ -177,9 +207,18 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
 }
 
 async function openIr(page: Page, origin: string, center: [number, number]): Promise<void> {
-  await page.addInitScript(() => {
-    localStorage.setItem('opd-map-ir-visible', '1');
-  });
+  await page.addInitScript((fixed: number) => {
+    const NativeDate = Date;
+    function FrozenDate(this: unknown, ...args: unknown[]) {
+      const called = args.length === 0 ? [fixed] : args;
+      return Reflect.construct(NativeDate, called, new.target ?? NativeDate);
+    }
+    FrozenDate.now = () => fixed;
+    FrozenDate.parse = NativeDate.parse;
+    FrozenDate.UTC = NativeDate.UTC;
+    FrozenDate.prototype = NativeDate.prototype;
+    (window as unknown as { Date: DateConstructor }).Date = FrozenDate as unknown as DateConstructor;
+  }, gateMs);
   await page.goto(`${origin}/?e2e`);
   await page.locator('#tab-map').click();
   await page.waitForFunction(() => {
@@ -191,22 +230,39 @@ async function openIr(page: Page, origin: string, center: [number, number]): Pro
     if (follow?.getAttribute('aria-pressed') === 'true') follow.click();
     const map = (window as unknown as { __opdMap: { jumpTo: (camera: { center: number[]; zoom: number }) => void } }).__opdMap;
     map.jumpTo({ center: at, zoom: 3 });
+  }, center);
+  await page.evaluate(() => {
     const ir = document.getElementById('toggle-ir');
     if (ir && ir.getAttribute('aria-pressed') !== 'true') ir.click();
-  }, center);
+  });
 }
 
 async function waitUntilHandled(page: Page, matches: (response: { url: () => string; status: () => number }) => boolean): Promise<void> {
   await page.waitForResponse((response) => matches(response), { timeout: 20_000 });
-  await page.evaluate(() => new Promise<void>((resolveIdle) => {
+  const settled = await page.evaluate(() => new Promise<boolean>((resolve) => {
     const map = (window as unknown as {
-      __opdMap: { triggerRepaint: () => void; once: (event: string, listener: () => void) => void };
+      __opdMap: { on: (event: string, listener: () => void) => void; triggerRepaint: () => void };
     }).__opdMap;
-    requestAnimationFrame(() => {
+    let finished = false;
+    const finish = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      resolve(ok);
+    };
+    map.on('idle', () => finish(true));
+    const started = performance.now();
+    const pump = () => {
+      if (finished) return;
+      if (performance.now() - started > 10_000) {
+        finish(false);
+        return;
+      }
       map.triggerRepaint();
-      map.once('idle', () => resolveIdle());
-    });
+      requestAnimationFrame(pump);
+    };
+    pump();
   }));
+  expect(settled).toBe(true);
 }
 
 describe('GEO IR ownership gate in Chrome', () => {
@@ -235,19 +291,19 @@ describe('GEO IR ownership gate in Chrome', () => {
       await page.route('**/*', (route) => fulfillIr(route, requests));
       const handled = waitUntilHandled(page, (response) => {
         const tile = tileQuery(response.url());
-        return response.url().includes('Met8-SEVIRI') && tile.z === '4' && tile.x === '9' && response.status() === 404;
+        return response.url().includes(`products=${iodcProduct}`) && tile.z === '4' && tile.x === '9' && response.status() === 404;
       });
       await openIr(page, origin, [33.75, 0]);
       await handled;
       const ideal = requests.filter((item) => {
-        if (!item.url.includes('Met8-SEVIRI')) return false;
+        if (!item.url.includes(`products=${iodcProduct}`)) return false;
         const tile = tileQuery(item.url);
         return tile.z === '4' && tile.x === '9';
       });
       expect(ideal.length).toBeGreaterThan(0);
       expect(ideal.every((item) => item.status === 404)).toBe(true);
       const parent = requests.filter((item) => {
-        if (!item.url.includes('Met8-SEVIRI')) return false;
+        if (!item.url.includes(`products=${iodcProduct}`)) return false;
         const tile = tileQuery(item.url);
         return tile.z === '3' && tile.x === '4';
       });
@@ -268,14 +324,22 @@ describe('GEO IR ownership gate in Chrome', () => {
       const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
       await page.route('**/*', (route) => fulfillIr(route, requests));
       const handled = waitUntilHandled(page, (response) => (
-        response.url().includes('GOES-East_ABI') && /\/4\/\d+\/3\.png/.test(response.url()) && response.status() === 404
+        response.url().includes('GOES-East_ABI')
+        && response.url().includes(westFrame)
+        && /\/4\/\d+\/3\.png/.test(response.url())
+        && response.status() === 404
       ));
       await openIr(page, origin, [-101.25, 0]);
       await handled;
-      await page.waitForFunction(() => /GOES-West[\s\S]*frame \d{2}:\d{2} UTC/.test(document.querySelector('.map-imagery-date')?.textContent ?? ''), undefined, { timeout: 20_000 });
+      await page.waitForFunction((stamp) => {
+        const text = document.querySelector('.map-imagery-date')?.textContent ?? '';
+        return text.split(/IR · /).some((row) => row.startsWith('GOES-West') && row.includes(stamp));
+      }, westStamp, { timeout: 20_000 });
       const text = await page.locator('.map-imagery-date').innerText();
       const west = text.split(/IR · /).find((row) => row.startsWith('GOES-West'));
-      expect(west).toMatch(/frame \d{2}:\d{2} UTC/);
+      expect(west).toContain(westStamp);
+      const ownedParent = requests.filter((item) => item.url.includes('GOES-West_ABI') && item.url.includes(westFrame) && /\/3\/\d+\/1\.png/.test(item.url));
+      expect(ownedParent.length).toBeGreaterThan(0);
       const foreignParent = requests.filter((item) => item.url.includes('GOES-East_ABI') && /\/3\/\d+\/1\.png/.test(item.url));
       expect(foreignParent).toEqual([]);
     } finally {

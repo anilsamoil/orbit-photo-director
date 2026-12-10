@@ -13,6 +13,14 @@ function realEarthHourStamp(now) {
   return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
 }
 
+const FIXTURE_MS = Date.now();
+const REAL_EARTH_STAMP = realEarthHourStamp(new Date(FIXTURE_MS));
+const PINNED_MET11 = `Met11-SEVIRI-FD-BAND09-enh_${REAL_EARTH_STAMP.slice(0, 8)}_${REAL_EARTH_STAMP.slice(9)}`;
+
+function pinnedImage(url) {
+  return url.includes('/api/image') && url.includes(`products=${PINNED_MET11}`);
+}
+
 const scripts = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scripts, '../../../..');
 
@@ -35,6 +43,18 @@ test('painted replacement completes with its own RealEarth source still pending'
       contexts.push(evidence);
       context.on('requestfinished', (request) => evidence.pending.delete(request));
       context.on('requestfailed', (request) => evidence.pending.delete(request));
+      await context.addInitScript((fixed) => {
+        const NativeDate = Date;
+        function FrozenDate(...args) {
+          const called = args.length === 0 ? [fixed] : args;
+          return Reflect.construct(NativeDate, called, new.target ?? NativeDate);
+        }
+        FrozenDate.now = () => fixed;
+        FrozenDate.parse = NativeDate.parse;
+        FrozenDate.UTC = NativeDate.UTC;
+        FrozenDate.prototype = NativeDate.prototype;
+        window.Date = FrozenDate;
+      }, FIXTURE_MS);
       await context.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
         const url = route.request().url();
         if (url.includes('/api/latest')) {
@@ -42,10 +62,11 @@ test('painted replacement completes with its own RealEarth source still pending'
           return route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ [product]: realEarthHourStamp(new Date()) }),
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify({ [product]: REAL_EARTH_STAMP }),
           });
         }
-        if (!url.includes('/api/image')) return route.continue();
+        if (!pinnedImage(url)) return route.continue();
         evidence.pending.add(route.request());
         evidence.intercepted += 1;
         return new Promise(() => {});
@@ -96,10 +117,10 @@ test('painted replacement completes with its own RealEarth source still pending'
     const hasPendingPaint = () => {
       const frame = window.__hangingFrame;
       return frame?.painted && frame.visible && !frame.loaded && !frame.sourceLoaded
-        && frame.tiles.some((url) => url.startsWith('geo-ir://') && decodeURIComponent(url).includes('https://realearth.ssec.wisc.edu/'));
+        && frame.tiles.some((url) => decodeURIComponent(url).includes(`products=${PINNED_MET11}`));
     };
     await session.page.waitForFunction(hasPendingPaint);
-    assert.ok(contexts[0].pending.size > 0, 'predecessor owns held RealEarth requests');
+    assert.ok([...contexts[0].pending].some((request) => pinnedImage(request.url())), 'predecessor owns the pinned Meteosat-11 image');
     const predecessor = session.page;
     changing = replaceDeviceContext(session, { width: 874, height: 402 }, controller.signal).then(
       () => ({ status: 'fulfilled' }),
@@ -107,7 +128,7 @@ test('painted replacement completes with its own RealEarth source still pending'
     );
     const candidate = await candidateCreated;
     await candidate.waitForFunction(hasPendingPaint);
-    assert.ok(contexts[1].pending.size > 0, 'candidate itself owns held RealEarth requests');
+    assert.ok([...contexts[1].pending].some((request) => pinnedImage(request.url())), 'candidate owns the pinned Meteosat-11 image');
     const ready = await candidate.evaluate(() => window.__hangingFrame);
     // Both 1.2s bounded-idle gates fit here. The mutant stays blocked; fail an
     // assertion before its 30s renderer deadline, then abort/join it in finally.

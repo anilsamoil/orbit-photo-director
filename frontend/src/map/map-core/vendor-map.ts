@@ -28,7 +28,7 @@ export type VendorEvents = {
   zoomstart: { byUser: boolean };
   rotatestart: { byUser: boolean };
   error: { sourceId?: string };
-  data: { sourceId?: string; tileLoaded: boolean };
+  data: { sourceId?: string };
 };
 
 export type LayerEvents = {

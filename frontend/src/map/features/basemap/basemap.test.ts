@@ -405,7 +405,7 @@ describe('basemap', () => {
     expect(text).not.toContain('Himawari');
   });
 
-  it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {
+  it('reports Meteosat unavailable after the scan deadline while a GIBS probe is still pending', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     const vendor = mounted();
@@ -418,7 +418,6 @@ describe('basemap', () => {
     vendor.setZoom(5);
     vendor.setCenter([15, 50]);
     vendor.fire('moveend', undefined);
-    vendor.fire('idle', undefined);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · loading');
     await vi.advanceTimersByTimeAsync(45_000);
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · Meteosat-11 · feed unavailable');
@@ -451,7 +450,7 @@ describe('basemap', () => {
     expect(host.querySelector('.map-imagery-date')?.textContent).toBe('IR · GOES-West · feed unavailable');
   });
 
-  it('keeps a held frame when a re-probe hangs and the map idles with no failed tile', async () => {
+  it('keeps a held frame when a re-probe hangs', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
     vi.stubGlobal('fetch', vi.fn(() => (
@@ -468,7 +467,6 @@ describe('basemap', () => {
     hang = true;
     api().refreshBasemap();
     await settleIr();
-    vendor.fire('idle', undefined);
     expect(host.querySelector('.map-imagery-date')?.textContent).toContain('frame 20:40 UTC');
     expect(host.querySelector('.map-imagery-date')?.textContent).not.toContain('feed unavailable');
     await vi.advanceTimersByTimeAsync(45_000);

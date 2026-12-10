@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { geoIRSourceForCoveringTile } from '../src/tile-precache';
 import { chromiumExecutablePath } from './chromium-executable';
 
 import { openHelpModal } from '../src/help';
@@ -96,35 +95,6 @@ function owned(id: string, upstream: string): string {
   return `geo-ir://${id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
 }
 
-function coveringNow() {
-  return renderedMap().coveringTiles({ tileSize: 256, maxzoom: 6, roundZoom: true }).map((tile) => ({
-    z: tile.canonical.z,
-    x: tile.canonical.x,
-    y: tile.canonical.y,
-    wrap: tile.wrap,
-  }));
-}
-
-function ownedTiles(sourceKey: string) {
-  return coveringNow().filter((tile) => geoIRSourceForCoveringTile(tile)?.id === sourceKey);
-}
-
-function filled(template: string, tile: { z: number; x: number; y: number }): string {
-  return template.replaceAll('{z}', String(tile.z)).replaceAll('{x}', String(tile.x)).replaceAll('{y}', String(tile.y));
-}
-
-function tileEvent(sourceId: string, frameUrl: string, state: 'loaded' | 'errored', sourceKey: string, index = 0, wrap = ownedTiles(sourceKey)[index]?.wrap ?? 0) {
-  const tile = ownedTiles(sourceKey)[index];
-  if (!tile) throw new Error(`no visible tile ${index} for ${sourceKey}`);
-  const url = filled(frameUrl, tile);
-  return {
-    sourceId,
-    requestUrl: frameUrl,
-    error: state === 'errored' ? { url } : undefined,
-    tile: { state, tileID: { canonical: { z: tile.z, x: tile.x, y: tile.y }, wrap } },
-  };
-}
-
 function panTo(lng: number, lat: number): void {
   renderedMap().viewBounds = null;
   renderedMap().center = { lng, lat };
@@ -145,7 +115,7 @@ function stubMapFetches(): void {
       const product = new URL(url).searchParams.get('products') ?? '';
       return new Response(JSON.stringify({ [product]: '20260504.110000' }), {
         status: 200,
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
       });
     }
     return artifacts(input, init);
@@ -196,6 +166,9 @@ describe('Feature C, live IR overlay', () => {
     await settleIr();
     expect(map.visibilityOf('geo-ir-meteosat-0-layer')).toBe('visible');
     expect(irTiles()).toEqual([[owned('meteosat-0', METEOSAT_1100)]]);
+    const latest = await fetch('https://realearth.ssec.wisc.edu/api/latest?products=Met11-SEVIRI-FD-BAND09-enh&opdProbe=1');
+    expect(latest.headers.get('access-control-allow-origin')).toBe('*');
+    expect(await latest.json()).toEqual({ 'Met11-SEVIRI-FD-BAND09-enh': '20260504.110000' });
   });
 
   it('opens with IR on only when opd-map-ir-visible is exactly "1"', async () => {
@@ -360,17 +333,15 @@ describe('Feature C, live IR overlay', () => {
     expect(badge()).not.toContain('GOES-West');
   });
 
-  it('keeps a source healthy when a pan stays on tiles that already loaded', async () => {
+  it('keeps the frame line when a pan stays on the same source', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     const map = renderedMap();
     map.viewBounds = { west: -140, south: -5, east: -120, north: 5 };
     click('toggle-ir');
     await settleIr();
-    map.fire('data', tileEvent('geo-ir-goes-west', GOES_EAST_1140, 'loaded', 'goes-west'));
     expect(badge()).toContain('GOES-West');
     map.viewBounds = { west: -139, south: -4, east: -121, north: 4 };
     map.fire('moveend');
-    map.fire('idle');
     expect(badge()).toContain('frame 11:40 UTC');
     expect(badge()).not.toContain('feed unavailable');
   });
@@ -451,7 +422,7 @@ describe('Feature C, live IR overlay', () => {
     expect(renderedMap().visibilityOf('geo-ir-meteosat-iodc-layer')).toBe('none');
   });
 
-  it('keeps the other sources up when one feed is down and says so', async () => {
+  it('names the failed source while the other source keeps its frame', async () => {
     stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
     const artifacts = globalThis.fetch;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

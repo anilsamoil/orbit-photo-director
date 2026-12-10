@@ -8,7 +8,13 @@ function realEarthHourStamp(now) {
   return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}.${pad(now.getUTCHours())}0000`;
 }
 
-const REAL_EARTH_STAMP = realEarthHourStamp(new Date());
+const FIXTURE_MS = Date.now();
+const REAL_EARTH_STAMP = realEarthHourStamp(new Date(FIXTURE_MS));
+const PINNED_MET11 = `Met11-SEVIRI-FD-BAND09-enh_${REAL_EARTH_STAMP.slice(0, 8)}_${REAL_EARTH_STAMP.slice(9)}`;
+
+function pinnedImage(url) {
+  return url.includes('/api/image') && url.includes(`products=${PINNED_MET11}`);
+}
 
 function fulfillLatest(url) {
   const product = new URL(url).searchParams.get('products') ?? '';
@@ -38,6 +44,18 @@ webkit.launch = async (...args) => {
     const newPage = context.newPage.bind(context);
     context.newPage = async (...pageArgs) => {
       const page = await newPage(...pageArgs);
+      await page.addInitScript((fixed) => {
+        const NativeDate = Date;
+        function FrozenDate(...args) {
+          const called = args.length === 0 ? [fixed] : args;
+          return Reflect.construct(NativeDate, called, new.target ?? NativeDate);
+        }
+        FrozenDate.now = () => fixed;
+        FrozenDate.parse = NativeDate.parse;
+        FrozenDate.UTC = NativeDate.UTC;
+        FrozenDate.prototype = NativeDate.prototype;
+        window.Date = FrozenDate;
+      }, FIXTURE_MS);
       page.on('requestfinished', (request) => pending.delete(request));
       page.on('requestfailed', (request) => pending.delete(request));
       await page.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
@@ -47,10 +65,11 @@ webkit.launch = async (...args) => {
           return route.fulfill({
             status: 200,
             contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
             body: JSON.stringify({ [product]: REAL_EARTH_STAMP }),
           });
         }
-        if (!url.includes('/api/image')) return route.continue();
+        if (!pinnedImage(url)) return route.continue();
         hold(route.request());
         return new Promise(() => {});
       });
@@ -85,13 +104,16 @@ globalThis.WebSocket = class extends NativeWebSocket {
             params: {
               requestId,
               responseCode: 200,
-              responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+              responseHeaders: [
+                { name: 'content-type', value: 'application/json' },
+                { name: 'access-control-allow-origin', value: '*' },
+              ],
               body: fulfillLatest(url),
             },
           }));
           return;
         }
-        if (!url.includes('/api/image')) {
+        if (!pinnedImage(url)) {
           super.send(JSON.stringify({ id: -3, method: 'Fetch.continueRequest', params: { requestId } }));
           return;
         }
