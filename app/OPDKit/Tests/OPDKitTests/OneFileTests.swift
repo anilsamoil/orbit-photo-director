@@ -390,7 +390,15 @@ func coldDecodeIgnoresAnotherProfile() async throws {
   var object = try #require(try JSONSerialization.jsonObject(with: fixture.manifest) as? [String: Any])
   var artifacts = try #require(object["artifacts"] as? [String: Any])
   let personal = Data("[]".utf8)
+  let notes = Data("alpha-notes".utf8)
   artifacts["profiles"] = [
+    "alpha": [
+      "notes": [
+        "bytes": notes.count,
+        "path": "v/\(fixture.version.rawValue)/alpha-notes.json",
+        "sha256": SHA256.hex(of: notes),
+      ],
+    ],
     "beta": [
       "passes": [
         "bytes": personal.count,
@@ -403,6 +411,7 @@ func coldDecodeIgnoresAnotherProfile() async throws {
   let manifest = try JSONSerialization.data(withJSONObject: object)
   var bodies: [(String, Data)] = []
   for path in fixture.paths { bodies.append((path, try #require(fixture.artifacts[path]))) }
+  bodies.append(("v/\(fixture.version.rawValue)/alpha-notes.json", notes))
   bodies.append(("v/\(fixture.version.rawValue)/personal.json", personal))
   let file = try PlanCodec.file(
     account: account.rawValue,
@@ -417,17 +426,18 @@ func coldDecodeIgnoresAnotherProfile() async throws {
   let served = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token))
   #expect(served.plan.version == fixture.version)
   let servedManifest = try PlanManifestParser.parse(served.plan.manifestBytes)
-  let expectedManifest = try PlanManifestParser.parse(fixture.manifest)
-  let expectedKeys = Set(expectedManifest.artifacts.map(\.key))
-  #expect(Set(servedManifest.artifacts.map(\.key)) == expectedKeys)
-  #expect(Set(served.artifacts.keys) == expectedKeys)
-  #expect(Set(served.plan.artifactSHA256.keys) == expectedKeys)
-  for artifact in expectedManifest.artifacts {
-    #expect(served.artifacts[artifact.key] == fixture.artifacts[artifact.path])
+  let sealedManifest = try PlanManifestParser.parse(manifest)
+  let expectedRefs = sealedManifest.artifacts.filter { PlanManifestParser.profileOwner($0.key) != "beta" }
+  #expect(servedManifest.artifacts == expectedRefs)
+  #expect(Set(served.artifacts.keys) == Set(expectedRefs.map(\.key)))
+  #expect(Set(served.plan.artifactSHA256.keys) == Set(expectedRefs.map(\.key)))
+  for artifact in expectedRefs {
+    let body = artifact.key == "profiles/alpha/notes" ? notes : fixture.artifacts[artifact.path]
+    #expect(served.artifacts[artifact.key] == body)
     #expect(served.plan.artifactSHA256[artifact.key] == artifact.sha256)
   }
   #expect(served.artifacts["profiles/beta/passes"] == nil)
-  #expect(served.plan.artifactSHA256["profiles/beta/passes"] == nil)
+  #expect(servedManifest.artifacts.contains { $0.key == "profiles/beta/passes" } == false)
 }
 
 @Test("a removal leaves the sealed file in place")
@@ -1406,14 +1416,17 @@ func malformedAuthorizationNeedsVerifiedRecovery() async throws {
     try await opened.store.setOwnProfiles([profile: "1"], activation: token)
   }
   #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == wrong)
-  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  let recovered = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
-  #expect(recovered["generation"] as? Int == 2)
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == wrong)
+  #expect(try await opened.store.readPlan(for: account, activation: token) == nil)
   let fractional = Data("{\"generation\":1.0,\"profiles\":{\"alpha\":{\"revision\":\"1\",\"removed\":false}}}".utf8)
   try opened.root.write(fractional, to: AccountLayout.authorizationRecord(account))
-  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  let again = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
-  #expect((again["generation"] as? Int) == 3)
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == fractional)
 }
 
 @Test("a missing-field baseline write and its retirement must succeed")
@@ -1512,4 +1525,230 @@ func revisionOrderUsesCanonicalIntegers() async throws {
   let keptProfiles = try #require(kept["profiles"] as? [String: Any])
   let keptEntry = try #require(keptProfiles[profile.rawValue] as? [String: Any])
   #expect(keptEntry["revision"] as? String == "10")
+}
+
+@Test("a staged seal cannot replace a higher floor committed under the same revision")
+func stagedSealCannotRollBackTheFloor() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let third = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["pier"]))
+  let transport = FixtureTransport()
+  await transport.prepare(first, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(second, account: account, profile: profile)
+  let entered = Mutex(false)
+  let release = Mutex(false)
+  opened.root.probe.set { event in
+    if case .bytes(let path) = event, AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? "")), !entered.withLock({ $0 }) {
+      entered.withLock { $0 = true }
+      var spins = 0
+      while !release.withLock({ $0 }), spins < 200_000 { spins += 1 }
+    }
+  }
+  let suspended = Task { try await engine.sync(.timer) }
+  while !entered.withLock({ $0 }) { await Task.yield() }
+  let other = PlanStore(root: opened.root, clock: opened.clock)
+  let otherTransport = FixtureTransport()
+  await otherTransport.prepare(third, account: account, profile: profile)
+  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await SyncEngine(store: other, transport: otherTransport).sync(.foreground) == .installed(third.version, activation: try await other.activation().token))
+  release.withLock { $0 = true }
+  _ = try await suspended.value
+  #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == third.version)
+}
+
+@Test("a publisher cannot recreate the account directory after sign-out")
+func publisherCannotRecreateASignedOutDirectory() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  await transport.prepare(first, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(second, account: account, profile: profile)
+  let entered = Mutex(false)
+  let release = Mutex(false)
+  opened.root.probe.set { event in
+    if case .bytes(let path) = event, AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? "")), !entered.withLock({ $0 }) {
+      entered.withLock { $0 = true }
+      var spins = 0
+      while !release.withLock({ $0 }), spins < 200_000 { spins += 1 }
+    }
+  }
+  let suspended = Task { try await engine.sync(.timer) }
+  while !entered.withLock({ $0 }) { await Task.yield() }
+  let other = PlanStore(root: opened.root, clock: opened.clock)
+  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  try await other.clearActiveSession()
+  release.withLock { $0 = true }
+  _ = try? await suspended.value
+  #expect(try opened.root.exists(AccountLayout.accountDirectory(account)) == false)
+  #expect(try opened.root.exists(AccountLayout.planFile(account)) == false)
+}
+
+@Test("a read cannot release a seal that was never eligible")
+func readCannotReleaseAnIneligibleSeal() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  await transport.prepare(first, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  var object = try #require(try JSONSerialization.jsonObject(with: first.manifest) as? [String: Any])
+  var artifacts = try #require(object["artifacts"] as? [String: Any])
+  artifacts.removeValue(forKey: "track")
+  object["artifacts"] = artifacts
+  await transport.prepare(
+    PublishedFixture(version: first.version, manifest: try JSONSerialization.data(withJSONObject: object), artifacts: first.artifacts, paths: first.paths, profile: first.profile),
+    account: account,
+    profile: profile
+  )
+  _ = try await engine.sync(.foreground)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  let other = PlanStore(root: opened.root, clock: opened.clock)
+  let otherTransport = FixtureTransport()
+  await otherTransport.prepare(second, account: account, profile: profile)
+  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  opened.clock.advance(by: 120)
+  #expect(try await SyncEngine(store: other, transport: otherTransport).sync(.foreground) == .installed(second.version, activation: try await other.activation().token))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == second.version)
+  #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == second.version)
+}
+
+@Test("an empty watermark cannot reopen generation 1 beside a retained plan")
+func emptyWatermarkCannotReopenGenerationOne() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  try opened.root.unlinkRegularFile(AccountLayout.authorizationRecord(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.exists(AccountLayout.authorizationRecord(account)) == false)
+  let older = Data("{\"generation\":1,\"profiles\":{\"alpha\":{\"revision\":\"1\",\"removed\":false}}}".utf8)
+  try opened.root.write(older, to: AccountLayout.authorizationRecord(account))
+  try opened.root.writeNoTruncate(Data((String(repeating: "0", count: 19) + "5\n").utf8), to: AccountLayout.authorizationLock(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "2")
+  }
+  let record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  #expect(record["generation"] as? Int == 1)
+}
+
+@Test("cleanup deletes only the trash entry derived for this account and generation")
+func cleanupCannotDeleteAnotherTrashEntry() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let otherAccount = try requireAccount("other")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(Data("plan".utf8), to: AccountLayout.planFile(account))
+  let foreign = AccountLayout.trashEntry("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+  try opened.root.write(Data("keep".utf8), to: "\(foreign)/marker.txt")
+  var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  record["generation"] = 2
+  record["cleanup"] = [
+    "account": account.rawValue,
+    "trash": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "marker": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "phase": "barriers",
+    "closedGeneration": 1,
+  ]
+  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.clearActiveSession()
+  }
+  #expect(try opened.root.exists("\(foreign)/marker.txt"))
+  _ = otherAccount
+}
+
+@Test("the diagnostic reports the durable baseline when the diagnostic file is missing")
+func diagnosticReadsTheDurableBaseline() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let current = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
+  var object = try #require(try JSONSerialization.jsonObject(with: current.manifest) as? [String: Any])
+  var artifacts = try #require(object["artifacts"] as? [String: Any])
+  artifacts.removeValue(forKey: "track")
+  object["artifacts"] = artifacts
+  let transport = FixtureTransport()
+  await transport.prepare(current, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(
+    PublishedFixture(version: current.version, manifest: try JSONSerialization.data(withJSONObject: object), artifacts: current.artifacts, paths: current.paths, profile: current.profile),
+    account: account,
+    profile: profile
+  )
+  _ = try await engine.sync(.foreground)
+  try opened.root.unlinkRegularFile(AccountLayout.diagnostic(account))
+  let diagnostic = try #require(try await opened.store.diagnostic(for: account, activation: try await opened.store.activation().token))
+  #expect(diagnostic.reason == "missing-field:artifacts.track")
+}
+
+@Test("two stores can create the same missing root")
+func concurrentRootCreationSucceeds() async throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent("opd-root-\(UUID().uuidString)")
+  defer { try? FileManager.default.removeItem(at: url) }
+  let gate = StorageGate(true)
+  let first = DirectoryFileRoot(root: url, availability: gate)
+  let second = DirectoryFileRoot(root: url, availability: gate)
+  try await withThrowingTaskGroup(of: Void.self) { group in
+    group.addTask { try first.write(Data("a".utf8), to: "a.txt") }
+    group.addTask { try second.write(Data("b".utf8), to: "b.txt") }
+    try await group.waitForAll()
+  }
+  #expect(try first.read("a.txt") == Data("a".utf8))
+  #expect(try second.read("b.txt") == Data("b".utf8))
+}
+
+@Test("malformed watermark recovery does not trap")
+func malformedWatermarkRecoveryDoesNotTrap() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(Data("nope".utf8), to: AccountLayout.authorizationRecord(account))
+  try opened.root.writeNoTruncate(Data((String(repeating: "9", count: 20) + "\n").utf8), to: AccountLayout.authorizationLock(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == Data("nope".utf8))
 }

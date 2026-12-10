@@ -133,9 +133,28 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.withFileLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
   }
 
-  func writeInPlace(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
+  func writeInPlace(
+    _ data: Data,
+    to relative: String,
+    maximumBytes: Int = Int.max,
+    createParents: Bool = true,
+    probeWrites: Bool = true
+  ) throws {
     try requireWritable()
-    try FileIO.writeInPlace(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
+    try FileIO.writeInPlace(
+      rootFD: try rootDescriptor(create: true),
+      relative: relative,
+      data: data,
+      probe: probe,
+      maximumBytes: maximumBytes,
+      createParents: createParents,
+      probeWrites: probeWrites
+    )
+  }
+
+  func writeNoTruncate(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
+    try requireWritable()
+    try FileIO.writeNoTruncate(rootFD: try rootDescriptor(create: true), relative: relative, data: data, maximumBytes: maximumBytes)
   }
 
   func remove(_ relative: String) throws {
@@ -210,20 +229,41 @@ private enum FileIO {
     try probe.emit(.afterRename(relative))
   }
 
-  static func writeInPlace(rootFD: Int32, relative: String, data: Data, probe: DiskProbe, maximumBytes: Int) throws {
+  static func writeInPlace(
+    rootFD: Int32,
+    relative: String,
+    data: Data,
+    probe: DiskProbe,
+    maximumBytes: Int,
+    createParents: Bool,
+    probeWrites: Bool
+  ) throws {
     let parts = try components(relative)
-    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: createParents)
     defer { _ = close(parent) }
     let name = parts.last ?? "file"
     let fd = openat(parent, name, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
     if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
     defer { _ = close(fd) }
     try protect(fd, relative, probe)
-    try probe.emit(.bytes(relative))
+    if probeWrites { try probe.emit(.bytes(relative)) }
     try writeAll(fd, data, maximumBytes: maximumBytes)
     if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
-    try probe.emit(.syncedFile(relative))
+    if probeWrites { try probe.emit(.syncedFile(relative)) }
     if fsync(parent) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
+  }
+
+  static func writeNoTruncate(rootFD: Int32, relative: String, data: Data, maximumBytes: Int) throws {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
+    defer { _ = close(parent) }
+    let name = parts.last ?? "file"
+    let fd = openat(parent, name, O_WRONLY | O_NOFOLLOW)
+    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
+    defer { _ = close(fd) }
+    if lseek(fd, 0, SEEK_SET) < 0 { throw StoreFailure.io("write") }
+    try writeAll(fd, data, maximumBytes: maximumBytes)
+    if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
   }
 
   static func read(rootFD: Int32, relative: String, maximumBytes: Int) throws -> Data {
@@ -488,8 +528,14 @@ private enum FileIO {
       throw StoreFailure.io(errnoName(errno, missing: create ? "root" : "missing root"))
     }
     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-    if fd < 0, create, errno == ENOENT, mkdirat(parentFD, name, S_IRWXU) == 0 {
-      if fsync(parentFD) != 0 {
+    if fd < 0, create, errno == ENOENT {
+      let created = mkdirat(parentFD, name, S_IRWXU)
+      if created != 0, errno != EEXIST {
+        let code = errno
+        _ = close(parentFD)
+        throw StoreFailure.io(errnoName(code, missing: "missing root"))
+      }
+      if created == 0, fsync(parentFD) != 0 {
         _ = close(parentFD)
         throw StoreFailure.io("fsync")
       }
