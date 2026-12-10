@@ -1,9 +1,11 @@
-W-40(a) r4 mutant log. Apply each patch with git apply from the repo root.
+W-40(a) r4 mutant log. Apply each patch with git apply from the repo root. Patches are git diff against the clean blob.
+
 
 ## canonical path ignored
 clean blob: 18318924d6d35f9b33853340fa361d47504245b6  (app/tiles/lockcheck.py)
 command: python3 -m pytest tests/test_baseline_pack.py::test_lock_binds_the_id_and_rejects_unapproved_payloads -q --tb=line
-red assertion: E   AssertionError: assert 'canonical-path' in []
+red assertion: AssertionError: assert 'canonical-path' in []
+green after restore: 1 passed in 0.98s
 patch:
 ```
 diff --git a/app/tiles/lockcheck.py b/app/tiles/lockcheck.py
@@ -25,17 +27,18 @@ red output:
 F                                                                        [100%]
 =================================== FAILURES ===================================
 E   AssertionError: assert 'canonical-path' in []
-     +  where [] = check_lock(PosixPath('/tmp/pytest-of-ubuntu/pytest-2/test_lock_binds_the_id_and_rej0/pack/pack.lock.json'), PosixPath('/tmp/pytest-of-ubuntu/pytest-2/test_lock_binds_the_id_and_rej0/tile-layers.json'))
+     +  where [] = check_lock(PosixPath('/tmp/pytest-of-ubuntu/pytest-9/test_lock_binds_the_id_and_rej0/pack/pack.lock.json'), PosixPath('/tmp/pytest-of-ubuntu/pytest-9/test_lock_binds_the_id_and_rej0/tile-layers.json'))
 /agent/repos/orbit-photo-director/tests/test_baseline_pack.py:187: AssertionError: assert 'canonical-path' in []
 =========================== short test summary info ============================
 FAILED tests/test_baseline_pack.py::test_lock_binds_the_id_and_rejects_unapproved_payloads
-1 failed in 0.03s
+1 failed in 1.03s
 ```
 
 ## legacy launch rows kept on iOS
 clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
 command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
-red assertion:  FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+red assertion: FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+green after restore: 1 passed | 4 skipped (5)
 patch:
 ```
 diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
@@ -50,6 +53,7 @@ index a28da3a..b3c3859 100644
 +  if (host !== 'ios' || true) return presented;
    return presented.filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'));
  }
+ 
 ```
 red output:
 ```
@@ -74,20 +78,20 @@ AssertionError: expected [ 'launch:site', 'tokyo-night' ] to deeply equal [ 'tok
     "tokyo-night",
   ]
 
- ❯ src/host/ios-gates.test.ts:179:50
-    177|       pass(),
-    178|     ], 'ios');
-    179|     expect(launches.map((row) => row.target_id)).toEqual(['tokyo-night…
+ ❯ src/host/ios-gates.test.ts:192:50
+    190|       pass(),
+    191|     ], 'ios');
+    192|     expect(launches.map((row) => row.target_id)).toEqual(['tokyo-night…
        |                                                  ^
-    180|     const pool = queueCandidates(
-    181|       [pass({ target_id: 'late', closest_approach: '2024-10-17T18:00:0…
+    193|     const pool = queueCandidates(
+    194|       [pass({ target_id: 'late', closest_approach: '2024-10-17T18:00:0…
 
 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
 
  Test Files  1 failed (1)
       Tests  1 failed | 4 skipped (5)
-   Start at  18:39:40
-   Duration  852ms (transform 258ms, setup 9ms, collect 312ms, tests 9ms, environment 125ms, prepare 45ms)
+   Start at  20:35:05
+   Duration  884ms (transform 269ms, setup 9ms, collect 328ms, tests 9ms, environment 130ms, prepare 45ms)
 
 error: script "test" exited with code 1
 ```
@@ -95,7 +99,8 @@ error: script "test" exited with code 1
 ## cloudy classification kept
 clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
 command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
-red assertion:  FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+red assertion: AssertionError: expected 'cloudy' to be undefined
+green after restore: 1 passed | 4 skipped (5)
 patch:
 ```
 diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
@@ -118,7 +123,7 @@ $ vitest run src/host/ios-gates.test.ts -t "withholds restricted"
 
  RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
 
- ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 7ms
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 6ms
    ❯ src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
      → expected 'cloudy' to be undefined
 
@@ -138,8 +143,60 @@ AssertionError: expected 'cloudy' to be undefined
 
  Test Files  1 failed (1)
       Tests  1 failed | 4 skipped (5)
-   Start at  18:39:53
-   Duration  868ms (transform 265ms, setup 10ms, collect 321ms, tests 7ms, environment 129ms, prepare 46ms)
+   Start at  20:35:07
+   Duration  872ms (transform 264ms, setup 10ms, collect 325ms, tests 6ms, environment 130ms, prepare 49ms)
+
+error: script "test" exited with code 1
+```
+
+## restricted cloud score kept
+clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
+red assertion: AssertionError: expected 91 to be undefined
+green after restore: 1 passed | 4 skipped (5)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index a28da3a..6ac2889 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -159,7 +159,6 @@ export function presentPass<T extends {
+   if (host !== 'ios') return pass;
+   const next: T = { ...pass };
+   if (restrictedCloudSource(pass.cloud_source)) {
+-    delete next.score;
+     delete next.cloud_fraction;
+     delete next.p_unobstructed;
+     if (next.obstruction_class === 'cloudy' || next.obstruction_class === 'sun-glint risk') {
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "withholds restricted"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 6ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+     → expected 91 to be undefined
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+AssertionError: expected 91 to be undefined
+ ❯ src/host/ios-gates.test.ts:181:29
+    179|       lightning_source: 'glm',
+    180|     }), 'ios');
+    181|     expect(cloudOnly.score).toBeUndefined();
+       |                             ^
+    182|     const boltOnly = presentPass(pass({
+    183|       score: 88,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  20:35:09
+   Duration  913ms (transform 266ms, setup 9ms, collect 326ms, tests 6ms, environment 127ms, prepare 46ms)
 
 error: script "test" exited with code 1
 ```
@@ -147,7 +204,8 @@ error: script "test" exited with code 1
 ## tile retention always allowed
 clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
 command: cd frontend && bun run test -- src/host/catalogue.test.ts -t "bundles the three"
-red assertion:  FAIL  src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+red assertion: AssertionError: expected true to be false // Object.is equality
+green after restore: 1 passed | 2 skipped (3)
 patch:
 ```
 diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
@@ -197,9 +255,8 @@ AssertionError: expected true to be false // Object.is equality
 
  Test Files  1 failed (1)
       Tests  1 failed | 2 skipped (3)
-   Start at  18:39:45
-   Duration  584ms (transform 60ms, setup 9ms, collect 50ms, tests 9ms, environment 125ms, prepare 45ms)
+   Start at  20:35:08
+   Duration  578ms (transform 57ms, setup 9ms, collect 44ms, tests 9ms, environment 126ms, prepare 45ms)
 
 error: script "test" exited with code 1
 ```
-

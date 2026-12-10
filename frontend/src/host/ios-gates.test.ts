@@ -172,6 +172,19 @@ describe('iOS consumer gates', () => {
     expect(hidden.obstruction_class).toBeUndefined();
     expect(hidden.lightning_potential).toBeUndefined();
     expect(hidden.lightning_source).toBeUndefined();
+    const cloudOnly = presentPass(pass({
+      score: 91,
+      cloud_fraction: 40,
+      cloud_source: 'meteosat-ir108',
+      lightning_source: 'glm',
+    }), 'ios');
+    expect(cloudOnly.score).toBeUndefined();
+    const boltOnly = presentPass(pass({
+      score: 88,
+      cloud_source: 'gibs',
+      lightning_source: 'blitzortung',
+    }), 'ios');
+    expect(boltOnly.score).toBeUndefined();
     const launches = ingestPasses([
       pass({ target_id: 'launch:site', launch: { name: 'Demo' } as PassEntry['launch'] }),
       pass(),
@@ -183,6 +196,7 @@ describe('iOS consumer gates', () => {
       'ios',
     );
     expect(pool.map((row) => row.target_id)).toEqual(['early', 'late']);
+    expect(pool.map((row) => row.score)).toEqual([1, 99]);
     const body = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'map-popup-weather';
