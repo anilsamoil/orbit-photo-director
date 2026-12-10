@@ -224,7 +224,7 @@ struct OpenedStore {
   }
 }
 
-func generationVersions(url: URL, account: AccountID) throws -> Set<String> {
+func installedPlanVersions(url: URL, account: AccountID) throws -> Set<String> {
   let file = url.appendingPathComponent(AccountLayout.planFile(account))
   guard let data = try? Data(contentsOf: file),
     let snapshot = try? PlanCodec.decode(data, account: account)

@@ -18,14 +18,14 @@ func revokedProfileIsNotReadable() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.prepare(removed, account: account, profile: profile, grants: [])
-  #expect(try await engine.sync(.foreground) == .installed(removed.version, activation: 1))
+  #expect(try await engine.sync(.foreground) == .installed(removed.version, activation: try await opened.store.activation().token))
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) {
     #expect(document.bytes == profileBody(["reef"]))
   } else {
     Issue.record("the account profile was dropped without a grant record")
   }
   await transport.prepare(later, account: account, profile: profile, grants: [])
-  #expect(try await engine.sync(.timer) == .installed(later.version, activation: 1))
+  #expect(try await engine.sync(.timer) == .installed(later.version, activation: try await opened.store.activation().token))
   corruptManifest(in: opened.url, account: account, version: later.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
@@ -50,8 +50,8 @@ func overlappingAttemptsKeepTheLaterProfile() async throws {
   let second = try await engine.sync(.timer)
   await transport.releaseProfile()
   let firstOutcome = try await first.value
-  #expect(second == .installed(fixture.version, activation: 1))
-  #expect(firstOutcome == .discardedStaleActivation(activation: 1))
+  #expect(second == .installed(fixture.version, activation: try await opened.store.activation().token))
+  #expect(firstOutcome == .discardedStaleActivation(activation: try await opened.store.activation().token))
   if case .document(let document) = try await opened.store.servingSnapshot(activation: try await opened.store.activation().token)?.profile {
     #expect(document.bytes == profileBody(["new"]))
   } else {
@@ -83,8 +83,8 @@ func badCurrentPointerStaysInsideOneAccount() async throws {
   #expect(try await reopened.readPlan(for: first, activation: try await reopened.activation().token)?.plan == nil)
   try await reopened.setActiveSession(account: second, profile: profile, revision: "1")
   #expect(try await reopened.readPlan(for: second, activation: try await reopened.activation().token)?.plan.version == planB.version)
-  #expect(try generationVersions(url: opened.url, account: first) == [])
-  #expect(try generationVersions(url: opened.url, account: second) == [planB.version.rawValue])
+  #expect(try installedPlanVersions(url: opened.url, account: first) == [])
+  #expect(try installedPlanVersions(url: opened.url, account: second) == [planB.version.rawValue])
 }
 
 @Test("a crash at each plan write step leaves one verified plan file")
@@ -111,9 +111,9 @@ func crashAtEachPlanWriteStepLeavesOneVerifiedPlan() async throws {
       let hit: Bool
       switch (label, event) {
       case ("temp-write", .bytes(let path)):
-        hit = path.hasSuffix(".tmp") && path.contains("/plan.")
+        hit = path.hasSuffix(".tmp") && AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? ""))
       case ("fsync", .syncedFile(let path)):
-        hit = path.hasSuffix(".tmp") && path.contains("/plan.")
+        hit = path.hasSuffix(".tmp") && AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? ""))
       case ("rename", .beforeRename(let path)):
         hit = path.hasSuffix("/plan.bin")
       case ("dir-fsync", .beforeDirectorySync(let path)):
@@ -162,16 +162,17 @@ func delayedUnauthorizedAfterSwitchDoesNotPause() async throws {
   let attempt = Task { try await engine.sync(.connectivity) }
   while await !transport.isManifestHeld() { await Task.yield() }
   let inFlight = await store.currentAttempt(for: account)
+  let admitted = try await store.activation().token
   try await store.setActiveSession(account: other, profile: beta, revision: "1")
   try await store.setActiveSession(account: account, profile: alpha, revision: "1")
   #expect(await store.currentAttempt(for: account)?.raw == inFlight?.raw)
   #expect(await store.currentAttempt(for: account)?.id == inFlight?.id)
-  #expect(try await store.activation().token != 1)
+  #expect(try await store.activation().token != admitted)
   await transport.failManifest(.unauthorized)
   await transport.releaseManifest()
-  #expect(try await attempt.value == .discardedStaleActivation(activation: 1))
+  #expect(try await attempt.value == .discardedStaleActivation(activation: admitted))
   await transport.prepare(fixture, account: account, profile: alpha)
-  #expect(try await engine.sync(.foreground) == .unchanged(fixture.version, activation: 3))
+  #expect(try await engine.sync(.foreground) == .unchanged(fixture.version, activation: try await opened.store.activation().token))
 }
 
 @Test("a hash mismatch and a tampered temp stay off the plan, and a damaged file stays in place")
@@ -199,7 +200,7 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
     interrupted = true
   }
   #expect(!interrupted)
-  #expect(outcome == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: 1))
+  #expect(outcome == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == older.version)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let clean = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))
@@ -209,11 +210,11 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   await opened.store.setAfterSeal { staging in
     try? opened.root.write(replacement, to: staging)
   }
-  #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: 2))
+  #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == older.version)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await opened.store.setAfterSeal(nil)
-  #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: 3))
+  #expect(try await engine.sync(.foreground) == .installed(clean.version, activation: try await opened.store.activation().token))
   corruptTrack(in: opened.url, account: account, version: clean.version.rawValue)
   let damaged = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
@@ -223,12 +224,12 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
   #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == nil)
   let again = SyncEngine(store: reopened, transport: transport)
   await transport.prepare(clean, account: account, profile: profile)
-  #expect(try await again.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try await again.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await reopened.activation().token))
   #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
   #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == damaged)
 }
 
-@Test("the same plan version keeps the installed profile, and a newer version installs the new removed-curated list")
+@Test("the same plan version serves the refreshed removed-curated list and keeps the account floor")
 func unchangedSlugInstallsTheNewRemovedCuratedList() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -244,16 +245,20 @@ func unchangedSlugInstallsTheNewRemovedCuratedList() async throws {
   let refreshed = profileBody(["dock"], removed: ["hidden"], updatedAt: "2026-12-03T01:02:03.456Z")
   let originalDocument = try ProfileDocumentParser.parse(original, profile: profile)
   await transport.prepare(fixture, account: account, profile: profile, body: refreshed)
-  #expect(try await engine.sync(.timer) == .rejected(reason: "older-version", updateNeeded: false, activation: 1))
+  #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: try await opened.store.activation().token))
   if case .document(let document) = try await opened.store.servingSnapshot(activation: try await opened.store.activation().token)?.profile {
-    #expect(document.bytes == original)
-    #expect(document.removedCuratedIDs == originalDocument.removedCuratedIDs)
+    #expect(document.bytes == refreshed)
+    #expect(document.removedCuratedIDs == ["hidden"])
+    #expect(document.removedCuratedUpdatedAt == "2026-12-03T01:02:03.456Z")
+    #expect(document.removedCuratedIDs != originalDocument.removedCuratedIDs)
+    #expect(document.bytes != original)
   } else {
-    Issue.record("the installed profile was not served")
+    Issue.record("refreshed removed-curated state was not served")
   }
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let newer = try publishedPlan(version: "20261203T120100Z", profile: refreshed)
   await transport.prepare(newer, account: account, profile: profile, body: refreshed)
-  #expect(try await engine.sync(.foreground) == .installed(newer.version, activation: 1))
+  #expect(try await engine.sync(.foreground) == .installed(newer.version, activation: try await opened.store.activation().token))
   if case .document(let document) = try await opened.store.servingSnapshot(activation: try await opened.store.activation().token)?.profile {
     #expect(document.bytes == refreshed)
     #expect(document.removedCuratedIDs == ["hidden"])

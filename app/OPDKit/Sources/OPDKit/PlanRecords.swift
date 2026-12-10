@@ -3,6 +3,8 @@ import Foundation
 /// The last plan problem recorded for an account. The active plan is unchanged.
 public struct PlanDiagnostic: Equatable, Sendable {
   public let accountID: AccountID
+  public let profileID: ProfileID
+  public let revision: String
   public let reason: String
   public let updateNeeded: Bool
   public let recordedAt: Date

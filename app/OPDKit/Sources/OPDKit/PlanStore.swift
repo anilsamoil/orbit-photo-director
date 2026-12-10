@@ -10,7 +10,8 @@ public actor PlanStore {
   private var live: [String: AttemptID] = [:]
   private var liveRevision: [String: String] = [:]
   private var afterSeal: (@Sendable (String) -> Void)?
-  private var pendingAccountRemoval: String?
+  private var pendingAccountRemoval: SignOutJob?
+  private var staging: [UInt64: String] = [:]
 
   public init(root: DirectoryFileRoot, clock: any OPDClock) {
     files = root
@@ -22,9 +23,13 @@ public actor PlanStore {
 
   func setAfterSeal(_ hook: (@Sendable (String) -> Void)?) { afterSeal = hook }
   func currentAttempt(for account: AccountID) -> AttemptID? { live[account.rawValue] }
+  func stagingPath(_ attempt: AttemptID) -> String? { staging[attempt.raw] }
 
   public func activation() throws -> Activation {
     try load()
+    ensureToken()
+    try applyFence()
+    guard ActivationTokens.shared.owns(state.token, store) else { throw StoreFailure.io("activation") }
     return Activation(token: state.token, accountID: state.accountID, profileID: state.profileID)
   }
 
@@ -34,9 +39,10 @@ public actor PlanStore {
     try load()
     try requireRevision(revision)
     try finishAccountRemoval()
-    let keepRemoved = state.removed && state.accountID == account && state.profileID == profile && state.revision == revision
-    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
-    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: keepRemoved)
+    let next = ActivationTokens.shared.issue(store)
+    ActivationTokens.shared.revoke(state.token)
+    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: false)
+    try applyFence()
     if try files.exists(AccountLayout.pause(account)) { try? files.remove(AccountLayout.pause(account)) }
     if try files.exists(AccountLayout.backoff(account)) { try? files.remove(AccountLayout.backoff(account)) }
     return Activation(token: state.token, accountID: account, profileID: profile)
@@ -44,51 +50,84 @@ public actor PlanStore {
 
   public func setOwnProfiles(_ revisions: [ProfileID: String], activation: UInt64) throws {
     try load()
-    guard state.token == activation, let profile = state.profileID, let account = state.accountID else {
+    guard owns(activation), let profile = state.profileID, let account = state.accountID else {
       throw StoreFailure.io("activation")
     }
     for value in revisions.values { try requireRevision(value) }
     if let revision = revisions[profile] {
       let changed = revision != state.revision || state.removed
+      if changed {
+        try writeFence(account, profile: profile, blocked: state.revision, granted: revision)
+      }
       state.revision = revision
       state.removed = false
+      try applyFence()
       if changed {
-        state.token = nextToken(state.token)
+        rotateToken()
         try clearHold(account)
       }
       return
     }
-    if !state.removed { state.token = nextToken(state.token) }
+    try writeFence(account, profile: profile, blocked: state.revision, granted: nil)
     state.removed = true
+    rotateToken()
   }
 
   @discardableResult
   public func clearActiveSession() throws -> Activation {
     try load()
+    releaseAllStaging()
     live.removeAll()
     liveRevision.removeAll()
     let account = state.accountID
-    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
-    state = Active(token: next)
-    if let account { pendingAccountRemoval = AccountLayout.accountDirectory(account) }
+    rotateToken()
+    state = Active(token: state.token)
+    if let account, pendingAccountRemoval == nil {
+      let source = AccountLayout.accountDirectory(account)
+      let destination = AccountLayout.trashEntry(UUID().uuidString.lowercased())
+      let job = SignOutJob(source: source, destination: destination, barriersDone: false)
+      try writeSignOut(job)
+      pendingAccountRemoval = job
+    }
     try finishAccountRemoval()
     return Activation(token: state.token, accountID: nil, profileID: nil)
   }
 
   private func finishAccountRemoval() throws {
-    guard let directory = pendingAccountRemoval else { return }
+    if pendingAccountRemoval == nil { pendingAccountRemoval = try readSignOut() }
+    guard var job = pendingAccountRemoval else { return }
     try retry("sign-out") {
-      if try files.exists(directory) {
-        try files.rename(directory, to: AccountLayout.trashEntry(UUID().uuidString.lowercased()))
+      if try files.exists(job.source) {
+        do {
+          try files.rename(job.source, to: job.destination)
+        } catch {
+          if try files.exists(job.source) { throw error }
+        }
       }
+      guard try files.exists(job.destination) || !(try files.exists(job.source)) else {
+        throw StoreFailure.io("sign-out")
+      }
+      if try files.exists(AccountLayout.accounts) { try files.syncParent(of: job.source) }
+      if try files.exists(job.destination) { try files.syncParent(of: job.destination) }
+      job.barriersDone = true
+      try writeSignOut(job)
+      if try files.exists(job.destination) { try files.remove(job.destination) }
+      if try files.exists(AccountLayout.signOutRecord) { try files.remove(AccountLayout.signOutRecord) }
+      if try files.exists(AccountLayout.accounts) { try files.syncParent(of: AccountLayout.signOutRecord) }
     }
     pendingAccountRemoval = nil
   }
 
   public func versionFloor(for account: AccountID, activation: UInt64) throws -> PlanVersion? {
     guard try readable(activation, account: account) else { return nil }
-    guard case .valid(let snapshot) = try accountFile(account) else { return nil }
-    return snapshot.manifest.version
+    switch try accountFile(account) {
+    case .valid(let snapshot, _):
+      return snapshot.floor
+    case .invalid(let floor, _, _, _):
+      return floor
+    case .absent, .ioError:
+      return nil
+    }
   }
 
   public func readPlan(for account: AccountID, activation: UInt64) throws -> PlanPair? {
@@ -109,7 +148,8 @@ public actor PlanStore {
   }
 
   public func servingSnapshot(activation: UInt64) throws -> ServingSnapshot? {
-    if state.token != activation { throw StoreFailure.io("activation") }
+    if !owns(activation) { throw StoreFailure.io("activation") }
+    try applyFence()
     guard let account = state.accountID, let profileID = state.profileID else { return nil }
     guard let snapshot = try currentPlan(account) else { return nil }
     let pair = describedPair(snapshot)
@@ -123,25 +163,36 @@ public actor PlanStore {
   }
 
   public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
-    if state.token != activation { throw StoreFailure.io("activation") }
-    guard state.accountID == account, state.profileID != nil else { return nil }
+    guard try readable(activation, account: account), let profile = state.profileID, !state.removed else { return nil }
+    if case .invalid(_, let reason, let sealedProfile, let sealedRevision) = try accountFile(account),
+      let reason, sealedProfile == profile, sealedRevision == state.revision {
+      return PlanDiagnostic(
+        accountID: account,
+        profileID: profile,
+        revision: state.revision,
+        reason: reason,
+        updateNeeded: true,
+        recordedAt: clock.now()
+      )
+    }
     guard try files.exists(AccountLayout.diagnostic(account)) else { return nil }
     guard let object = try? jsonObject(AccountLayout.diagnostic(account)),
       let reason = JSON.string(object["reason"] ?? NSNull()),
       let updateNeeded = JSON.boolean(object["updateNeeded"] ?? NSNull()),
       let recorded = JSON.integer(object["recordedAt"] ?? NSNull())
     else { return nil }
+    guard let recordedProfile = JSON.string(object["profile"] ?? NSNull()).flatMap(ProfileID.init),
+      recordedProfile == profile,
+      JSON.string(object["revision"] ?? NSNull()) == state.revision
+    else { return nil }
     return PlanDiagnostic(
       accountID: account,
+      profileID: profile,
+      revision: state.revision,
       reason: reason,
       updateNeeded: updateNeeded,
       recordedAt: Date(timeIntervalSince1970: TimeInterval(recorded) / 1000)
     )
-  }
-
-  func prepareForSync(account: AccountID) throws {
-    try load()
-    _ = account
   }
 
   func admitSync() throws -> Admission {
@@ -151,12 +202,17 @@ public actor PlanStore {
     guard !state.revision.isEmpty, !state.removed else {
       return .noSession
     }
-    if try files.exists(AccountLayout.pause(account)) { return .paused(state.token) }
-    if let until = try backoffUntil(account), clock.now() < until { return .backedOff(until, state.token) }
+    if (try? files.exists(AccountLayout.pause(account))) == true { return .paused(state.token) }
+    if let until = try? backoffUntil(account), clock.now() < until { return .backedOff(until, state.token) }
+    try applyFence()
+    guard !state.removed else { return .noSession }
     sweepLooseTemps(account)
     let revision = state.revision
     nextAttempt += 1
     let attempt = AttemptID(raw: nextAttempt, id: UUID().uuidString.lowercased())
+    let path = "\(AccountLayout.accountDirectory(account))/\(AccountLayout.hiddenTemp())"
+    LiveTemps.shared.claim(path, store)
+    staging[attempt.raw] = path
     live[account.rawValue] = attempt
     liveRevision[account.rawValue] = revision
     return .started(attempt, state.token, account, profile, revision)
@@ -173,11 +229,11 @@ public actor PlanStore {
     profileBody: Data
   ) throws -> CommitEffect {
     guard admit(account, attempt, activation) else {
-      try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+      releaseStaging(attempt)
       return .staleActivation
     }
     if state.revision != revision || state.removed {
-      try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+      releaseStaging(attempt)
       return .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
     }
     let manifest: PlanManifest
@@ -185,22 +241,6 @@ public actor PlanStore {
     catch let rejection as PlanRejection { return .rejected(rejection) }
     if manifest.artifacts.contains(where: { PlanManifestParser.profileOwner($0.key).map { $0 != profile.rawValue } ?? false }) {
       return .rejected(PlanRejection(reason: "private-profile", updateNeeded: true, backsOff: false))
-    }
-    let onDisk = try accountFile(account)
-    if case .invalid = onDisk {
-      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
-    }
-    if case .ioError = onDisk {
-      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
-    }
-    let floor: PlanVersion
-    switch onDisk {
-    case .absent:
-      floor = manifest.version
-    case .valid(let current):
-      floor = manifest.version > current.manifest.version ? manifest.version : current.floor
-    case .invalid, .ioError:
-      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
     }
     var bodies: [(String, Data)] = []
     for artifact in manifest.artifacts {
@@ -215,48 +255,104 @@ public actor PlanStore {
     }
     let parsed = try ProfileDocumentParser.parse(profileBody, profile: profile)
     let payload = PlanCodec.payload(manifest: manifestBytes, profile: parsed.bytes, artifacts: bodies)
-    let sealed = try PlanCodec.file(
-      account: account.rawValue,
-      profile: profile.rawValue,
-      revision: revision,
-      removals: [],
-      floor: floor.rawValue,
-      payload: payload
-    )
-    if try planBytesMatch(account, sealed) {
-      try files.syncParent(of: AccountLayout.planFile(account))
+    var effect: CommitEffect = .staleActivation
+    do {
+    try files.withLock(AccountLayout.accountDirectory(account)) {
+      guard admit(account, attempt, activation), state.revision == revision, !state.removed else {
+        releaseStaging(attempt)
+        effect = state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+        return
+      }
+      let observed = try accountFile(account)
+      let floor: PlanVersion
+      let allowEqual: Bool
+      switch observed {
+      case .absent:
+        floor = manifest.version
+        allowEqual = false
+      case .valid(let current, _):
+        if manifest.version < current.floor {
+          effect = .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+          return
+        }
+        floor = manifest.version > current.floor ? manifest.version : current.floor
+        allowEqual = manifest.version == current.manifest.version
+      case .invalid(let known, _, _, _):
+        guard let known, manifest.version > known else {
+          effect = .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+          return
+        }
+        floor = manifest.version
+        allowEqual = false
+      case .ioError:
+        effect = .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+        return
+      }
+      let sealed = try PlanCodec.file(
+        account: account.rawValue,
+        profile: profile.rawValue,
+        revision: revision,
+        removals: [],
+        floor: floor.rawValue,
+        payload: payload
+      )
+      if case .valid(_, let bytes) = observed, bytes == sealed {
+        try files.syncParent(of: AccountLayout.planFile(account))
+        finishAttempt(account, attempt)
+        try? files.remove(AccountLayout.diagnostic(account))
+        try? files.remove(AccountLayout.backoff(account))
+        effect = .unchanged(manifest.version)
+        return
+      }
+      if case .valid(let current, _) = observed, manifest.version <= current.floor, !allowEqual {
+        effect = .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+        return
+      }
+      if case .valid(let current, _) = observed, allowEqual, manifest.version < current.floor {
+        effect = .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+        return
+      }
+      let temp = staging[attempt.raw] ?? "\(AccountLayout.accountDirectory(account))/\(AccountLayout.hiddenTemp())"
+      LiveTemps.shared.claim(temp, store)
+      staging[attempt.raw] = temp
+      try files.write(sealed, to: temp, maximumBytes: PlanLimits.encodedBytes)
+      afterSeal?(temp)
+      guard try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed else {
+        releaseStaging(attempt)
+        effect = .rejected(PlanRejection(reason: "hash-mismatch:plan", updateNeeded: true, backsOff: true))
+        return
+      }
+      guard admit(account, attempt, activation), state.revision == revision else {
+        releaseStaging(attempt)
+        effect = state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+        return
+      }
+      try files.renameOver(temp, onto: AccountLayout.planFile(account))
+      LiveTemps.shared.release(temp, store)
+      staging[attempt.raw] = nil
+      try clearFence(account, profile: profile, installed: revision)
       finishAttempt(account, attempt)
       try? files.remove(AccountLayout.diagnostic(account))
       try? files.remove(AccountLayout.backoff(account))
-      return .unchanged(manifest.version)
+      try? files.remove(AccountLayout.pause(account))
+      effect = .installed(manifest.version)
     }
-    if case .valid(let current) = onDisk, manifest.version <= current.manifest.version {
-      return .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "access" {
+        releaseStaging(attempt)
+        return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+      }
+      throw error
     }
-    let temp = AccountLayout.planTemp(account, attempt: attempt.raw)
-    try files.write(sealed, to: temp, maximumBytes: PlanLimits.encodedBytes)
-    afterSeal?(temp)
-    guard try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed else {
-      try? files.remove(temp)
-      return .rejected(PlanRejection(reason: "hash-mismatch:plan", updateNeeded: true, backsOff: true))
-    }
-    guard admit(account, attempt, activation), state.revision == revision else {
-      try? files.remove(temp)
-      return state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
-    }
-    try files.renameOver(temp, onto: AccountLayout.planFile(account))
-    finishAttempt(account, attempt)
-    try? files.remove(AccountLayout.diagnostic(account))
-    try? files.remove(AccountLayout.backoff(account))
-    try? files.remove(AccountLayout.pause(account))
-    return .installed(manifest.version)
+    return effect
   }
 
   func failAttempt(_ attempt: AttemptID, _ activation: UInt64, _ account: AccountID, _ rejection: PlanRejection) throws -> AttemptWrite {
     guard admit(account, attempt, activation), liveRevision[account.rawValue] == state.revision, !state.removed else {
+      releaseStaging(attempt)
       return .superseded
     }
-    try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+    releaseStaging(attempt)
     try writeDiagnostic(rejection, account)
     if rejection.backsOff { try writeBackoff(account) }
     finishAttempt(account, attempt)
@@ -265,8 +361,10 @@ public actor PlanStore {
 
   func pauseAttempt(_ attempt: AttemptID, _ activation: UInt64, _ account: AccountID) throws -> AttemptWrite {
     guard admit(account, attempt, activation), liveRevision[account.rawValue] == state.revision, !state.removed else {
+      releaseStaging(attempt)
       return .superseded
     }
+    releaseStaging(attempt)
     try writeJSON(["reason": "unauthorized"], AccountLayout.pause(account))
     try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account)
     finishAttempt(account, attempt)
@@ -274,15 +372,31 @@ public actor PlanStore {
   }
 
   func discardAttempt(account: AccountID, attempt: AttemptID) {
-    try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+    _ = account
+    releaseStaging(attempt)
   }
 
-  private func nextToken(_ token: UInt64) -> UInt64 {
-    token &+ 1 == 0 ? 1 : token &+ 1
+  private var store: ObjectIdentifier { ObjectIdentifier(self) }
+
+  private func ensureToken() {
+    if state.token == 0 || !ActivationTokens.shared.owns(state.token, store) {
+      state.token = ActivationTokens.shared.issue(store)
+    }
+  }
+
+  private func owns(_ activation: UInt64) -> Bool {
+    state.token == activation && ActivationTokens.shared.owns(activation, store)
+  }
+
+  private func rotateToken() {
+    let next = ActivationTokens.shared.issue(store)
+    ActivationTokens.shared.revoke(state.token)
+    state.token = next
   }
 
   private func readable(_ activation: UInt64, account: AccountID) throws -> Bool {
-    if state.token != activation { throw StoreFailure.io("activation") }
+    if !owns(activation) { throw StoreFailure.io("activation") }
+    try applyFence()
     return state.accountID == account && state.profileID != nil
   }
 
@@ -290,7 +404,7 @@ public actor PlanStore {
     guard state.accountID == account, let profile = state.profileID, !state.removed, state.revision.isEmpty == false else {
       return nil
     }
-    guard case .valid(let snapshot) = try accountFile(account) else { return nil }
+    guard case .valid(let snapshot, _) = try accountFile(account) else { return nil }
     guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
     return snapshot
   }
@@ -300,12 +414,15 @@ public actor PlanStore {
     do {
       guard try files.exists(path) else { return .absent }
       let data = try files.read(path, maximumBytes: PlanLimits.encodedBytes)
-      guard let snapshot = try? PlanCodec.decode(data, account: account) else { return .invalid }
-      return .valid(snapshot)
+      switch PlanCodec.inspect(data, account: account) {
+      case .valid(let snapshot):
+        return .valid(snapshot, data)
+      case .invalid(let floor, let reason, let profile, let revision):
+        return .invalid(floor: floor, reason: reason, profile: profile, revision: revision)
+      }
     } catch let error as StoreFailure {
-      if case .io(let reason) = error, reason == "access" { throw error }
       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
-        return .invalid
+        return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
       }
       return .ioError
     }
@@ -339,7 +456,10 @@ public actor PlanStore {
 
   private func described(_ snapshot: Snapshot) -> InstalledPlan {
     var hashes: [String: String] = [:]
-    for artifact in snapshot.manifest.artifacts { hashes[artifact.key] = artifact.sha256 }
+    for artifact in snapshot.manifest.artifacts {
+      if let owner = PlanManifestParser.profileOwner(artifact.key), owner != snapshot.profile.rawValue { continue }
+      hashes[artifact.key] = artifact.sha256
+    }
     return InstalledPlan(
       version: snapshot.manifest.version,
       generatedAt: snapshot.manifest.generatedAt,
@@ -374,8 +494,8 @@ public actor PlanStore {
     guard (try? files.exists(directory)) == true else { return }
     for name in (try? files.children(directory)) ?? [] where AccountLayout.isHiddenTemp(name) {
       let path = "\(directory)/\(name)"
-      guard (try? files.isRegularFile(path)) == true else { continue }
-      try? files.remove(path)
+      if LiveTemps.shared.isLive(path) { continue }
+      try? files.unlinkRegularFile(path)
     }
   }
 
@@ -418,7 +538,12 @@ public actor PlanStore {
   private func writeDiagnostic(_ rejection: PlanRejection, _ account: AccountID) throws {
     let millis = Int(clock.now().timeIntervalSince1970 * 1000)
     let reason = rejection.reason.contains("profiles/") ? "private-profile" : rejection.reason
-    try writeJSON(["reason": reason, "updateNeeded": rejection.updateNeeded, "recordedAt": millis], AccountLayout.diagnostic(account))
+    var object: [String: Any] = ["reason": reason, "updateNeeded": rejection.updateNeeded, "recordedAt": millis]
+    if let profile = state.profileID {
+      object["profile"] = profile.rawValue
+      object["revision"] = state.revision
+    }
+    try writeJSON(object, AccountLayout.diagnostic(account))
   }
 
   private func jsonObject(_ relative: String) throws -> [String: Any] {
@@ -430,6 +555,86 @@ public actor PlanStore {
   private func writeJSON(_ object: Any, _ relative: String) throws {
     try files.write(try JSON.data(from: object), to: relative)
   }
+
+  private func releaseStaging(_ attempt: AttemptID) {
+    guard let path = staging[attempt.raw] else { return }
+    staging[attempt.raw] = nil
+    LiveTemps.shared.release(path, store)
+    try? files.unlinkRegularFile(path)
+  }
+
+  private func releaseAllStaging() {
+    for attempt in Array(staging.keys) { releaseStaging(AttemptID(raw: attempt, id: "")) }
+  }
+
+  private func applyFence() throws {
+    guard let account = state.accountID, let profile = state.profileID else { return }
+    let fence: ProfileFence?
+    do {
+      fence = try readFence(account, profile: profile)
+    } catch let error as StoreFailure {
+      if case .io(let reason) = error, reason == "access" { return }
+      throw error
+    }
+    if let fence, fenceBlocks(state.revision, fence) { state.removed = true }
+  }
+
+  private func fenceBlocks(_ selected: String, _ fence: ProfileFence) -> Bool {
+    if let granted = fence.granted, granted != fence.revision, selected == granted { return false }
+    if let current = Int(selected), let blocked = Int(fence.revision), current > blocked { return false }
+    return true
+  }
+
+  private func writeFence(_ account: AccountID, profile: ProfileID, blocked: String, granted: String?) throws {
+    var profiles = try fenceMap(account)
+    var entry: [String: Any] = ["revision": blocked]
+    if let granted { entry["granted"] = granted }
+    profiles[profile.rawValue] = entry
+    try writeJSON(["profiles": profiles], AccountLayout.fenceFile(account))
+  }
+
+  private func clearFence(_ account: AccountID, profile: ProfileID, installed: String) throws {
+    guard let fence = try readFence(account, profile: profile) else { return }
+    if fenceBlocks(installed, fence) { return }
+    var profiles = try fenceMap(account)
+    profiles.removeValue(forKey: profile.rawValue)
+    if profiles.isEmpty {
+      if try files.exists(AccountLayout.fenceFile(account)) { try files.remove(AccountLayout.fenceFile(account)) }
+    } else {
+      try writeJSON(["profiles": profiles], AccountLayout.fenceFile(account))
+    }
+  }
+
+  private func readFence(_ account: AccountID, profile: ProfileID) throws -> ProfileFence? {
+    guard let entry = try fenceMap(account)[profile.rawValue] else { return nil }
+    guard let revision = JSON.string(entry["revision"] ?? NSNull()) else { return nil }
+    return ProfileFence(revision: revision, granted: JSON.string(entry["granted"] ?? NSNull()))
+  }
+
+  private func fenceMap(_ account: AccountID) throws -> [String: [String: Any]] {
+    guard try files.exists(AccountLayout.fenceFile(account)) else { return [:] }
+    guard let object = try? jsonObject(AccountLayout.fenceFile(account)),
+      let profiles = object["profiles"] as? [String: Any]
+    else { return [:] }
+    var map: [String: [String: Any]] = [:]
+    for (key, value) in profiles {
+      if let entry = value as? [String: Any] { map[key] = entry }
+    }
+    return map
+  }
+
+  private func writeSignOut(_ job: SignOutJob) throws {
+    try writeJSON(["source": job.source, "destination": job.destination, "barriers": job.barriersDone], AccountLayout.signOutRecord)
+  }
+
+  private func readSignOut() throws -> SignOutJob? {
+    guard try files.exists(AccountLayout.signOutRecord) else { return nil }
+    guard let object = try? jsonObject(AccountLayout.signOutRecord),
+      let source = JSON.string(object["source"] ?? NSNull()),
+      let destination = JSON.string(object["destination"] ?? NSNull())
+    else { return nil }
+    return SignOutJob(source: source, destination: destination, barriersDone: JSON.boolean(object["barriers"] ?? NSNull()) ?? false)
+  }
 }
 
 private struct Active {
@@ -440,10 +645,79 @@ private struct Active {
   var removed = false
 }
 
+enum SealRead {
+  case valid(Snapshot)
+  case invalid(floor: PlanVersion?, reason: String?, profile: ProfileID?, revision: String?)
+}
+
+struct ProfileFence {
+  var revision: String
+  var granted: String?
+}
+
+struct SignOutJob {
+  var source: String
+  var destination: String
+  var barriersDone: Bool
+}
+
+final class ActivationTokens: @unchecked Sendable {
+  static let shared = ActivationTokens()
+  private let lock = NSLock()
+  private var next: UInt64 = 1
+  private var owners: [UInt64: ObjectIdentifier] = [:]
+
+  func issue(_ store: ObjectIdentifier) -> UInt64 {
+    lock.lock()
+    defer { lock.unlock() }
+    let token = next
+    next &+= 1
+    if next == 0 { next = 1 }
+    owners[token] = store
+    return token
+  }
+
+  func revoke(_ token: UInt64) {
+    lock.lock()
+    defer { lock.unlock() }
+    owners[token] = nil
+  }
+
+  func owns(_ token: UInt64, _ store: ObjectIdentifier) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return owners[token] == store
+  }
+}
+
+final class LiveTemps: @unchecked Sendable {
+  static let shared = LiveTemps()
+  private let lock = NSLock()
+  private var owners: [String: ObjectIdentifier] = [:]
+
+  func claim(_ path: String, _ store: ObjectIdentifier) {
+    lock.lock()
+    defer { lock.unlock() }
+    owners[path] = store
+  }
+
+  func release(_ path: String, _ store: ObjectIdentifier) {
+    lock.lock()
+    defer { lock.unlock() }
+    if owners[path] == store { owners[path] = nil }
+  }
+
+  func isLive(_ path: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return owners[path] != nil
+  }
+}
+
 enum AccountFile {
   case absent
-  case valid(Snapshot)
-  case invalid
+  case valid(Snapshot, Data)
+  case invalid(floor: PlanVersion?, reason: String?, profile: ProfileID?, revision: String?)
   case ioError
 }
 
@@ -500,60 +774,80 @@ enum PlanCodec {
   }
 
   static func decode(_ data: Data, account: AccountID) throws -> Snapshot? {
-    guard data.count >= 36 else { return nil }
+    if case .valid(let snapshot) = inspect(data, account: account) { return snapshot }
+    return nil
+  }
+
+  static func inspect(_ data: Data, account: AccountID) -> SealRead {
+    guard data.count >= 36 else { return .invalid(floor: nil, reason: nil, profile: nil, revision: nil) }
     let magic = Data(data.prefix(4))
-    guard magic == Data("OPD1".utf8) else { return nil }
+    guard magic == Data("OPD1".utf8) else { return .invalid(floor: nil, reason: nil, profile: nil, revision: nil) }
     let sealBytes = data.subdata(in: 4..<36)
     let body = data.subdata(in: 36..<data.count)
-    guard SHA256.digest(magic + body) == [UInt8](sealBytes) else { return nil }
-    var cursor = Cursor(body)
-    let owner = try cursor.string()
-    let profileName = try cursor.string()
-    let revision = try cursor.string()
-    let removalCount = try cursor.u32()
-    var removals: [String] = []
-    for _ in 0..<removalCount { removals.append(try cursor.string()) }
-    let floorText = try cursor.string()
-    let payload = try cursor.block()
-    guard cursor.finished else { return nil }
-    guard owner == account.rawValue, !revision.isEmpty, !AccountLayout.containsNUL(revision) else { return nil }
-    guard let profile = ProfileID(profileName), let floor = PlanVersion(floorText) else { return nil }
-    if removals.contains(profile.rawValue) { return nil }
-    var payloadCursor = Cursor(payload)
-    let manifestBytes = try payloadCursor.block()
-    let profileBody = try payloadCursor.block()
-    let manifest: PlanManifest
+    guard SHA256.digest(magic + body) == [UInt8](sealBytes) else {
+      return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
+    }
     do {
-      manifest = try PlanManifestParser.parse(manifestBytes)
-    } catch let rejection as PlanRejection where rejection.reason.hasPrefix("missing-field:") {
-      return nil
-    }
-    guard manifest.version <= floor else { return nil }
-    let count = try payloadCursor.u32()
-    var artifacts: [String: Data] = [:]
-    for _ in 0..<count {
-      let path = try payloadCursor.string()
-      let bytes = try payloadCursor.block()
-      artifacts[path] = bytes
-    }
-    guard payloadCursor.finished else { return nil }
-    for artifact in manifest.artifacts {
-      if let owner = PlanManifestParser.profileOwner(artifact.key), owner != profile.rawValue { continue }
-      guard let stored = artifacts[artifact.path], stored.count == artifact.byteCount, SHA256.hex(of: stored) == artifact.sha256 else {
-        return nil
+      var cursor = Cursor(body)
+      let owner = try cursor.string()
+      let profileName = try cursor.string()
+      let revision = try cursor.string()
+      let removalCount = try cursor.u32()
+      var removals: [String] = []
+      for _ in 0..<removalCount { removals.append(try cursor.string()) }
+      let floorText = try cursor.string()
+      let payload = try cursor.block()
+      guard cursor.finished else { return .invalid(floor: nil, reason: nil, profile: nil, revision: nil) }
+      let floor = PlanVersion(floorText)
+      let profile = ProfileID(profileName)
+      guard owner == account.rawValue, !revision.isEmpty, !AccountLayout.containsNUL(revision) else {
+        return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
       }
+      guard let profile, let floor else { return .invalid(floor: floor, reason: nil, profile: profile, revision: revision) }
+      if removals.contains(profile.rawValue) {
+        return .invalid(floor: floor, reason: "removed", profile: profile, revision: revision)
+      }
+      var payloadCursor = Cursor(payload)
+      let manifestBytes = try payloadCursor.block()
+      let profileBody = try payloadCursor.block()
+      let manifest: PlanManifest
+      do {
+        manifest = try PlanManifestParser.parse(manifestBytes)
+      } catch let rejection as PlanRejection {
+        return .invalid(floor: floor, reason: rejection.reason, profile: profile, revision: revision)
+      }
+      if manifest.version < floor {
+        return .invalid(floor: floor, reason: "floor", profile: profile, revision: revision)
+      }
+      let count = try payloadCursor.u32()
+      var artifacts: [String: Data] = [:]
+      for _ in 0..<count {
+        let path = try payloadCursor.string()
+        let bytes = try payloadCursor.block()
+        artifacts[path] = bytes
+      }
+      guard payloadCursor.finished else {
+        return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+      }
+      for artifact in manifest.artifacts {
+        if let owner = PlanManifestParser.profileOwner(artifact.key), owner != profile.rawValue { continue }
+        guard let stored = artifacts[artifact.path], stored.count == artifact.byteCount, SHA256.hex(of: stored) == artifact.sha256 else {
+          return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+        }
+      }
+      _ = try ProfileDocumentParser.parse(profileBody, profile: profile)
+      return .valid(Snapshot(
+        profile: profile,
+        revision: revision,
+        floor: floor,
+        manifest: manifest,
+        manifestBytes: manifestBytes,
+        artifacts: artifacts,
+        profileBody: profileBody
+      ))
+    } catch {
+      return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
     }
-    let document = try ProfileDocumentParser.parse(profileBody, profile: profile)
-    _ = document
-    return Snapshot(
-      profile: profile,
-      revision: revision,
-      floor: floor,
-      manifest: manifest,
-      manifestBytes: manifestBytes,
-      artifacts: artifacts,
-      profileBody: profileBody
-    )
   }
 
   private static func append(_ out: inout Data, _ chunk: Data) {

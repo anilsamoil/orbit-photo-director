@@ -19,9 +19,11 @@ public enum AccountLayout {
     "\(accountDirectory(account))/plan.bin"
   }
 
-  static func planTemp(_ account: AccountID, attempt: UInt64) -> String {
-    "\(accountDirectory(account))/plan.\(attempt).tmp"
+  static func fenceFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/fence.json"
   }
+
+  static let signOutRecord = "sign-out.json"
 
   static let trashDirectory = "trash"
 
@@ -43,12 +45,6 @@ public enum AccountLayout {
 
   static let accounts = "accounts"
 
-  static func isPlanTemp(_ name: String) -> Bool {
-    guard name.hasPrefix("plan."), name.hasSuffix(".tmp") else { return false }
-    let middle = name.dropFirst("plan.".count).dropLast(".tmp".count)
-    return !middle.isEmpty && middle.allSatisfy(\.isNumber)
-  }
-
   static func hiddenTemp() -> String {
     ".\(UUID().uuidString).tmp"
   }
@@ -60,18 +56,9 @@ public enum AccountLayout {
     let lengths = [8, 4, 4, 4, 12]
     guard parts.count == lengths.count else { return false }
     return zip(parts, lengths).allSatisfy { part, length in
-      part.count == length && part.allSatisfy { scalar in
-        scalar.isNumber || ("A"..."F").contains(String(scalar))
+      part.count == length && part.utf8.allSatisfy { byte in
+        (48...57).contains(byte) || (65...70).contains(byte)
       }
-    }
-  }
-
-  static func isTrashName(_ name: String) -> Bool {
-    let parts = name.split(separator: "-").map(String.init)
-    let lengths = [8, 4, 4, 4, 12]
-    guard parts.count == lengths.count else { return false }
-    return zip(parts, lengths).allSatisfy { part, length in
-      part.count == length && part.allSatisfy(\.isHexDigit)
     }
   }
 

@@ -120,6 +120,15 @@ public struct DirectoryFileRoot: Sendable {
     return try FileIO.exists(rootFD: rootFD, relative: relative)
   }
 
+  func unlinkRegularFile(_ relative: String) throws {
+    try requireWritable()
+    try FileIO.unlinkRegular(rootFD: try rootDescriptor(create: false), relative: relative)
+  }
+
+  func withLock(_ relative: String, _ body: () throws -> Void) throws {
+    try FileIO.withLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
+  }
+
   func remove(_ relative: String) throws {
     try requireWritable()
     try probe.emit(.beforeRemove(relative))
@@ -243,6 +252,27 @@ private enum FileIO {
     }
     defer { _ = close(parent) }
     return try entryExists(parent, parts.last ?? "")
+  }
+
+  static func unlinkRegular(rootFD: Int32, relative: String) throws {
+    let parts = try components(relative)
+    guard !parts.isEmpty else { return }
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    defer { _ = close(parent) }
+    let name = parts.last ?? ""
+    var info = stat()
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return }
+    guard (info.st_mode & S_IFMT) == S_IFREG else { return }
+    if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
+  }
+
+  static func withLock(rootFD: Int32, relative: String, body: () throws -> Void) throws {
+    let parts = try components(relative)
+    let fd = try openDirectory(rootFD: rootFD, parts: parts[...], create: true)
+    defer { _ = close(fd) }
+    if flock(fd, LOCK_EX) != 0 { throw StoreFailure.io("lock") }
+    defer { _ = flock(fd, LOCK_UN) }
+    try body()
   }
 
   static func remove(rootFD: Int32, relative: String) throws {

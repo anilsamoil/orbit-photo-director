@@ -26,7 +26,7 @@ func damagedPlanFileIsReplacedByTheNextVerifiedDownload() async throws {
   await transport.prepare(third, account: account, profile: profile)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   let resumed = SyncEngine(store: reopened, transport: transport)
-  #expect(try await resumed.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try await resumed.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await reopened.activation().token))
   #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
   #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == damaged)
 }
@@ -44,10 +44,10 @@ func absentAndDamagedCommitsStayDistinct() async throws {
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   await transport.prepare(first, account: account, profile: profile)
-  #expect(try await engine.sync(.foreground) == .installed(first.version, activation: 1))
+  #expect(try await engine.sync(.foreground) == .installed(first.version, activation: try await opened.store.activation().token))
   let second = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["pier"]))
   await transport.prepare(second, account: account, profile: profile)
-  #expect(try await engine.sync(.timer) == .installed(second.version, activation: 1))
+  #expect(try await engine.sync(.timer) == .installed(second.version, activation: try await opened.store.activation().token))
 
   let commit = opened.url.appendingPathComponent(AccountLayout.planFile(account))
   try Data("not-json".utf8).write(to: commit)
@@ -58,7 +58,7 @@ func absentAndDamagedCommitsStayDistinct() async throws {
   await transport.prepare(server, account: account, profile: profile)
   try await broken.setActiveSession(account: account, profile: profile, revision: "1")
   let repaired = SyncEngine(store: broken, transport: transport)
-  #expect(try await repaired.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try await repaired.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await broken.activation().token))
   #expect(try Data(contentsOf: commit) == Data("not-json".utf8))
 
   try Data(#"{"seq":1}"#.utf8).write(to: commit)
@@ -69,7 +69,7 @@ func absentAndDamagedCommitsStayDistinct() async throws {
   await transport.prepare(older, account: account, profile: profile)
   try await partial.setActiveSession(account: account, profile: profile, revision: "1")
   let held = SyncEngine(store: partial, transport: transport)
-  #expect(try await held.sync(.timer) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try await held.sync(.timer) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await partial.activation().token))
   #expect(try Data(contentsOf: commit) == Data(#"{"seq":1}"#.utf8))
 }
 
@@ -140,11 +140,11 @@ func stagedSealBytesAreReadBackBeforeInstall() async throws {
   await opened.store.setAfterSeal { temp in
     try? Data("tampered".utf8).write(to: opened.url.appendingPathComponent(temp))
   }
-  #expect(try await engine.sync(.foreground) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: 1))
+  #expect(try await engine.sync(.foreground) == .rejected(reason: "hash-mismatch:plan", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == first.version)
   await opened.store.setAfterSeal(nil)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await engine.sync(.timer) == .installed(second.version, activation: 2))
+  #expect(try await engine.sync(.timer) == .installed(second.version, activation: try await opened.store.activation().token))
 }
 
 @Test("a revision change during sync discards that attempt and serves no plan")
@@ -171,9 +171,10 @@ func ownProfileRevisionIsAReadFence() async throws {
   await transport.armManifestHold()
   let attempt = Task { try await engine.sync(.timer) }
   while await !transport.isManifestHeld() { await Task.yield() }
-  try await opened.store.setOwnProfiles([profile: "2"], activation: try await opened.store.activation().token)
+  let admitted = try await opened.store.activation().token
+  try await opened.store.setOwnProfiles([profile: "2"], activation: admitted)
   await transport.releaseManifest()
-  #expect(try await attempt.value == .discardedStaleActivation(activation: 1))
+  #expect(try await attempt.value == .discardedStaleActivation(activation: admitted))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan == nil)
   #expect(try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) == .notInstalled)
   _ = file
@@ -193,9 +194,10 @@ func signOutCancelsBeforeIOAndIgnoresAStaleMarker() async throws {
   await transport.armManifestHold()
   let attempt = Task { try await engine.sync(.foreground) }
   while await !transport.isManifestHeld() { await Task.yield() }
+  let admitted = try await opened.store.activation().token
   try await opened.store.clearActiveSession()
   await transport.releaseManifest()
-  #expect(try await attempt.value == .discardedStaleActivation(activation: 1))
+  #expect(try await attempt.value == .discardedStaleActivation(activation: admitted))
   #expect(try await opened.store.activation().accountID == nil)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan == nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
@@ -258,12 +260,12 @@ func caseAliasAndFlatProfileKeyAreRejected() async throws {
   _ = try await engine.sync(.foreground)
   let alias = String(decoding: current.manifest, as: UTF8.self).replacingOccurrences(of: "\"passes\":", with: "\"Passes\":")
   await transport.prepare(fixture(current, manifest: Data(alias.utf8)), account: account, profile: profile)
-  #expect(try await engine.sync(.timer) == .rejected(reason: "alias:Passes", updateNeeded: true, activation: 1))
+  #expect(try await engine.sync(.timer) == .rejected(reason: "alias:Passes", updateNeeded: true, activation: try await opened.store.activation().token))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let flat = String(decoding: current.manifest, as: UTF8.self).replacingOccurrences(of: "\"tracked\":", with: "\"profiles/alpha/tracked\":")
   await transport.prepare(fixture(current, manifest: Data(flat.utf8)), account: account, profile: profile)
   let rejected = try await engine.sync(.foreground)
-  #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/tracked", updateNeeded: true, activation: 2))
+  #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/tracked", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }
 
@@ -283,7 +285,7 @@ func oversizedManifestDoesNotDownload() async throws {
   let huge = text.replacingOccurrences(of: "\"passes\":{\"bytes\":2", with: "\"passes\":{\"bytes\":8388609")
   await transport.prepare(fixture(current, manifest: Data(huge.utf8)), account: account, profile: profile)
   let before = await transport.counts().artifact
-  #expect(try await engine.sync(.timer) == .rejected(reason: "unreadable-manifest", updateNeeded: true, activation: 1))
+  #expect(try await engine.sync(.timer) == .rejected(reason: "unreadable-manifest", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(await transport.counts().artifact == before)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }

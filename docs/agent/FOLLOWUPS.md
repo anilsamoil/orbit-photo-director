@@ -30,6 +30,8 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 ## W-30 left for a later pass
 
+**An invalid plan whose sealed floor cannot be read is not replaced.** A verified newer response replaces an invalid file when the seal still yields a floor. A file whose seal does not verify stays in place and serves the bundled baseline. There is no separate reset short of sign-out.
+
 **The transport does not enforce the plan size budget while streaming.** The store rejects an encoded plan above `PlanLimits.encodedBytes`, and a read that finds one extra byte past that cap fails. `PlanTransport` still buffers each artifact before the store sees those bytes. A later pass should stop the stream at the same budget.
 
 **Error names are still coarse.** `StoreFailure.io` carries a short reason string. A later pass can split access, size, and I/O without changing the plan file.
