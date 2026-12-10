@@ -479,59 +479,20 @@ describe('same-origin request contract', () => {
     renderer.destroy();
   });
 
-  it('recovers the map through the shell Retry with a map-only import', async () => {
+  it('retries the dev map through the lazy import without reading the dev shell', async () => {
     const previous = window.location.href;
-    (globalThis as { __opdTestMapModuleUrl?: string }).__opdTestMapModuleUrl = import.meta.url.replace(
-      '/test/host-request-contract.test.ts',
-      '/src/map',
-    );
     window.history.replaceState({}, '', '/?map-retry=11');
-    const append = Node.prototype.appendChild;
-    const appendSpy = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function (this: Node, node: Node) {
-      const result = append.call(this, node);
-      if (node instanceof HTMLLinkElement) {
-        Object.defineProperty(node, 'sheet', { configurable: true, value: { disabled: false, cssRules: [{}] } });
-        queueMicrotask(() => node.dispatchEvent(new Event('load')));
-      }
-      return result;
-    });
     seen.length = 0;
-    signals.length = 0;
-    installAdapterTransport(async (input: string, init?: RequestInit) => {
+    installAdapterTransport(async (input: string) => {
       seen.push({
-        url: input,
-        method: (init?.method ?? 'GET').toUpperCase(),
-        headers: [...new Headers(init?.headers).entries()].map(([name, value]): [string, string] => [name.toLowerCase(), value]),
-        cache: init?.cache ?? null,
-        body: typeof init?.body === 'string' ? init.body : null,
-        credentials: init?.credentials ?? null,
-        redirect: init?.redirect ?? null,
-        signal: Boolean(init?.signal),
+        url: input, method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null, signal: false,
       });
-      if (init?.signal) signals.push(init.signal);
-      const path = input.split('?')[0] ?? input;
-      if (path.endsWith('/main.ts') || path.endsWith('/src/main')) return new Response('export {}\n', { status: 200 });
-      if (path.includes('/map')) return new Response('export const MAP_ONLY = true;\n', { status: 200 });
       return new Response('', { status: 404 });
     });
-    let failure = '';
-    await loadMapModule().catch((error: unknown) => {
-      failure = error instanceof Error ? error.message : String(error);
-    });
-    appendSpy.mockRestore();
-    delete (globalThis as { __opdTestMapModuleUrl?: string }).__opdTestMapModuleUrl;
+    const loaded = await loadMapModule();
     window.history.replaceState({}, '', previous);
-    const record = (url: string): Seen => ({
-      url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
-    });
-    const shell = seen.find((row) => row.url.includes('/main.ts'));
-    const map = seen.find((row) => row.url.includes('map-retry=11'));
-    expect(shell?.url, failure).toMatch(/\/src\/main\.ts$/);
-    expect(map?.url, failure || seen.map((row) => row.url).join('\n')).toMatch(/\/src\/map\?map-retry=11$/);
-    expect(seen).toEqual([record(shell?.url ?? ''), record(map?.url ?? '')]);
-    expect(failure).toMatch(/Failed to load url blob:/);
-    expect(signals).toHaveLength(seen.length);
-    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(typeof loaded.renderMap).toBe('function');
+    expect(seen.map((row) => row.url).some((url) => url.includes('/src/main'))).toBe(false);
   });
 
   it('aborts a map read while the response is still pending', async () => {

@@ -8,7 +8,7 @@ import { installAdapterTransport } from '../src/host/browser';
  *  and the cache-buster + no-store request shape. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PROBE_PATH, probeConnectivity } from '../src/network-probe';
+import { PROBE_PATH, probeConnectivity, probeTargetUrl } from '../src/network-probe';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -18,17 +18,17 @@ afterEach(() => {
 describe('probeConnectivity', () => {
   it('returns true when the fetch resolves with a real status (online)', async () => {
     installAdapterTransport(vi.fn().mockResolvedValue({ status: 200 }));
-    expect(await probeConnectivity('/manifest.json')).toBe(true);
+    expect(await probeConnectivity(PROBE_PATH)).toBe(true);
   });
 
   it('treats any real HTTP status as reachable, even 404/5xx', async () => {
     installAdapterTransport(vi.fn().mockResolvedValue({ status: 503 }));
-    expect(await probeConnectivity('/manifest.json')).toBe(true);
+    expect(await probeConnectivity(PROBE_PATH)).toBe(true);
   });
 
   it('returns false when the fetch rejects (network down / offline)', async () => {
     installAdapterTransport(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    expect(await probeConnectivity('/manifest.json')).toBe(false);
+    expect(await probeConnectivity(PROBE_PATH)).toBe(false);
   });
 
   it('appends a cache-busting _probe query and requests cache:no-store', async () => {
@@ -54,8 +54,10 @@ describe('probeConnectivity', () => {
   it('uses & as the separator when the URL already has a query', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
     installAdapterTransport(fetchMock);
-    await probeConnectivity('/api/log?limit=1');
-    expect(fetchMock.mock.calls[0][0]).toMatch(/^\/api\/log\?limit=1&_probe=\d+$/);
+    expect(await probeConnectivity(`${PROBE_PATH}?ready=1`)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(probeTargetUrl(`${PROBE_PATH}?ready=1`, 17)).toBe(`${PROBE_PATH}?ready=1&_probe=17`);
+    expect(probeTargetUrl(PROBE_PATH, 17)).toBe(`${PROBE_PATH}?_probe=17`);
   });
 
   it('returns false when the probe times out (abort fires)', async () => {
@@ -68,6 +70,6 @@ describe('probeConnectivity', () => {
       }),
     );
     installAdapterTransport(fetchMock);
-    expect(await probeConnectivity('/manifest.json', 30)).toBe(false);
+    expect(await probeConnectivity(PROBE_PATH, 30)).toBe(false);
   });
 });

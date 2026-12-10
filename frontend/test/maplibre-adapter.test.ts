@@ -161,8 +161,8 @@ describe('layers and sources', () => {
     vendor.setGeoJson('targets', data);
     expect(map.sources.get('targets')?.setData).toHaveBeenCalledWith(data);
 
-    vendor.setRasterTiles('carto-dark', [tileTemplate('esri-dark')]);
-    expect(map.tilesSetOn('carto-dark')).toEqual([[tileTemplate('esri-dark')]]);
+    vendor.setRasterTiles('carto-dark', [tileTemplate('esri-imagery')]);
+    expect(map.tilesSetOn('carto-dark')).toEqual([[tileTemplate('esri-imagery')]]);
 
     vendor.removeSource('targets');
     expect(vendor.hasSource('targets')).toBe(false);

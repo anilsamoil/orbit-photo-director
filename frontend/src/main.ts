@@ -1781,15 +1781,21 @@ async function ensureMapLibreStyles(): Promise<void> {
   await loadStylesheet(MAP_STYLESHEET_URL);
 }
 
+function devModuleUrl(url: string): boolean {
+  try {
+    return new URL(url, 'http://localhost').pathname.startsWith('/src/');
+  } catch {
+    return false;
+  }
+}
+
 export async function loadMapModule(): Promise<typeof import('./map')> {
   const nonce = new URL(window.location.href).searchParams.get('map-retry');
   if (!nonce) return importMap();
-  const testUrl = import.meta.env.MODE === 'test'
-    ? (globalThis as { __opdTestMapModuleUrl?: string }).__opdTestMapModuleUrl ?? null
-    : null;
-  const script = await readMapModuleUrl() ?? testUrl;
-  if (!script) {
-    // Development has no bundled graph or persistent failed hashed modules.
+  const script = await readMapModuleUrl();
+  // Vite's dev graph is /src/*.ts. Bundled recovery would ask the host for that
+  // shell and the guard would refuse it. The live import is the dev Retry.
+  if (!script || devModuleUrl(script)) {
     if (import.meta.env.DEV) return importMap();
     throw new Error('map module identity is unavailable');
   }

@@ -34,11 +34,17 @@ export function installHost(next: Host): void {
   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
 }
 
+const PORT_FIELDS = new Set<string>(['request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
+
 function seamHost(host: Host | HostPort): HostPort {
   return new Proxy(host, {
     get(target, prop, receiver) {
       if (prop === 'kind') throw new Error('host.kind is read outside the seam');
+      if (typeof prop === 'symbol' || !PORT_FIELDS.has(prop)) return undefined;
       return Reflect.get(target, prop, receiver);
+    },
+    has(target, prop) {
+      return typeof prop === 'string' && (prop === 'kind' || PORT_FIELDS.has(prop)) && prop in target;
     },
   }) as HostPort;
 }

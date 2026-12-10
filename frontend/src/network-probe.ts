@@ -33,12 +33,16 @@ export class NetworkTransportError extends Error {
   }
 }
 
+export function probeTargetUrl(probePath: string, nowMs: number): string {
+  const sep = probePath.includes('?') ? '&' : '?';
+  return `${probePath}${sep}_probe=${nowMs}`;
+}
+
 export async function probeConnectivity(
   probePath: string = PROBE_PATH,
   timeoutMs = 3000,
 ): Promise<boolean> {
-  const sep = probePath.includes('?') ? '&' : '?';
-  const url = `${probePath}${sep}_probe=${Date.now()}`;
+  const url = probeTargetUrl(probePath, Date.now());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

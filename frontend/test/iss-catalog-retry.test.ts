@@ -1,4 +1,3 @@
-// @vitest-environment node
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -36,7 +35,9 @@ describe('catalog load retries a failed response', () => {
       server.listen(0, '127.0.0.1', () => resolveListen());
     });
     const address = server.address() as AddressInfo;
-    url = `http://127.0.0.1:${address.port}/label-catalog-towns.json`;
+    const origin = `http://127.0.0.1:${address.port}`;
+    (window as unknown as { happyDOM: { setURL(next: string): void } }).happyDOM.setURL(`${origin}/`);
+    url = `${origin}/label-catalog-towns.json`;
   });
 
   afterAll(async () => {

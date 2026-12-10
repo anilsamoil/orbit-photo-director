@@ -137,6 +137,7 @@
   "test/map-pin-drop-contract.test.ts": 1.581,
   "test/map-popup.test.ts": 0.613,
   "test/map-render-contract.test.ts": 1.174,
+  "test/map-retry-production.test.ts": 90,
   "test/map-repin-safe-area.test.ts": 71.976,
   "test/map-review-targets.test.ts": 342.112,
   "test/map-satellite-picker-safe-area.test.ts": 60.094,

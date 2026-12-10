@@ -100,11 +100,7 @@ function rawRequest(input: string): { pathname: string; search: string } | null 
     } catch {
       return null;
     }
-    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) {
-      const catalog = /\/label-catalog(?:-towns)?\.json$/.test(parsed.pathname);
-      const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
-      if (!catalog || !loopback) return null;
-    }
+    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) return null;
     const rest = input.slice(scheme[0].length + 2);
     const slash = rest.indexOf('/');
     const queryAt = rest.indexOf('?');
@@ -168,8 +164,8 @@ function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
   const keys = pairs.map(([key]) => key);
   if (new Set(keys).size !== keys.length) return false;
   return pairs.every(([key, value]) => {
-    if (key === '_probe') return /^\d{1,20}$/.test(value);
     if (!row.query.includes(key)) return false;
+    if (key === '_probe') return /^\d{1,20}$/.test(value);
     if (key === 'map-probe' || key === 'map-retry') return NONCE.test(value);
     if (key === 'map-chunk') return value === '1';
     return true;

@@ -108,6 +108,9 @@ describe('host boundary', () => {
     expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
     expect(classifyRequest('/assets/map.css?map-retry=1', 'GET')).toBeNull();
     expect(classifyRequest('/assets/map.js?map-retry=11', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('/assets/map.js?map-retry=11&_probe=1', 'GET')).toBeNull();
+    expect(classifyRequest('/__opd_probe?_probe=4', 'GET')?.class).toBe('probe');
+    expect(classifyRequest('http://127.0.0.1:9/label-catalog.json', 'GET')).toBeNull();
     expect(classifyRequest(`${location.origin}?map-retry=11`, 'GET')?.id).toBe('shell');
     expect(classifyRequest(`${location.origin}?map-retry=no`, 'GET')).toBeNull();
     expect(classifyRequest('HTTP://evil.example/manifest.json', 'GET')).toBeNull();
@@ -170,21 +173,54 @@ describe('host boundary', () => {
     expect(seen).toEqual([]);
   });
 
-  it('refuses a raw tile template passed to a map source', () => {
+  function mapForTiles() {
     resetMaplibreDouble();
-    const vendor = createVendorMap({
+    return createVendorMap({
       container: document.createElement('div'),
       style: { sources: {}, layers: [] },
       camera: { center: [0, 0], zoom: 1 },
     });
+  }
+
+  it('refuses a raw tile template passed to addSource', () => {
+    const vendor = mapForTiles();
     const foreign = ['https://tiles.example/{z}/{x}/{y}.png'];
     expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: foreign, tileSize: 256 })).toThrow(/outside the catalogue/);
-    expect(() => vendor.setRasterTiles('carto-dark', foreign)).toThrow(/outside the catalogue/);
+    expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: [tileTemplate('esri-dark')], tileSize: 256 })).not.toThrow();
+  });
+
+  it('refuses a raw tile template passed to setRasterTiles', () => {
+    const vendor = mapForTiles();
+    expect(() => vendor.setRasterTiles('carto-dark', ['https://tiles.example/{z}/{x}/{y}.png'])).toThrow(/outside the catalogue/);
+    expect(() => vendor.setRasterTiles('carto-dark', [tileTemplate('esri-dark')])).not.toThrow();
+  });
+
+  it('refuses a raw tile template passed in the map style', () => {
+    const foreign = ['https://tiles.example/{z}/{x}/{y}.png'];
     expect(() => maplibreStyle({
       sources: { 'carto-dark': { type: 'raster', tiles: foreign, tileSize: 256 } },
       layers: [],
     })).toThrow(/outside the catalogue/);
-    expect(() => vendor.setRasterTiles('carto-dark', [tileTemplate('esri-dark')])).not.toThrow();
+    expect(() => maplibreStyle({
+      sources: { 'carto-dark': { type: 'raster', tiles: [tileTemplate('esri-dark')], tileSize: 256 } },
+      layers: [],
+    })).not.toThrow();
+  });
+
+  it('refuses an out-of-catalogue quadkey template', () => {
+    const vendor = mapForTiles();
+    const quadkey = ['https://tiles.example/{quadkey}.png'];
+    expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: quadkey, tileSize: 256 })).toThrow(/outside the catalogue/);
+  });
+
+  it('refuses an out-of-catalogue bbox template', () => {
+    const bbox = ['https://tiles.example/wms?bbox={bbox-epsg-3857}'];
+    expect(() => maplibreStyle({
+      sources: { 'carto-dark': { type: 'raster', tiles: bbox, tileSize: 256 } },
+      layers: [],
+    })).toThrow(/outside the catalogue/);
+    const vendor = mapForTiles();
+    expect(() => vendor.setRasterTiles('carto-dark', bbox)).toThrow(/outside the catalogue/);
   });
 
   it('keeps the native fetch inside the adapter closure', () => {
@@ -192,6 +228,26 @@ describe('host boundary', () => {
     const slots = globalThis as { __opdNativeFetch?: unknown; __opdAdapterTransport?: unknown };
     expect(slots.__opdNativeFetch).toBeUndefined();
     expect(slots.__opdAdapterTransport).toBeUndefined();
+    const port = installedHost() as unknown as Record<symbol, unknown>;
+    expect(port[Symbol.for('opd.setAdapterTransport')]).toBeUndefined();
+    expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
+    expect(port[Symbol.for('opd.readNativeFetch')]).toBeUndefined();
+  });
+
+  it('delivers a request to the recorder after the host is reinstalled', async () => {
+    const seen: string[] = [];
+    installAdapterTransport(async (input: string) => {
+      seen.push(input);
+      return new Response('ok');
+    });
+    vi.resetModules();
+    delete (globalThis as { __opdHostFactory?: unknown }).__opdHostFactory;
+    await import('../src/host/install-browser');
+    const facade = await import('../src/host/facade');
+    await facade.hostRequest('/manifest.json');
+    expect(seen).toEqual(['/manifest.json']);
+    const port = facade.installedHost() as unknown as Record<symbol, unknown>;
+    expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
   });
 
   it('refuses a kind read through a Host reference outside the seam', () => {

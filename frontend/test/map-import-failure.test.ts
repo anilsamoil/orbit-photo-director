@@ -376,7 +376,8 @@ describe('map import recovery', () => {
 
   it('returns null when the chunk probe never answers', async () => {
     net.hang = true;
-    const result = await readChunkStatus('http://127.0.0.1:42700/assets/map-stale.js', 30, 'probe');
+    const result = await readChunkStatus('http://127.0.0.1:42700/assets/map-stale.js', 30, '30');
+    expect(mapFetch.mock.calls.some(([url]) => String(url).includes('map-probe=30'))).toBe(true);
     expect(result).toBeNull();
   });
 

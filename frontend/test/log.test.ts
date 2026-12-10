@@ -156,6 +156,8 @@ describe('fetchLog', () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] }), { status: 200 }));
     installAdapterTransport(fetchMock);
+    expect(await fetchLog('https://api.example.com', 25, 'jack')).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
     await fetchLog(location.origin, 25, 'jack');
     const calls = fetchMock.mock.calls as unknown[][];
     expect(calls[0]?.[0]).toBe(`${location.origin}/api/log?limit=25&profile=jack`);
