@@ -878,7 +878,7 @@ export async function replaceDeviceContext(session, params, signal) {
     if (removeClockSeed && !opened.page.isClosed()) await removeClockSeed();
     signal?.throwIfAborted();
     const capture = globalThis.__opdCaptureHangHandoff;
-    if (typeof capture === 'function') await capture(opened.page);
+    if (typeof capture === 'function') await capture(opened.page, { width: params.width, height: params.height });
   } catch (error) {
     await closeCandidate();
     throw error;

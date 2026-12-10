@@ -263,7 +263,7 @@ function freezeDate(fixed: number): void {
   (window as unknown as { Date: DateConstructor }).Date = FrozenDate as unknown as DateConstructor;
 }
 
-async function openIr(page: Page, origin: string, center: [number, number], zoom = 3): Promise<void> {
+async function prepareMap(page: Page, origin: string, center: [number, number], zoom = 3): Promise<void> {
   await page.clock.install({ time: new Date(gate.iso) });
   await page.clock.resume();
   await page.addInitScript(freezeDate, gateMs);
@@ -280,9 +280,12 @@ async function openIr(page: Page, origin: string, center: [number, number], zoom
     map.jumpTo({ center: at, zoom: cameraZoom });
   }, { at: center, zoom });
   await page.evaluate(freezeDate, gateMs);
-  const arm = Date.now() + 15_000;
+}
+
+async function enableIr(page: Page): Promise<void> {
+  const arm = performance.now() + 15_000;
   let armed = false;
-  while (Date.now() < arm) {
+  while (performance.now() < arm) {
     armed = await page.evaluate(() => {
       const ir = document.getElementById('toggle-ir');
       if (ir && ir.getAttribute('aria-pressed') !== 'true') ir.click();
@@ -303,8 +306,9 @@ function watchResponse(page: Page, matches: (response: { url: () => string; stat
   }, { timeout: 20_000 }).then(() => undefined);
 }
 
-async function openThen(page: Page, origin: string, center: [number, number], watches: Promise<void>[], zoom = 3): Promise<void> {
-  await Promise.all([openIr(page, origin, center, zoom), ...watches]);
+async function openThen(page: Page, origin: string, center: [number, number], arm: (page: Page) => Promise<void>[], zoom = 3): Promise<void> {
+  await prepareMap(page, origin, center, zoom);
+  await Promise.all([enableIr(page), ...arm(page)]);
 }
 
 async function settle(page: Page): Promise<void> {
@@ -364,15 +368,16 @@ describe('GEO IR ownership gate in Chrome', () => {
       const place = { next: 0 };
       let childAt = 0;
       let parentAt = 0;
-      const child = watchResponse(page, (response) => {
-        const tile = realEarthTile(response.url());
-        return response.status() === 404 && tile.product === iodcProduct && tile.z === '4' && tile.x === '10' && tile.y === '8';
-      }, (at) => { childAt = at; }, place);
-      const ownedParent = watchResponse(page, (response) => {
-        const tile = realEarthTile(response.url());
-        return response.status() === 200 && tile.product === iodcProduct && tile.z === '3' && tile.x === '5' && tile.y === '4';
-      }, (at) => { parentAt = at; }, place);
-      await openThen(page, origin, [56.25, -11], [child, ownedParent]);
+      await openThen(page, origin, [56.25, -11], (armed) => [
+        watchResponse(armed, (response) => {
+          const tile = realEarthTile(response.url());
+          return response.status() === 404 && tile.product === iodcProduct && tile.z === '4' && tile.x === '10' && tile.y === '8';
+        }, (at) => { childAt = at; }, place),
+        watchResponse(armed, (response) => {
+          const tile = realEarthTile(response.url());
+          return response.status() === 200 && tile.product === iodcProduct && tile.z === '3' && tile.x === '5' && tile.y === '4';
+        }, (at) => { parentAt = at; }, place),
+      ]);
       expect(childAt).toBeGreaterThan(0);
       expect(parentAt).toBeGreaterThan(childAt);
       await settle(page);
@@ -413,15 +418,16 @@ describe('GEO IR ownership gate in Chrome', () => {
       const place = { next: 0 };
       let childAt = 0;
       let parentAt = 0;
-      const childWatch = watchResponse(page, (response) => {
-        const tile = gibsTile(response.url());
-        return response.status() === 404 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && !response.url().includes('opdProbe=1') && tile?.z === '4' && tile.y === '8' && tile.x === '4';
-      }, (at) => { childAt = at; }, place);
-      const ownedParent = watchResponse(page, (response) => {
-        const tile = gibsTile(response.url());
-        return response.status() === 200 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && tile?.z === '3' && tile.y === '4' && tile.x === '2';
-      }, (at) => { parentAt = at; }, place);
-      await openThen(page, origin, [-78.75, -11], [childWatch, ownedParent]);
+      await openThen(page, origin, [-78.75, -11], (armed) => [
+        watchResponse(armed, (response) => {
+          const tile = gibsTile(response.url());
+          return response.status() === 404 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && !response.url().includes('opdProbe=1') && tile?.z === '4' && tile.y === '8' && tile.x === '4';
+        }, (at) => { childAt = at; }, place),
+        watchResponse(armed, (response) => {
+          const tile = gibsTile(response.url());
+          return response.status() === 200 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && tile?.z === '3' && tile.y === '4' && tile.x === '2';
+        }, (at) => { parentAt = at; }, place),
+      ]);
       expect(childAt).toBeGreaterThan(0);
       expect(parentAt).toBeGreaterThan(childAt);
       await page.waitForFunction((stamp) => {

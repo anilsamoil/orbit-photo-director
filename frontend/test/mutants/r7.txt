@@ -1,4 +1,4 @@
-GEO IR r12 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. Product sources are unchanged. The gate mutants cover the colored Vite port parser and the restored IODC seam-child 404.
+GEO IR r13 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. The ownership bypass is the browser proof that a foreign parent is fetched when the guard is removed.
 
 final ir.ts clean blob: 2464bcd305cf0ba78e050d305992394e981d9b4d
 final geo-ir-tiles.ts clean blob: 45025a071ffc056f194103ce4d7209d9f01e4142
@@ -100,6 +100,31 @@ diff --git a/frontend/test/geo-ir-owner-gate-fixture.ts b/frontend/test/geo-ir-o
    return seamEast || seamIodc;
  }
 failing assertion: 404s the IODC seam child and the owned child at test/geo-ir-owner-gate-fixture.test.ts:18 expected true but got false
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)
+
+## foreign parent ownership check is skipped
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean: 45025a071ffc056f194103ce4d7209d9f01e4142
+mutated: 6e73d6628969010b46fe7deaee31e00d9cf2bcf2
+command: bunx vitest run test/geo-ir-owner-gate.browser.test.ts -t 'does not fetch the Meteosat parent' --reporter=verbose
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -53,7 +53,4 @@
+     const canonicalX = ((request.x % n) + n) % n;
+     const owner = geoIRSourceForCoveringTile({ z: request.z, x: canonicalX, y: request.y });
+     if (!owner) throw new Error('geo-ir tile is outside the disk');
+-    if (owner.id !== request.sourceId) {
+-      throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
+-    }
+     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(request.y));
+failing assertion: requests an IODC z4/x9 upstream 404 and does not fetch the Meteosat parent timed out at test/geo-ir-owner-gate.browser.test.ts:301 page.waitForResponse 20000ms before the request-absence assertion at test/geo-ir-owner-gate.browser.test.ts:400
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 1 skipped (2)

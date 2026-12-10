@@ -194,13 +194,14 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     t.diagnostic(JSON.stringify({ home, ...requests, requests: requests.requests.length }));
     assert.ok(requests.intercepted > 0 && requests.peakPending > 0, 'RealEarth requests must be intercepted and held');
     assert.ok(requests.pendingAtClose.some((entry) => entry.count > 0), 'requests must still be pending before context teardown');
-    const replacement = requests.replacement;
-    assert.ok(replacement && Array.isArray(replacement.products) && Array.isArray(replacement.pendingProducts), `handoff snapshot ${JSON.stringify(replacement)}`);
-    const active = [...new Set(replacement.products)].sort();
-    const held = [...new Set(replacement.pendingProducts)].sort();
-    const overlap = active.filter((product) => held.includes(product)).sort();
-    assert.deepEqual(overlap, held, `handoff overlap ${JSON.stringify(replacement)}`);
-    assert.ok(overlap.includes(requests.pinnedProduct), `pinned product missing from handoff overlap ${JSON.stringify(overlap)}`);
+    const handoff = requests.handoffs?.['874x402'];
+    assert.ok(handoff, `landscape handoff missing ${JSON.stringify(Object.keys(requests.handoffs || {}))}`);
+    const stayed = handoff.pendingBefore.filter((entry) => handoff.pendingAfter.some((later) => later.id === entry.id));
+    const stayedProducts = [...new Set(stayed.map((entry) => entry.product))].sort();
+    const active = [...new Set(handoff.products)].sort();
+    const overlap = active.filter((product) => stayedProducts.includes(product)).sort();
+    assert.deepEqual(overlap, stayedProducts, `handoff overlap ${JSON.stringify(handoff)}`);
+    assert.ok(stayed.some((entry) => entry.product === requests.pinnedProduct), `pinned request did not stay pending ${JSON.stringify(handoff)}`);
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
   } finally {

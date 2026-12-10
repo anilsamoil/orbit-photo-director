@@ -62,6 +62,7 @@ const home = mkdtempSync(resolve(tmpdir(), 'opd-realearth-desktop-'));
 let served;
 let pid;
 let cdp;
+const failures = [];
 try {
   served = await serveSnap();
   pid = startChrome(home, 0);
@@ -122,9 +123,13 @@ try {
   if (!Array.isArray(active) || !active.includes(matched)) {
     throw new Error(`pinned request ${matched} is not an active source product ${JSON.stringify(active)}`);
   }
+} catch (error) {
+  failures.push(error);
 } finally {
-  try { cdp?.close(); } catch { /* the socket is already closed */ }
-  await reapChrome(pid);
-  if (served) await served.close();
-  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  try { cdp?.close(); } catch (error) { failures.push(error); }
+  try { await reapChrome(pid); } catch (error) { failures.push(error); }
+  try { if (served) await served.close(); } catch (error) { failures.push(error); }
+  try { rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (error) { failures.push(error); }
 }
+if (failures.length === 1) throw failures[0];
+if (failures.length > 1) throw new AggregateError(failures, failures.map((error) => error.message).join('; '));

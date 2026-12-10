@@ -44,9 +44,11 @@ function fulfillLatest(url) {
 
 const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'));
 const { webkit } = require('playwright');
-const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], contexts: [], pinnedProduct: PINNED_MET11, requests: [], replacement: null };
+const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], contexts: [], pinnedProduct: PINNED_MET11, requests: [], handoffs: {} };
 const pending = new Set();
 const buckets = new WeakMap();
+const requestIds = new WeakMap();
+let nextRequestId = 1;
 
 async function activeRealEarthProducts(page) {
   return page.evaluate(() => {
@@ -72,31 +74,36 @@ async function activeRealEarthProducts(page) {
   });
 }
 
-function productsOf(bucket) {
+function snapshotRequests(bucket) {
+  if (!bucket) return [];
   return [...bucket].map((request) => {
-    try { return new URL(request.url()).searchParams.get('products'); }
-    catch { return null; }
-  }).filter((product) => product);
+    let product = null;
+    try { product = new URL(request.url()).searchParams.get('products'); } catch { product = null; }
+    const id = requestIds.get(request) ?? null;
+    return id && product ? { id, product } : null;
+  }).filter((entry) => entry);
 }
 
-globalThis.__opdCaptureHangHandoff = async (page) => {
+globalThis.__opdCaptureHangHandoff = async (page, metrics) => {
+  const key = `${Number(metrics?.width)}x${Number(metrics?.height)}`;
+  if (Object.prototype.hasOwnProperty.call(evidence.handoffs, key)) return;
   const bucket = buckets.get(page.context());
+  const pendingBefore = snapshotRequests(bucket);
   let products = [];
   try {
     products = await activeRealEarthProducts(page);
   } catch {
     products = [];
   }
-  evidence.replacement = {
-    products,
-    pendingProducts: bucket ? productsOf(bucket) : [],
-  };
+  const pendingAfter = snapshotRequests(bucket);
+  evidence.handoffs[key] = { products, pendingBefore, pendingAfter };
   save();
 };
 const save = () => {
   if (process.env.OPD_VERIFY_HANG_EVIDENCE) writeFileSync(process.env.OPD_VERIFY_HANG_EVIDENCE, JSON.stringify(evidence, null, 2));
 };
 const hold = (request) => {
+  if (!requestIds.has(request)) requestIds.set(request, nextRequestId++);
   pending.add(request);
   evidence.intercepted += 1;
   evidence.peakPending = Math.max(evidence.peakPending, pending.size);

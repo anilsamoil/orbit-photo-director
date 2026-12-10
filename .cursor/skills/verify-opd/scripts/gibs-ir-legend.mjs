@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isolateSnapRequests, serveSnap } from './context-state-fixture.mjs';
+import { chromeExecutable } from './drive.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../..');
@@ -48,6 +49,27 @@ if (probe === 'blackhole' && SURFACES[surface].engine !== 'webkit') fail('blackh
 const spec = SURFACES[surface];
 const control = { policy: 'hang', probes: [] };
 
+function gibsParts(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.hostname !== 'gibs.earthdata.nasa.gov') return null;
+  return parsed;
+}
+
+function gibsNadirMatch(url, { provider, tile, frame, requireProbe }) {
+  const parsed = gibsParts(url);
+  if (!parsed) return false;
+  if (!parsed.pathname.includes(`/${provider}/`)) return false;
+  if (frame && !parsed.pathname.includes(`/${frame}/`)) return false;
+  if (tile && !parsed.pathname.endsWith(tile)) return false;
+  if (requireProbe && parsed.searchParams.get('opdProbe') !== '1') return false;
+  return true;
+}
+
 function installGibsRoute(browser, origin) {
   if (probe !== 'blackhole') isolateSnapRequests(browser, origin);
   const wrapped = browser.newContext.bind(browser);
@@ -72,14 +94,18 @@ function installGibsRoute(browser, origin) {
         const next = url.replace('https://gibs.earthdata.nasa.gov', 'https://127.0.0.1:1');
         return route.continue({ url: next });
       }
-      const isProbe = /[?&]opdProbe=1(?:&|$)/.test(url);
+      const parsed = gibsParts(url);
+      const isProbe = parsed?.searchParams.get('opdProbe') === '1';
       if (!isProbe) return route.fulfill({ status: 200, contentType: 'image/png', body: TILE });
       control.probes.push(url);
       if (control.policy === 'hang') return new Promise(() => {});
-      const newest = url.includes(`/${NEWEST}/`);
-      const older = url.includes(`/${OLDER}/`);
-      const nadir = Object.values(NADIR).some((tile) => url.includes(tile));
-      const ok = nadir && ((control.policy === 'newest' && newest) || (control.policy === 'older' && older));
+      const frame = control.policy === 'newest' ? NEWEST : control.policy === 'older' ? OLDER : '';
+      const ok = Boolean(frame) && Object.values(NADIR).some((entry) => gibsNadirMatch(url, {
+        provider: entry.provider,
+        tile: entry.tile,
+        frame,
+        requireProbe: true,
+      }));
       return route.fulfill({ status: ok ? 200 : 404, contentType: ok ? 'image/png' : 'text/plain', body: ok ? TILE : 'miss' });
     });
     return context;
@@ -124,12 +150,17 @@ function rowLabel(text) {
   return ROW_ORDER.find((label) => text.startsWith(`IR · ${label} ·`)) || '';
 }
 
-function requiredIndex(rows, label) {
-  const rank = ROW_ORDER.indexOf(label);
-  return rows.filter((text) => {
-    const at = ROW_ORDER.indexOf(rowLabel(text));
-    return at >= 0 && at < rank;
-  }).length;
+function orderedRowLabels(rows) {
+  const labels = rows.map((text) => rowLabel(text));
+  if (labels.some((label) => !label)) return null;
+  if (new Set(labels).size !== labels.length) return null;
+  let previous = -1;
+  for (const label of labels) {
+    const at = ROW_ORDER.indexOf(label);
+    if (at <= previous) return null;
+    previous = at;
+  }
+  return labels;
 }
 
 async function openLegend(page) {
@@ -152,20 +183,24 @@ async function centerOn(page, lng) {
   }, lng);
 }
 
-async function waitImagery(page, expected, label) {
+async function waitImagery(page, expected, label, timeoutMs = 20000) {
   const satellite = typeof expected === 'string' && expected.startsWith('IR · ') ? expected.slice('IR · '.length).split(' · ')[0] : '';
   const started = Date.now();
   let last = { text: '', rows: [] };
-  while (Date.now() - started < 20000) {
+  while (Date.now() - started < timeoutMs) {
     last = await imagery(page);
     if (!satellite) {
-      const subject = last.rows.length > 0 ? last.rows.join('\n') : last.text;
-      if (typeof expected === 'string' ? subject === expected : expected.test(subject)) return subject;
+      const subject = last.text;
+      const matched = typeof expected === 'string' ? subject === expected : expected.test(subject);
+      if (matched) return subject;
     } else {
+      const labels = orderedRowLabels(last.rows);
       const index = last.rows.indexOf(expected);
-      if (index >= 0 && index === requiredIndex(last.rows, satellite)) return last.rows[index];
+      if (labels && index >= 0 && labels[index] === satellite) return last.rows[index];
     }
-    await page.waitForTimeout(100);
+    const pause = Math.min(100, timeoutMs - (Date.now() - started));
+    if (pause <= 0) break;
+    await page.waitForTimeout(pause);
   }
   fail(`${label} timed out. Last imagery: ${JSON.stringify(last)}`);
 }
@@ -209,7 +244,12 @@ async function runLegend(page) {
   await page.locator('#toggle-ir').click();
   await page.locator('#toggle-ir').click();
   const resolved = await waitImagery(page, RESOLVED, 'resolved GOES-West frame');
-  const westProbe = control.probes.some((url) => url.includes(NADIR['GOES-West'].tile) && url.includes(NADIR['GOES-West'].provider) && url.includes(NEWEST) && url.includes('opdProbe=1'));
+  const westProbe = control.probes.some((url) => gibsNadirMatch(url, {
+    provider: NADIR['GOES-West'].provider,
+    tile: NADIR['GOES-West'].tile,
+    frame: NEWEST,
+    requireProbe: true,
+  }));
   if (!westProbe) fail(`GOES-West nadir probe missing: ${control.probes.join(' ')}`);
   const resolvedShot = await shot(page, `gibs-ir-${surface}-resolved`);
   console.log(`resolved ${resolved}`);
@@ -220,13 +260,16 @@ async function runLegend(page) {
     await centerOn(page, lng);
     await page.locator('#toggle-ir').click();
     await page.waitForFunction(() => document.getElementById('toggle-ir')?.getAttribute('aria-pressed') !== 'true');
-    const probe = page.waitForRequest((request) => {
-      const url = request.url();
-      return url.includes(nadir.provider) && url.includes(nadir.tile) && url.includes(NEWEST) && /[?&]opdProbe=1(?:&|$)/.test(url);
-    }, { timeout: 20000 });
-    await page.locator('#toggle-ir').click();
-    await probe;
-    const shown = await waitImagery(page, line, `${label} row after the fresh probe`);
+    const budget = 30000;
+    const started = Date.now();
+    const watched = page.waitForResponse((response) => response.status() === 200 && gibsNadirMatch(response.url(), {
+      provider: nadir.provider,
+      tile: nadir.tile,
+      frame: NEWEST,
+      requireProbe: true,
+    }), { timeout: budget });
+    await Promise.all([page.locator('#toggle-ir').click(), watched]);
+    const shown = await waitImagery(page, line, `${label} row after the fresh probe`, Math.max(0, budget - (Date.now() - started)));
     if (shown !== line) fail(`${label} row ${JSON.stringify(shown)}`);
     console.log(`nadir ${label} ${nadir.tile}`);
   }
@@ -294,7 +337,10 @@ async function runBlackhole(page, origin) {
 const served = await serveSnap();
 let browser;
 try {
-  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch();
+  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch({
+    executablePath: chromeExecutable(),
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
   installGibsRoute(browser, served.url);
   if (probe === 'blackhole') control.policy = 'blackhole';
   const context = await browser.newContext(contextOptions());
