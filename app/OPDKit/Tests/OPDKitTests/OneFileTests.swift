@@ -272,7 +272,7 @@ func reopenSweepsTypedTempsAndTrash() async throws {
   #expect(try opened.root.read("\(AccountLayout.accountDirectory(account))/note.txt") == Data("keep".utf8))
   #expect(try opened.root.read(AccountLayout.planTemp(account, attempt: 4)) == Data("plan".utf8))
   #expect(try opened.root.exists("\(AccountLayout.accountDirectory(account))/\(directoryName)"))
-  #expect((try? opened.root.read("\(AccountLayout.accountDirectory(other))/\(otherHidden)")) == Data("o".utf8"))
+  #expect((try? opened.root.read("\(AccountLayout.accountDirectory(other))/\(otherHidden)")) == Data("o".utf8))
   #expect(try opened.root.read("\(AccountLayout.trashEntry(entry))/kept.txt") == Data("q".utf8))
   #expect(try opened.root.exists("\(AccountLayout.trashDirectory)/\(trashHidden)") == false)
   #expect(try opened.root.read("trash/keep.txt") == Data("leave".utf8))
