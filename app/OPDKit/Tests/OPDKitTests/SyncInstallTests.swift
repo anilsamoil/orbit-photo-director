@@ -15,9 +15,9 @@ func syncInstallsAndEveryTriggerReadsTheProfile() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let installed = try await engine.sync(.foreground)
   #expect(installed == .installed(fixture.version, activation: 1))
-  let track = try await opened.store.readPlan(for: account)?.artifacts["track"]
+  let track = try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.artifacts["track"]
   #expect(track == knownTrack)
-  let serving = try #require(try await opened.store.servingSnapshot())
+  let serving = try #require(try await opened.store.servingSnapshot(activation: try await opened.store.activation().token))
   #expect(serving.accountID == account)
   #expect(serving.plan.artifactSHA256["track"] == knownTrackSHA)
   if case .document(let document) = serving.profile {
@@ -35,7 +35,7 @@ func syncInstallsAndEveryTriggerReadsTheProfile() async throws {
   #expect(try generationVersions(url: opened.url, account: account) == [fixture.version.rawValue])
 }
 
-@Test("an unchanged plan version still replaces the selected profile targets")
+@Test("the same plan version keeps the selected profile targets, and a newer version replaces them")
 func unchangedVersionRefreshesTargets() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -49,9 +49,16 @@ func unchangedVersionRefreshesTargets() async throws {
   _ = try await engine.sync(.foreground)
   let refreshed = profileBody(["reef", "dock"])
   await transport.prepare(fixture, account: account, profile: profile, body: refreshed)
-  let outcome = try await engine.sync(.timer)
-  #expect(outcome == .installed(fixture.version, activation: 1))
-  let serving = try #require(try await opened.store.servingSnapshot())
+  #expect(try await engine.sync(.timer) == .rejected(reason: "older-version", updateNeeded: false, activation: 1))
+  if case .document(let document) = try await opened.store.servingSnapshot(activation: try await opened.store.activation().token)?.profile {
+    #expect(document.targetCount == 1)
+  } else {
+    Issue.record("the installed profile was not served")
+  }
+  let newer = try publishedPlan(version: "20261203T120100Z", profile: refreshed)
+  await transport.prepare(newer, account: account, profile: profile, body: refreshed)
+  #expect(try await engine.sync(.foreground) == .installed(newer.version, activation: 1))
+  let serving = try #require(try await opened.store.servingSnapshot(activation: try await opened.store.activation().token))
   if case .document(let document) = serving.profile {
     #expect(document.bytes == refreshed)
     #expect(document.targetCount == 2)
@@ -60,7 +67,7 @@ func unchangedVersionRefreshesTargets() async throws {
   }
 }
 
-@Test("a missing field serves the baseline and a bad hash, path, or older version leaves the healthy plan")
+@Test("a missing field in a download leaves the healthy plan, and a bad hash, path, or older version does too")
 func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -81,17 +88,17 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   await transport.prepare(PublishedFixture(version: current.version, manifest: missingManifest, artifacts: current.artifacts, paths: current.paths, profile: current.profile), account: account, profile: profile)
   let missing = try await engine.sync(.foreground)
   #expect(missing == .rejected(reason: "missing-field:artifacts.track", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.readPlan(for: account) == nil)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.diagnostic(for: account) == nil)
+  #expect(try await reopened.diagnostic(for: account, activation: try await reopened.activation().token) == nil)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  let diagnostic = try #require(try await reopened.diagnostic(for: account))
+  let diagnostic = try #require(try await reopened.diagnostic(for: account, activation: try await reopened.activation().token))
   #expect(diagnostic.reason == "missing-field:artifacts.track")
   #expect(diagnostic.updateNeeded)
-  #expect(try await reopened.readPlan(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == current.version)
   await transport.prepare(current, account: account, profile: profile)
-  #expect(try await engine.sync(.foreground) == .installed(current.version, activation: 1))
+  #expect(try await engine.sync(.foreground) == .unchanged(current.version, activation: 1))
 
   var badTrack = knownTrack
   badTrack[0] ^= 0xff
@@ -106,15 +113,15 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   let badEngine = SyncEngine(store: reopened, transport: badTransport)
   let mismatch = try await badEngine.sync(.connectivity)
   #expect(mismatch == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: 1))
-  #expect(try await reopened.readPlan(for: account)?.plan.version == current.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == current.version)
 
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   let older = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
   await badTransport.prepare(older, account: account, profile: profile)
   let stale = try await badEngine.sync(.foreground)
   #expect(stale == .rejected(reason: "older-version", updateNeeded: false, activation: 2))
-  #expect(try await reopened.readPlan(for: account)?.plan.version == current.version)
-  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == knownTrack)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == current.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.artifacts["track"] == knownTrack)
 
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   var escaped = try #require(try JSONSerialization.jsonObject(with: older.manifest) as? [String: Any])
@@ -135,7 +142,7 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   #expect(traversal == .rejected(reason: "bad-artifact-path:passes", updateNeeded: true, activation: 3))
   #expect((await badTransport.counts()).artifact == before)
   #expect(try Data(contentsOf: outbox) == Data("kept".utf8))
-  #expect(try await reopened.readPlan(for: account)?.plan.version == current.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == current.version)
 }
 
 @Test("a fault before the plan rename leaves the previous plan and a fault after the rename leaves the new plan")
@@ -190,14 +197,14 @@ func faultBetweenInstallStepsKeepsTheVerifiedPlan() async throws {
     let reopened = PlanStore(root: opened.root, clock: opened.clock)
     try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
     let expected = index >= commitIndex ? newer.version : older.version
-    let pair = try #require(try await reopened.readPlan(for: account))
+    let pair = try #require(try await reopened.readPlan(for: account, activation: try await reopened.activation().token))
     #expect(pair.plan.version == expected, "current after \(step)")
     #expect(pair.artifacts["track"] == knownTrack, "track after \(step)")
     for artifact in parsed.artifacts where index >= commitIndex {
       let bytes = try #require(pair.artifacts[artifact.key])
       #expect(SHA256.hex(of: bytes) == artifact.sha256, "hash after \(step) \(artifact.key)")
     }
-    let live = try #require(try await reopened.readPlan(for: account)?.plan)
+    let live = try #require(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan)
     #expect(live.version == expected, "served plan after \(step)")
   }
 }
@@ -221,9 +228,9 @@ func retentionKeepsCarriedProfilesAndTheOutbox() async throws {
     await transport.prepare(fixture, account: account, profile: profile, body: body)
     _ = try await engine.sync(.foreground)
   }
-  #expect(try await opened.store.readPlan(for: account)?.plan.version.rawValue == "20261203T120300Z")
-  #expect(try await opened.store.retainedVersions(for: account).map(\.rawValue) == ["20261203T120300Z"])
-  if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version.rawValue == "20261203T120300Z")
+  #expect(try await opened.store.retainedVersions(for: account, activation: try await opened.store.activation().token).map(\.rawValue) == ["20261203T120300Z"])
+  if case .document(let document) = try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) {
     #expect(document.bytes == body)
   } else {
     Issue.record("the installed profile bytes were not the last download")
@@ -252,6 +259,6 @@ func damagedPlanFileServesTheBundledBaseline() async throws {
   _ = try await engine.sync(.foreground)
   try Data("{".utf8).write(to: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.readPlan(for: account)?.plan == nil)
-  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.artifacts["track"] == nil)
 }

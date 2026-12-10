@@ -105,6 +105,10 @@ public struct DirectoryFileRoot: Sendable {
     return try FileIO.read(rootFD: try rootDescriptor(create: false), relative: relative, maximumBytes: maximumBytes)
   }
 
+  func isRegularFile(_ relative: String) throws -> Bool {
+    try FileIO.isRegularFile(rootFD: try rootDescriptor(create: false), relative: relative)
+  }
+
   func exists(_ relative: String) throws -> Bool {
     let rootFD: Int32
     do {
@@ -152,8 +156,6 @@ public struct DirectoryFileRoot: Sendable {
 
 enum StoreFailure: Error, Equatable {
   case io(String)
-  case noPlan
-  case missingArtifact
   case corrupt
   case storageUnavailable
 }
@@ -164,7 +166,7 @@ private enum FileIO {
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
     defer { _ = close(parent) }
     let name = parts.last ?? "file"
-    let temporary = ".\(UUID().uuidString).tmp"
+    let temporary = AccountLayout.hiddenTemp()
     let fd = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
     if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
     var ok = false
@@ -218,6 +220,15 @@ private enum FileIO {
       data.append(buffer, count: count)
     }
     return data
+  }
+
+  static func isRegularFile(rootFD: Int32, relative: String) throws -> Bool {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    defer { _ = close(parent) }
+    var info = stat()
+    guard fstatat(parent, parts.last ?? "", &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+    return (info.st_mode & S_IFMT) == S_IFREG
   }
 
   static func exists(rootFD: Int32, relative: String) throws -> Bool {

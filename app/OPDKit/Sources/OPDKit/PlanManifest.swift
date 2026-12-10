@@ -26,12 +26,6 @@ struct PlanManifest: Equatable, Sendable {
   var generatedAt: String
   var tleEpoch: String
   var artifacts: [ArtifactRef]
-  var bytes: Data
-
-  func artifact(at path: String) -> ArtifactRef? {
-    artifacts.first { $0.path == path }
-  }
-
 }
 
 enum PlanManifestParser {
@@ -71,8 +65,7 @@ enum PlanManifestParser {
       version: version,
       generatedAt: generatedAt,
       tleEpoch: tleEpoch,
-      artifacts: artifacts,
-      bytes: data
+      artifacts: artifacts
     )
   }
 

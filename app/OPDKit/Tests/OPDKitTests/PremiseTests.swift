@@ -26,12 +26,12 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   await transport.failManifest(.unavailable)
   let failed = try await engine.sync(.foreground)
   #expect(failed == .rejected(reason: "transport-unavailable", updateNeeded: false, activation: 1))
-  if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
+  if case .document(let document) = try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) {
     #expect(document.bytes == profileBody(["reef"]))
   } else {
     Issue.record("a failed download removed the account profile")
   }
-  #expect(try await opened.store.readPlan(for: account)?.plan.version == original.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == original.version)
 
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let removed = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["reef"]))
@@ -40,9 +40,9 @@ func confirmedRemovalStaysOutOfThePlan() async throws {
   corruptTrack(in: opened.url, account: account, version: removed.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.readPlan(for: account)?.plan == nil)
-  #expect(try await reopened.profile(account: account, profile: profile) == .notInstalled)
-  #expect(try await reopened.versionFloor(for: account) == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
+  #expect(try await reopened.profile(account: account, profile: profile, activation: try await reopened.activation().token) == .notInstalled)
+  #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == nil)
 }
 
 @Test("a rename fault leaves the previous plan in place")
@@ -74,12 +74,12 @@ func pointerRenameFailureDoesNotServeThePreparedGeneration() async throws {
   #expect(interrupted)
   let during = try #require(try PlanCodec.decode(Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))), account: account))
   #expect(during.manifest.version == older.version)
-  #expect(try await opened.store.versionFloor(for: account) == older.version)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == older.version)
   opened.root.probe.set(nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.readPlan(for: account)?.plan.version == older.version)
-  #expect(try await reopened.versionFloor(for: account) == older.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == older.version)
+  #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == older.version)
 }
 
 @Test("a reopened store installs the next plan after a new session")
@@ -119,23 +119,23 @@ func regrantPublishesTheNewDocument() async throws {
   await transport.prepare(first, account: account, profile: alpha, body: alphaBody, grants: [alpha, beta])
   try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
   _ = try await engine.sync(.foreground)
-  #expect(try await opened.store.profile(account: account, profile: beta) == .notInstalled)
+  #expect(try await opened.store.profile(account: account, profile: beta, activation: try await opened.store.activation().token) == .notInstalled)
 
   let removed = try publishedPlan(version: "20261203T120100Z", profile: alphaBody)
   await transport.prepare(removed, account: account, profile: alpha, body: alphaBody, grants: [alpha])
   _ = try await engine.sync(.foreground)
-  #expect(try await opened.store.profile(account: account, profile: beta) == .notInstalled)
+  #expect(try await opened.store.profile(account: account, profile: beta, activation: try await opened.store.activation().token) == .notInstalled)
 
   try await opened.store.setActiveSession(account: account, profile: beta, revision: "1")
   let restored = try publishedPlan(version: "20261203T120200Z", profile: betaBody)
   await transport.prepare(restored, account: account, profile: beta, body: betaBody, grants: [alpha, beta])
   #expect(try await engine.sync(.timer) == .installed(restored.version, activation: 2))
-  if case .document(let document) = try await opened.store.profile(account: account, profile: beta) {
+  if case .document(let document) = try await opened.store.profile(account: account, profile: beta, activation: try await opened.store.activation().token) {
     #expect(document.bytes == betaBody)
   } else {
     Issue.record("regrant stayed removed")
   }
-  #expect(try await opened.store.profile(account: account, profile: alpha) == .notInstalled)
+  #expect(try await opened.store.profile(account: account, profile: alpha, activation: try await opened.store.activation().token) == .notInstalled)
 }
 
 @Test("switching the active account and switching back changes only the activation")
@@ -172,7 +172,7 @@ func sessionLoadRetriesAfterAFailedRead() async throws {
   #expect(try await reopened.activation().accountID == account)
 }
 
-@Test("a seal-invalid plan has no floor and recovers from a fresh response")
+@Test("a seal-invalid plan serves the baseline and refuses the next install")
 func sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -190,15 +190,15 @@ func sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse() async throws {
   corruptTrack(in: opened.url, account: account, version: second.version.rawValue)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.readPlan(for: account)?.plan == nil)
-  #expect(try await reopened.versionFloor(for: account) == nil)
-  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
+  #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.artifacts["track"] == nil)
+  let damaged = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   await transport.prepare(second, account: account, profile: profile)
   let retry = SyncEngine(store: reopened, transport: transport)
-  #expect(try await retry.sync(.timer) == .installed(second.version, activation: 1))
-  let recovered = try #require(try await reopened.readPlan(for: account))
-  #expect(recovered.plan.version == second.version)
-  #expect(recovered.artifacts["track"] == knownTrack)
+  #expect(try await retry.sync(.timer) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
+  #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == damaged)
 }
 
 @Test("a profile artifact for a profile outside the grant set is not installed")
@@ -236,11 +236,13 @@ func ungrantedProfileArtifactIsRejected() async throws {
     paths: bodies.keys.sorted(),
     profile: current.profile
   )
+  let fetched = (await transport.counts()).artifact
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.foreground)
   #expect(rejected == .rejected(reason: "private-profile", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
-  #expect(try await opened.store.readPlan(for: account)?.artifacts["profiles/beta/passes"] == nil)
+  #expect((await transport.counts()).artifact == fetched + current.paths.count)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.artifacts["profiles/beta/passes"] == nil)
 }
 
 @Test("artifact byte counts keep an integer Double cannot represent")
@@ -329,7 +331,7 @@ func rocketEmojiArtifactDoesNotBlockSync() async throws {
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await engine.sync(.foreground) == .installed(fixture.version, activation: 1))
-  let stored = try #require(try await opened.store.readPlan(for: account)?.artifacts["passes"])
+  let stored = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.artifacts["passes"])
   let parsed = try #require(try JSONSerialization.jsonObject(with: stored) as? [[String: Any]])
   #expect(parsed.first?["target_name"] as? String == "🚀 Falcon")
 }
@@ -397,7 +399,7 @@ func nestedProfileArtifactStillRequiresAGrant() async throws {
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.timer)
   #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/nested/name", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }
 
 @Test("two artifact refs cannot share one disk path")
@@ -442,7 +444,7 @@ func duplicateManifestKeysLeaveTheVerifiedPlan() async throws {
   await transport.prepare(incoming, account: account, profile: profile)
   let rejected = try await engine.sync(.timer)
   #expect(rejected == .rejected(reason: "duplicate-key", updateNeeded: true, activation: 1))
-  #expect(try await opened.store.readPlan(for: account)?.plan.version == current.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }
 
 @Test("a damaged plan file serves the baseline")
@@ -460,7 +462,7 @@ func wrongPointerDoesNotDeleteTheVerifiedGeneration() async throws {
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(account))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.readPlan(for: account)?.plan == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
   #expect(try generationVersions(url: opened.url, account: account) == [])
 }
 
@@ -516,15 +518,15 @@ func revisionAdvanceDropsStaleProfileBytes() async throws {
   await transport.prepare(newer, account: account, profile: profile, revision: "2")
   await transport.failManifest(.unavailable)
   _ = try await engine.sync(.foreground)
-  if case .document(let document) = try await opened.store.profile(account: account, profile: profile) {
+  if case .document(let document) = try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) {
     #expect(document.bytes == original)
   } else {
     Issue.record("a failed refresh deleted the account profile")
   }
-  #expect(try await opened.store.readPlan(for: account)?.plan.version == fixture.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == fixture.version)
 }
 
-@Test("switching away and back still serves the first account after its pointer is wrong")
+@Test("switching away and back still serves the untouched account after the other plan file is damaged")
 func switchBackKeepsTheVerifiedPlan() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -542,19 +544,19 @@ func switchBackKeepsTheVerifiedPlan() async throws {
   try await opened.store.setActiveSession(account: second, profile: beta, revision: "1")
   await transport.prepare(planB, account: second, profile: beta)
   _ = try await engine.sync(.foreground)
-  #expect(try await opened.store.readPlan(for: second)?.plan.version == planB.version)
-  #expect(try await opened.store.profile(account: second, profile: beta) != .notInstalled)
+  #expect(try await opened.store.readPlan(for: second, activation: try await opened.store.activation().token)?.plan.version == planB.version)
+  #expect(try await opened.store.profile(account: second, profile: beta, activation: try await opened.store.activation().token) != .notInstalled)
   try await opened.store.setActiveSession(account: first, profile: alpha, revision: "1")
   let pointer = opened.url.appendingPathComponent(AccountLayout.planFile(first))
   try Data(#"{"generation":"abcdefabcdefabcd"}"#.utf8).write(to: pointer)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: second, profile: beta, revision: "1")
-  #expect(try await reopened.readPlan(for: second)?.plan.version == planB.version)
+  #expect(try await reopened.readPlan(for: second, activation: try await reopened.activation().token)?.plan.version == planB.version)
   try await reopened.setActiveSession(account: first, profile: alpha, revision: "1")
-  #expect(try await reopened.readPlan(for: first)?.plan == nil)
+  #expect(try await reopened.readPlan(for: first, activation: try await reopened.activation().token)?.plan == nil)
 }
 
-@Test("a damaged plan file is replaced by the same response")
+@Test("a damaged plan file stays in place and refuses the same response")
 func corruptPointedGenerationIsRepublished() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -567,12 +569,14 @@ func corruptPointedGenerationIsRepublished() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   corruptManifest(in: opened.url, account: account, version: fixture.version.rawValue, newest: true)
-  #expect(try await opened.store.readPlan(for: account) == nil)
-  #expect(try await engine.sync(.timer) == .installed(fixture.version, activation: 1))
+  let damaged = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await engine.sync(.timer) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: 1))
+  #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == damaged)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
-  #expect(try await reopened.readPlan(for: account)?.artifacts["track"] == knownTrack)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
+  #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == nil)
 }
 
 @Test("an extra file beside the plan is not served")
@@ -593,9 +597,9 @@ func pointerNextIsNotReplayed() async throws {
   try Data(#"{"generation":"abcdefabcdefabcd","version":"20261203T130000Z"}"#.utf8).write(to: next)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  _ = try await reopened.readPlan(for: account)?.plan
+  _ = try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan
   #expect(try Data(contentsOf: pointer) == original)
-  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == fixture.version)
 }
 
 @Test("a failed sign-out stays signed out after the store is opened again")
@@ -620,7 +624,7 @@ func failedSignOutStaysFailedAfterRestart() async throws {
     try await opened.store.clearActiveSession()
   }
   #expect(try await opened.store.activation().accountID == nil)
-  #expect(try await opened.store.readPlan(for: account)?.plan == nil)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan == nil)
   opened.root.probe.set(nil)
   try await opened.store.clearActiveSession()
   #expect(try await opened.store.activation().accountID == nil)
@@ -665,7 +669,7 @@ func sealWithoutTheSelectedProfileIsNotLive() async throws {
   _ = try await engine.sync(.foreground)
   try Data("not-a-plan".utf8).write(to: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  #expect(try await reopened.readPlan(for: account)?.plan == nil)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan == nil)
 }
 
 @Test("an extra file is not served as the plan")
@@ -687,7 +691,7 @@ func orphanGenerationIsNotServed() async throws {
   try Data("orphan".utf8).write(to: orphan)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.readPlan(for: account)?.plan.version == fixture.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == fixture.version)
 }
 
 @Test("refusing a symlink does not leak a directory handle")

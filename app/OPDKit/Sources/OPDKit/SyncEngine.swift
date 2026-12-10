@@ -93,7 +93,11 @@ public actor SyncEngine {
       }
       var artifacts: [String: Data] = [:]
       phase = .artifact
-      for artifact in manifest.artifacts {
+      let selected = manifest.artifacts.filter { artifact in
+        guard let owner = PlanManifestParser.profileOwner(artifact.key) else { return true }
+        return owner == profile.rawValue
+      }
+      for artifact in selected {
         artifactKey = artifact.key
         artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
@@ -125,7 +129,6 @@ public actor SyncEngine {
     } catch is InstallInterruption {
       throw InstallInterruption()
     } catch let rejection as PlanRejection {
-      if rejection.reason.hasPrefix("missing-field:") { try await store.invalidateInstalled(account) }
       await store.discardAttempt(account: account, attempt: attempt)
       return try await rejected(rejection, attempt: attempt, activation: token, account: account)
     } catch let error as PlanTransportError {

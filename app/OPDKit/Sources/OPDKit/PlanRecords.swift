@@ -29,7 +29,6 @@ public struct ServingSnapshot: Equatable, Sendable {
 /// Profile targets installed with the current plan.
 public enum ProfileAvailability: Equatable, Sendable {
   case document(ValidatedProfileDocument)
-  case removed
   case notInstalled
 }
 
@@ -44,12 +43,6 @@ enum InstallStep: Equatable, Sendable {
 }
 
 struct InstallInterruption: Error, Equatable {}
-
-enum ProfileDownload: Equatable, Sendable {
-  case body(Data)
-  case notFound
-  case confirmedAbsent
-}
 
 enum CommitEffect: Equatable, Sendable {
   case installed(PlanVersion)

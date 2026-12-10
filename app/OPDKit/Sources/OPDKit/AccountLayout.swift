@@ -1,3 +1,5 @@
+import Foundation
+
 /// Paths under the injected file root. Account and profile ids are hex-encoded so case variants cannot alias.
 public enum AccountLayout {
   /// Directory reserved for W-31. It sits outside the account plan folder, so sign-out never trashes it.
@@ -47,6 +49,10 @@ public enum AccountLayout {
     return !middle.isEmpty && middle.allSatisfy(\.isNumber)
   }
 
+  static func hiddenTemp() -> String {
+    ".\(UUID().uuidString).tmp"
+  }
+
   static func isHiddenTemp(_ name: String) -> Bool {
     guard name.count == 41, name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
     let body = name.dropFirst().dropLast(4)
@@ -54,7 +60,9 @@ public enum AccountLayout {
     let lengths = [8, 4, 4, 4, 12]
     guard parts.count == lengths.count else { return false }
     return zip(parts, lengths).allSatisfy { part, length in
-      part.count == length && part.allSatisfy(\.isHexDigit)
+      part.count == length && part.allSatisfy { scalar in
+        scalar.isNumber || ("A"..."F").contains(String(scalar))
+      }
     }
   }
 

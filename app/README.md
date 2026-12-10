@@ -6,7 +6,7 @@ Run the pure Swift package without Xcode.
 swift test --package-path app/OPDKit
 ```
 
-`PlanStore` keeps one sealed plan file per account. The seal covers the account, profile, revision, removals, floor, and payload, and it is computed before the file is written. Every read verifies that file for the active account, selected profile, and revision. Nothing is kept beside it. A file that fails the seal serves the bundled baseline and has no floor. `SyncEngine` verifies the download against the bytes on disk and replaces that one file. Sign-out closes the session before it renames the account directory into `trash/`, and the outbox stays outside that directory.
+`PlanStore` keeps one sealed plan file per account. The seal covers the account, profile, revision, removals, floor, and payload, and it is computed before the file is written. Every read takes the caller's activation and verifies that file for the active account, selected profile, and revision. Nothing is kept beside it. A file that fails the seal stays in place, serves the bundled baseline, and refuses a later install. The version floor belongs to the account, so a profile or revision change cannot replace it with an older plan. `SyncEngine` verifies the download against the bytes on disk and replaces that one file only when the file is absent or the incoming version is newer. Sign-out closes the session before it renames the account directory into `trash/`, and the outbox stays outside that directory.
 
 This Mac's Swift 6.4 Command Line Tools can omit the installed Swift Testing macro plugin from a clean build. If the compiler reports `plugin for module 'TestingMacros' not found`, use its supported plugin search option:
 

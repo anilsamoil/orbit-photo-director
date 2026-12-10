@@ -11,7 +11,6 @@ public actor PlanStore {
   private var liveRevision: [String: String] = [:]
   private var afterSeal: (@Sendable (String) -> Void)?
   private var pendingAccountRemoval: String?
-  private var directorySyncOwed: Set<String> = []
 
   public init(root: DirectoryFileRoot, clock: any OPDClock) {
     files = root
@@ -50,15 +49,16 @@ public actor PlanStore {
     }
     for value in revisions.values { try requireRevision(value) }
     if let revision = revisions[profile] {
-      if revision != state.revision {
-        try invalidatePlan(account)
-        try clearHold(account)
-      }
+      let changed = revision != state.revision || state.removed
       state.revision = revision
       state.removed = false
+      if changed {
+        state.token = nextToken(state.token)
+        try clearHold(account)
+      }
       return
     }
-    try invalidatePlan(account)
+    if !state.removed { state.token = nextToken(state.token) }
     state.removed = true
   }
 
@@ -85,45 +85,46 @@ public actor PlanStore {
     pendingAccountRemoval = nil
   }
 
-  public func versionFloor(for account: AccountID) throws -> PlanVersion? {
-    try currentPlan(account)?.floor
+  public func versionFloor(for account: AccountID, activation: UInt64) throws -> PlanVersion? {
+    guard try readable(activation, account: account) else { return nil }
+    guard case .valid(let snapshot) = try accountFile(account) else { return nil }
+    return snapshot.manifest.version
   }
 
-  public func readPlan(for account: AccountID) throws -> PlanPair? {
+  public func readPlan(for account: AccountID, activation: UInt64) throws -> PlanPair? {
+    guard try readable(activation, account: account) else { return nil }
     guard let snapshot = try currentPlan(account) else { return nil }
-    var artifacts: [String: Data] = [:]
-    for artifact in snapshot.manifest.artifacts {
-      guard let data = snapshot.artifacts[artifact.path] else { return nil }
-      artifacts[artifact.key] = data
-    }
-    return PlanPair(plan: described(snapshot), artifacts: artifacts)
+    return describedPair(snapshot)
   }
 
-  public func retainedVersions(for account: AccountID) throws -> [PlanVersion] {
-    guard let plan = try readPlan(for: account)?.plan else { return [] }
+  public func retainedVersions(for account: AccountID, activation: UInt64) throws -> [PlanVersion] {
+    guard let plan = try readPlan(for: account, activation: activation)?.plan else { return [] }
     return [plan.version]
   }
 
-  public func profile(account: AccountID, profile: ProfileID) throws -> ProfileAvailability {
+  public func profile(account: AccountID, profile: ProfileID, activation: UInt64) throws -> ProfileAvailability {
+    guard try readable(activation, account: account), state.profileID == profile else { return .notInstalled }
     guard let snapshot = try currentPlan(account), snapshot.profile == profile else { return .notInstalled }
     return .document(try ProfileDocumentParser.parse(snapshot.profileBody, profile: profile))
   }
 
-  public func servingSnapshot() throws -> ServingSnapshot? {
-    let current = try activation()
-    guard let account = current.accountID, let profileID = current.profileID else { return nil }
-    guard let pair = try readPlan(for: account) else { return nil }
+  public func servingSnapshot(activation: UInt64) throws -> ServingSnapshot? {
+    if state.token != activation { throw StoreFailure.io("activation") }
+    guard let account = state.accountID, let profileID = state.profileID else { return nil }
+    guard let snapshot = try currentPlan(account) else { return nil }
+    let pair = describedPair(snapshot)
     return ServingSnapshot(
-      activation: current.token,
+      activation: state.token,
       accountID: account,
       profileID: profileID,
       plan: pair.plan,
-      profile: try profile(account: account, profile: profileID)
+      profile: .document(try ProfileDocumentParser.parse(snapshot.profileBody, profile: profileID))
     )
   }
 
-  public func diagnostic(for account: AccountID) throws -> PlanDiagnostic? {
-    guard state.accountID == account else { return nil }
+  public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
+    if state.token != activation { throw StoreFailure.io("activation") }
+    guard state.accountID == account, state.profileID != nil else { return nil }
     guard try files.exists(AccountLayout.diagnostic(account)) else { return nil }
     guard let object = try? jsonObject(AccountLayout.diagnostic(account)),
       let reason = JSON.string(object["reason"] ?? NSNull()),
@@ -138,25 +139,21 @@ public actor PlanStore {
     )
   }
 
-  func prepareForSync(account: AccountID?) throws {
+  func prepareForSync(account: AccountID) throws {
     try load()
-    if let account { sweepTemps(account) }
-  }
-
-  func boundRevision(account: AccountID, profile: ProfileID) -> String? {
-    guard state.accountID == account, state.profileID == profile, !state.revision.isEmpty, !state.removed else { return nil }
-    return state.revision
+    _ = account
   }
 
   func admitSync() throws -> Admission {
     guard files.protectedStorageAvailable() else { return .deferred }
-    try prepareForSync(account: state.accountID)
+    try load()
     guard let account = state.accountID, let profile = state.profileID else { return .noSession }
     guard !state.revision.isEmpty, !state.removed else {
       return .noSession
     }
     if try files.exists(AccountLayout.pause(account)) { return .paused(state.token) }
     if let until = try backoffUntil(account), clock.now() < until { return .backedOff(until, state.token) }
+    sweepLooseTemps(account)
     let revision = state.revision
     nextAttempt += 1
     let attempt = AttemptID(raw: nextAttempt, id: UUID().uuidString.lowercased())
@@ -185,16 +182,25 @@ public actor PlanStore {
     }
     let manifest: PlanManifest
     do { manifest = try PlanManifestParser.parse(manifestBytes) }
-    catch let rejection as PlanRejection {
-      if rejection.reason.hasPrefix("missing-field:") { try invalidatePlan(account) }
-      return .rejected(rejection)
-    }
+    catch let rejection as PlanRejection { return .rejected(rejection) }
     if manifest.artifacts.contains(where: { PlanManifestParser.profileOwner($0.key).map { $0 != profile.rawValue } ?? false }) {
       return .rejected(PlanRejection(reason: "private-profile", updateNeeded: true, backsOff: false))
     }
-    let admitted = try currentPlan(account)
-    if let floor = admitted?.floor, manifest.version < floor {
-      return .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+    let onDisk = try accountFile(account)
+    if case .invalid = onDisk {
+      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+    }
+    if case .ioError = onDisk {
+      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+    }
+    let floor: PlanVersion
+    switch onDisk {
+    case .absent:
+      floor = manifest.version
+    case .valid(let current):
+      floor = manifest.version > current.manifest.version ? manifest.version : current.floor
+    case .invalid, .ioError:
+      return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
     }
     var bodies: [(String, Data)] = []
     for artifact in manifest.artifacts {
@@ -209,7 +215,6 @@ public actor PlanStore {
     }
     let parsed = try ProfileDocumentParser.parse(profileBody, profile: profile)
     let payload = PlanCodec.payload(manifest: manifestBytes, profile: parsed.bytes, artifacts: bodies)
-    let floor = admitted.map { manifest.version > $0.floor ? manifest.version : $0.floor } ?? manifest.version
     let sealed = try PlanCodec.file(
       account: account.rawValue,
       profile: profile.rawValue,
@@ -219,15 +224,14 @@ public actor PlanStore {
       payload: payload
     )
     if try planBytesMatch(account, sealed) {
-      if directorySyncOwed.contains(account.rawValue) {
-        guard try finishDirectorySync(account) else {
-          return .rejected(PlanRejection(reason: "directory-sync", updateNeeded: true, backsOff: false))
-        }
-      }
+      try files.syncParent(of: AccountLayout.planFile(account))
       finishAttempt(account, attempt)
       try? files.remove(AccountLayout.diagnostic(account))
       try? files.remove(AccountLayout.backoff(account))
       return .unchanged(manifest.version)
+    }
+    if case .valid(let current) = onDisk, manifest.version <= current.manifest.version {
+      return .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
     }
     let temp = AccountLayout.planTemp(account, attempt: attempt.raw)
     try files.write(sealed, to: temp, maximumBytes: PlanLimits.encodedBytes)
@@ -240,13 +244,7 @@ public actor PlanStore {
       try? files.remove(temp)
       return state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
     }
-    do {
-      try files.renameOver(temp, onto: AccountLayout.planFile(account))
-    } catch {
-      directorySyncOwed.insert(account.rawValue)
-      throw error
-    }
-    directorySyncOwed.remove(account.rawValue)
+    try files.renameOver(temp, onto: AccountLayout.planFile(account))
     finishAttempt(account, attempt)
     try? files.remove(AccountLayout.diagnostic(account))
     try? files.remove(AccountLayout.backoff(account))
@@ -279,50 +277,38 @@ public actor PlanStore {
     try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
   }
 
+  private func nextToken(_ token: UInt64) -> UInt64 {
+    token &+ 1 == 0 ? 1 : token &+ 1
+  }
+
+  private func readable(_ activation: UInt64, account: AccountID) throws -> Bool {
+    if state.token != activation { throw StoreFailure.io("activation") }
+    return state.accountID == account && state.profileID != nil
+  }
+
   private func currentPlan(_ account: AccountID) throws -> Snapshot? {
     guard state.accountID == account, let profile = state.profileID, !state.removed, state.revision.isEmpty == false else {
       return nil
     }
-    guard let snapshot = try verified(account) else { return nil }
+    guard case .valid(let snapshot) = try accountFile(account) else { return nil }
     guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
     return snapshot
   }
 
-  private func verified(_ account: AccountID) throws -> Snapshot? {
+  private func accountFile(_ account: AccountID) throws -> AccountFile {
     let path = AccountLayout.planFile(account)
-    let data: Data
     do {
-      guard try files.exists(path) else { return nil }
-      data = try files.read(path, maximumBytes: PlanLimits.encodedBytes)
+      guard try files.exists(path) else { return .absent }
+      let data = try files.read(path, maximumBytes: PlanLimits.encodedBytes)
+      guard let snapshot = try? PlanCodec.decode(data, account: account) else { return .invalid }
+      return .valid(snapshot)
     } catch let error as StoreFailure {
       if case .io(let reason) = error, reason == "access" { throw error }
       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
-        try? quarantine(path)
+        return .invalid
       }
-      return nil
+      return .ioError
     }
-    return try? PlanCodec.decode(data, account: account)
-  }
-
-  func invalidateInstalled(_ account: AccountID) throws {
-    try invalidatePlan(account)
-  }
-
-  private func invalidatePlan(_ account: AccountID) throws {
-    let path = AccountLayout.planFile(account)
-    guard try files.exists(path) else { return }
-    try quarantine(path)
-  }
-
-  private func finishDirectorySync(_ account: AccountID) throws -> Bool {
-    do {
-      try files.syncParent(of: AccountLayout.planFile(account))
-    } catch {
-      directorySyncOwed.insert(account.rawValue)
-      return false
-    }
-    directorySyncOwed.remove(account.rawValue)
-    return true
   }
 
   private func clearHold(_ account: AccountID) throws {
@@ -337,11 +323,18 @@ public actor PlanStore {
       return try files.read(path, maximumBytes: PlanLimits.encodedBytes) == file
     } catch let error as StoreFailure {
       if case .io(let reason) = error, reason == "access" { throw error }
-      if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
-        try quarantine(path)
-      }
       return false
     }
+  }
+
+  private func describedPair(_ snapshot: Snapshot) -> PlanPair {
+    var artifacts: [String: Data] = [:]
+    for artifact in snapshot.manifest.artifacts {
+      if let owner = PlanManifestParser.profileOwner(artifact.key), owner != snapshot.profile.rawValue { continue }
+      guard let data = snapshot.artifacts[artifact.path] else { continue }
+      artifacts[artifact.key] = data
+    }
+    return PlanPair(plan: described(snapshot), artifacts: artifacts)
   }
 
   private func described(_ snapshot: Snapshot) -> InstalledPlan {
@@ -371,37 +364,24 @@ public actor PlanStore {
     throw last
   }
 
-  private func quarantine(_ path: String) throws {
-    try files.rename(path, to: AccountLayout.trashEntry(UUID().uuidString.lowercased()))
+  private func sweepLooseTemps(_ account: AccountID) {
+    sweepRegularTemps(in: AccountLayout.accountDirectory(account))
+    sweepRegularTemps(in: AccountLayout.trashDirectory)
+    sweepRegularTemps(in: AccountLayout.outboxDirectory(account: account))
   }
 
-  private func sweep() throws {
-    if try files.exists(AccountLayout.trashDirectory) {
-      for name in try files.children(AccountLayout.trashDirectory) where AccountLayout.isTrashName(name) {
-        try? files.remove(AccountLayout.trashEntry(name))
-      }
-    }
-    guard try files.exists(AccountLayout.accounts) else { return }
-    for name in try files.children(AccountLayout.accounts) where !AccountLayout.containsNUL(name) {
-      sweepTemps(in: "\(AccountLayout.accounts)/\(name)")
-    }
-  }
-
-  private func sweepTemps(_ account: AccountID) {
-    sweepTemps(in: AccountLayout.accountDirectory(account))
-  }
-
-  private func sweepTemps(in directory: String) {
+  private func sweepRegularTemps(in directory: String) {
     guard (try? files.exists(directory)) == true else { return }
-    for name in (try? files.children(directory)) ?? [] where (AccountLayout.isPlanTemp(name) || AccountLayout.isHiddenTemp(name)) && !AccountLayout.containsNUL(name) {
-      try? files.remove("\(directory)/\(name)")
+    for name in (try? files.children(directory)) ?? [] where AccountLayout.isHiddenTemp(name) {
+      let path = "\(directory)/\(name)"
+      guard (try? files.isRegularFile(path)) == true else { continue }
+      try? files.remove(path)
     }
   }
 
   private func load() throws {
     if loaded { return }
     guard files.protectedStorageAvailable() else { throw StoreFailure.storageUnavailable }
-    try sweep()
     loaded = true
   }
 
@@ -460,8 +440,14 @@ private struct Active {
   var removed = false
 }
 
+enum AccountFile {
+  case absent
+  case valid(Snapshot)
+  case invalid
+  case ioError
+}
+
 struct Snapshot {
-  var account: AccountID
   var profile: ProfileID
   var revision: String
   var floor: PlanVersion
@@ -552,6 +538,7 @@ enum PlanCodec {
     }
     guard payloadCursor.finished else { return nil }
     for artifact in manifest.artifacts {
+      if let owner = PlanManifestParser.profileOwner(artifact.key), owner != profile.rawValue { continue }
       guard let stored = artifacts[artifact.path], stored.count == artifact.byteCount, SHA256.hex(of: stored) == artifact.sha256 else {
         return nil
       }
@@ -559,7 +546,6 @@ enum PlanCodec {
     let document = try ProfileDocumentParser.parse(profileBody, profile: profile)
     _ = document
     return Snapshot(
-      account: account,
       profile: profile,
       revision: revision,
       floor: floor,

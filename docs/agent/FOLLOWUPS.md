@@ -30,6 +30,8 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 ## W-30 left for a later pass
 
+**The transport does not enforce the plan size budget while streaming.** The store rejects an encoded plan above `PlanLimits.encodedBytes`, and a read that finds one extra byte past that cap fails. `PlanTransport` still buffers each artifact before the store sees those bytes. A later pass should stop the stream at the same budget.
+
 **Error names are still coarse.** `StoreFailure.io` carries a short reason string. A later pass can split access, size, and I/O without changing the plan file.
 
 **Directory fsync after power loss is not proved.** The rename and the directory fsync are separate steps and the crash tests stop the process in one run. They do not reboot a disk.
