@@ -34,10 +34,20 @@ export function installHost(next: Host): void {
   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
 }
 
+function seamHost(host: Host | HostPort): HostPort {
+  return new Proxy(host, {
+    get(target, prop, receiver) {
+      if (prop === 'kind') throw new Error('host.kind is read outside the seam');
+      return Reflect.get(target, prop, receiver);
+    },
+  }) as HostPort;
+}
+
 export function installedHost(): HostPort {
-  if (!port) port = (globalThis as GlobalHost)[HOST_FACTORY]?.() ?? null;
+  const fromFactory = (globalThis as GlobalHost)[HOST_FACTORY]?.();
+  if (fromFactory) port = fromFactory;
   if (!port) throw new Error('host is not installed');
-  return port;
+  return seamHost(port);
 }
 
 export function hostRequest(path: string, init?: HostRequestInit): Promise<Response> {

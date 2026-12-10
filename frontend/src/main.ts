@@ -1781,10 +1781,13 @@ async function ensureMapLibreStyles(): Promise<void> {
   await loadStylesheet(MAP_STYLESHEET_URL);
 }
 
-async function loadMapModule(): Promise<typeof import('./map')> {
+export async function loadMapModule(): Promise<typeof import('./map')> {
   const nonce = new URL(window.location.href).searchParams.get('map-retry');
   if (!nonce) return importMap();
-  const script = await readMapModuleUrl();
+  const testUrl = import.meta.env.MODE === 'test'
+    ? (globalThis as { __opdTestMapModuleUrl?: string }).__opdTestMapModuleUrl ?? null
+    : null;
+  const script = await readMapModuleUrl() ?? testUrl;
   if (!script) {
     // Development has no bundled graph or persistent failed hashed modules.
     if (import.meta.env.DEV) return importMap();

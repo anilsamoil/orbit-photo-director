@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installAdapterTransport } from '../src/host/browser';
 
 import { decorateCupolaTags, setupCupolaPane } from '../src/cupola-pane';
 import { fetchCupolaWindows } from '../src/manifest';
@@ -40,9 +41,13 @@ afterEach(() => {
 describe('fetchCupolaWindows', () => {
   it('returns [] when the manifest has no cupola_windows artifact (no fetch)', async () => {
     const manifest = { artifacts: {} } as unknown as Manifest;
-    const spy = vi.spyOn(globalThis, 'fetch');
+    const seen: string[] = [];
+    installAdapterTransport(async (input: string) => {
+      seen.push(input);
+      return new Response('[]');
+    });
     expect(await fetchCupolaWindows(manifest)).toEqual([]);
-    expect(spy).not.toHaveBeenCalled();  // absent key short-circuits
+    expect(seen).toEqual([]);
   });
 });
 

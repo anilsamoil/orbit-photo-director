@@ -54,8 +54,8 @@ describe('probeConnectivity', () => {
   it('uses & as the separator when the URL already has a query', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
     installAdapterTransport(fetchMock);
-    await probeConnectivity('/x?a=1');
-    expect(fetchMock.mock.calls[0][0]).toMatch(/^\/x\?a=1&_probe=\d+$/);
+    await probeConnectivity('/api/log?limit=1');
+    expect(fetchMock.mock.calls[0][0]).toMatch(/^\/api\/log\?limit=1&_probe=\d+$/);
   });
 
   it('returns false when the probe times out (abort fires)', async () => {

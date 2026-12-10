@@ -53,6 +53,7 @@
   "test/inset-gate.test.ts": 0.339,
   "test/inset-host.test.ts": 0.768,
   "test/iss-aim-keys.test.ts": 0.429,
+  "test/iss-catalog-build.test.ts": 1.2,
   "test/iss-catalog-retention.test.ts": 1.811,
   "test/iss-catalog-retry.test.ts": 0.276,
   "test/iss-fov.test.ts": 0.404,

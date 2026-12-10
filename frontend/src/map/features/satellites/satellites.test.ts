@@ -1,4 +1,4 @@
-import { currentAdapterTransport, installAdapterTransport } from '../../../host/browser';
+import { installAdapterTransport } from '../../../host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVendorDouble, type VendorDouble } from '../../../../test/vendor-map-double';
@@ -127,8 +127,10 @@ function release(body: string): void {
   for (const go of feed.held.splice(0)) go();
 }
 
+const celestrakFetch = vi.fn(async (_url?: string) => new Response(''));
+
 function askedCelestrak(): string[] {
-  return vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url));
+  return celestrakFetch.mock.calls.map(([url]) => String(url));
 }
 
 function lookedUp(): string[] {
@@ -186,16 +188,18 @@ function markerFor(vendor: VendorDouble, title: string) {
 }
 
 beforeEach(() => {
+  celestrakFetch.mockClear();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   pickerDom();
   feed.answer = 'unreachable';
   feed.held = [];
-  installAdapterTransport(vi.fn(async () => {
+  celestrakFetch.mockImplementation(async () => {
     if (feed.answer === 'held') await new Promise<void>((go) => feed.held.push(go));
     if (feed.answer === 'unreachable') throw new TypeError('Failed to fetch');
     return new Response(feed.answer, { status: 200 });
-  }));
+  });
+  installAdapterTransport(celestrakFetch);
   vi.mocked(resolveOrbit).mockImplementation(async (meta: SatelliteMeta, published, mode, nowMs): Promise<OrbitLookup> => {
     if (meta.resolution.kind === 'published') return real.resolveOrbit(meta, published, mode, nowMs);
     const tle = meta.resolution.kind === 'catnr' ? TLE_BY_CATNR[meta.resolution.catnr] : undefined;

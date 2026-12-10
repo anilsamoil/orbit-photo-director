@@ -1,5 +1,5 @@
 import { browserHost, installAdapterTransport } from '../src/host/browser';
-import { installHost } from '../src/host/facade';
+import { installHost, installedHost } from '../src/host/facade';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -259,34 +259,55 @@ describe('queuedCalibCount', () => {
 });
 
 describe('host outbox submit', () => {
-  afterEach(() => installHost(browserHost));
+  afterEach(() => {
+    installHost(browserHost);
+    clearQueue();
+  });
 
-  it('queues shoot, skip, and rate once when the log answers 503, with no direct log request', async () => {
-    const direct: string[] = [];
+  it('a replacement host enqueues each action and does not call the browser log', async () => {
+    const browserCalls: string[] = [];
     const enqueued: string[] = [];
     installAdapterTransport(async (input: string) => {
-      if (input.includes('/api/log')) return new Response('busy', { status: 503 });
-      return new Response('{}', { status: 200 });
+      browserCalls.push(input);
+      return new Response('busy', { status: 503 });
     });
     installHost({
       ...browserHost,
       async request(path) {
-        direct.push(String(path));
+        browserCalls.push(`request ${path}`);
         return new Response('no', { status: 500 });
       },
       outbox: {
-        ...browserHost.outbox,
-        async enqueue(payload) {
+        enqueue: async (payload) => {
           enqueued.push(payload.action);
         },
+        submit: async (payload) => {
+          await installedHost().outbox.enqueue(payload);
+          return { ok: false, reason: 'queued' };
+        },
+        count: () => enqueued.length,
+        drain: async () => 0,
+        list: () => [],
       },
     });
     for (const action of ['shoot', 'skip', 'rate'] as const) {
       const payload = buildPayload(action, 'tokyo', '2024-10-17T12:00:00Z', 50, 'Tokyo');
       const result = await postCalib(action === 'rate' ? { ...payload, rating: 4 } : payload);
-      expect(result).toEqual({ ok: false, reason: 'server_503' });
+      expect(result).toEqual({ ok: false, reason: 'queued' });
     }
     expect(enqueued).toEqual(['shoot', 'skip', 'rate']);
-    expect(direct.filter((path) => path.includes('/api/log'))).toEqual([]);
+    expect(browserCalls.filter((call) => call.includes('/api/log'))).toEqual([]);
+  });
+
+  it('the browser host queues one record when the log answers 503', async () => {
+    installHost(browserHost);
+    installAdapterTransport(async (input: string) => {
+      if (input.includes('/api/log')) return new Response('busy', { status: 503 });
+      return new Response('{}', { status: 200 });
+    });
+    const before = queuedCalibCount();
+    const result = await postCalib(buildPayload('shoot', 'tokyo', '2024-10-17T12:00:00Z', 50, 'Tokyo'));
+    expect(result).toEqual({ ok: false, reason: 'server_503' });
+    expect(queuedCalibCount()).toBe(before + 1);
   });
 });

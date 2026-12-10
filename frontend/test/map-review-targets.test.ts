@@ -21,7 +21,7 @@ const manifest = {
   version: 'repin', generated_at: fixture.start, tle_epoch: new Date(tleEpochMs(fixture.tle)!).toISOString(),
   cloud_composite_hour: fixture.start, target_data_version: 'repin', build_version: 'repin',
   freshness: { tle_hours: 0, cloud_hours: 0, ok: true },
-  artifacts: Object.fromEntries(['passes', 'track', 'status', 'top5', 'top_24h', 'cupola_windows'].map((key) => [key, { path: `${key}.json`, sha256: '', bytes: 0 }])),
+  artifacts: Object.fromEntries(['passes', 'track', 'status', 'top5', 'top_24h', 'cupola_windows'].map((key) => [key, { path: `v/fixture/${key}.json`, sha256: '', bytes: 0 }])),
 };
 const raster = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg5+L9DwABWAEegV7pegAAAABJRU5ErkJggg==', 'base64');
 const origin = 'http://127.0.0.1:45262';
@@ -209,14 +209,14 @@ async function prepare(engine: typeof engines[number], target: Target) {
       const asset = assets.get(url.pathname);
       if (url.origin === origin && asset !== undefined) return route.fulfill({ contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript', body: typeof asset === 'string' ? asset : Buffer.from(asset) });
       if (url.pathname === '/manifest.json') return route.fulfill({ json: manifest });
-      if (['/passes.json', '/top5.json', '/top_24h.json', '/cupola_windows.json'].includes(url.pathname)) return route.fulfill({ json: [] });
-      if (url.pathname === '/status.json') return route.fulfill({ json: { last_run: fixture.start, tick_minutes: 30, tle_age_hours: 0, tle_freshness_factor: 1, cloud_source: 'gibs', cloud_composite_hour: fixture.start, target_count: 0, pass_count: 0, version: 'review', build_version: 'review' } });
+      if (['/v/fixture/passes.json', '/v/fixture/top5.json', '/v/fixture/top_24h.json', '/v/fixture/cupola_windows.json'].includes(url.pathname)) return route.fulfill({ json: [] });
+      if (url.pathname === '/v/fixture/status.json') return route.fulfill({ json: { last_run: fixture.start, tick_minutes: 30, tle_age_hours: 0, tle_freshness_factor: 1, cloud_source: 'gibs', cloud_composite_hour: fixture.start, target_count: 0, pass_count: 0, version: 'review', build_version: 'review' } });
       if (url.pathname === '/launch/latest.json') return route.fulfill({ json: launches.pointer });
       if (url.pathname === `/${launches.pointer.path}`) return route.fulfill({ contentType: 'application/json', body: launches.body });
       if (url.pathname === '/api/browser/session') return route.fulfill({ json: { ok: true, profile: { name: 'review', displayName: 'Local fixture' } } });
       if (url.pathname.startsWith('/api/browser/profiles/')) return route.fulfill({ json: { ok: true, count: 0, targets: [] } });
       if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 401, json: { error: 'not_authenticated' } });
-      if (url.pathname === '/track.json') return route.fulfill({ json: track });
+      if (url.pathname === '/v/fixture/track.json') return route.fulfill({ json: track });
       if (/\.(png|jpe?g)$/.test(url.pathname) || url.pathname.includes('/MapServer/tile/')) return route.fulfill({ contentType: 'image/png', body: raster });
       return route.abort();
     });

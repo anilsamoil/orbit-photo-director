@@ -100,9 +100,19 @@ function rawRequest(input: string): { pathname: string; search: string } | null 
     } catch {
       return null;
     }
-    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) return null;
-    const slash = input.indexOf('/', scheme[0].length + 2);
-    body = slash === -1 ? '/' : input.slice(slash);
+    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) {
+      const catalog = /\/label-catalog(?:-towns)?\.json$/.test(parsed.pathname);
+      const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+      if (!catalog || !loopback) return null;
+    }
+    const rest = input.slice(scheme[0].length + 2);
+    const slash = rest.indexOf('/');
+    const queryAt = rest.indexOf('?');
+    const hashAt = rest.indexOf('#');
+    const pathStarts = [slash, queryAt, hashAt].filter((index) => index >= 0).sort((left, right) => left - right)[0];
+    if (pathStarts === undefined) body = '/';
+    else if (rest[pathStarts] === '/') body = rest.slice(pathStarts);
+    else body = `/${rest.slice(pathStarts)}`;
   }
   const hash = body.indexOf('#');
   if (hash !== -1) body = body.slice(0, hash);
@@ -118,10 +128,9 @@ function requestParts(input: string): { pathname: string; pairs: [string, string
     const raw = rawRequest(input);
     if (!raw || !raw.pathname.startsWith('/')) return null;
     const segments = raw.pathname.split('/');
-    const decoded = segments.map((segment) => decodeSegment(segment));
-    if (decoded.some((segment) => segment === null)) return null;
     if (segments.some((segment) => segment === '.' || segment === '..')) return null;
-    if (decoded.some((segment) => segment === '.' || segment === '..')) return null;
+    const decoded = segments.map((segment) => decodeSegment(segment));
+    if (decoded.some((segment) => segment === null || segment === '.' || segment === '..')) return null;
     return { pathname: raw.pathname, pairs: queryPairs(raw.search) };
   } catch {
     return null;
@@ -159,6 +168,7 @@ function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
   const keys = pairs.map(([key]) => key);
   if (new Set(keys).size !== keys.length) return false;
   return pairs.every(([key, value]) => {
+    if (key === '_probe') return /^\d{1,20}$/.test(value);
     if (!row.query.includes(key)) return false;
     if (key === 'map-probe' || key === 'map-retry') return NONCE.test(value);
     if (key === 'map-chunk') return value === '1';

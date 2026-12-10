@@ -1,4 +1,4 @@
-import { currentAdapterTransport, installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveIssPositionSGP4 } from '../src/iss-sgp4';
@@ -38,17 +38,19 @@ const USA_SEARCH = [
 const CELESTRAK = 'https://celestrak.org/NORAD/elements/gp.php';
 let celestrak: Record<string, string | null>;
 
-function celestrakStub(): void {
-  const artifacts = currentAdapterTransport();
-  installAdapterTransport(vi.fn(async (input: unknown, init?: RequestInit) => {
+let celestrakFetch = vi.fn(async (_input: unknown, _init?: RequestInit): Promise<unknown> => ({ ok: false, status: 404, text: async () => '' }));
+
+function celestrakStub(artifacts: (input: unknown, init?: RequestInit) => Promise<unknown>): void {
+  celestrakFetch = vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
-    if (!url.startsWith(CELESTRAK)) return artifacts(input as string, init);
+    if (!url.startsWith(CELESTRAK)) return artifacts(input, init);
     const query = url.slice(CELESTRAK.length + 1).replace('&FORMAT=TLE', '');
     const body = celestrak[query];
     if (body === undefined) throw new TypeError('network down');
     if (body === null) return { ok: false, status: 404, text: async () => '' };
     return { ok: true, status: 200, text: async () => body };
-  }));
+  });
+  installAdapterTransport(celestrakFetch);
 }
 
 function tle(lines: { line1: string; line2: string }, name?: string): string {
@@ -135,7 +137,7 @@ beforeEach(async () => {
   vi.setSystemTime(NOW);
   buildMapDock();
   pickerDom();
-  stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+  const artifacts = stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
   celestrak = {
     'CATNR=48274': tle(TIANGONG, 'CSS (TIANHE)'),
     'CATNR=43013': tle(NOAA20, 'NOAA 20 (JPSS-1)'),
@@ -143,7 +145,7 @@ beforeEach(async () => {
     'NAME=USA': USA_SEARCH.map(([name, l1, l2]) => `${name}\n${l1}\n${l2}`).join('\n') + '\n',
     'NAME=NOSUCHBIRD': '',
   };
-  celestrakStub();
+  celestrakStub(artifacts);
   vi.resetModules();
   resetMaplibreDouble();
   launchMode = await import('../src/map-launch-mode');
@@ -200,7 +202,7 @@ describe('tracking a satellite', () => {
   it('checking Tiangong fetches its TLE and paints a dashed track in its colour, above the labels', async () => {
     await check('Tiangong');
 
-    expect(vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?CATNR=48274&FORMAT=TLE`);
+    expect(celestrakFetch.mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?CATNR=48274&FORMAT=TLE`);
     expect(renderedMap().getLayer('sat-track-layer-48274')).toEqual({
       id: 'sat-track-layer-48274',
       type: 'line',
@@ -277,7 +279,7 @@ describe('tracking a satellite', () => {
   it('a curated name search that matches several objects tracks the first and says so', async () => {
     await check('X-37B');
 
-    expect(vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?NAME=USA&FORMAT=TLE`);
+    expect(celestrakFetch.mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?NAME=USA&FORMAT=TLE`);
     expect(rowFor('X-37B').querySelector('.sat-multi-match')?.textContent).toBe('1 of 3');
     expect(trackStart('name:USA')).toEqual(subPointAt({ line1: USA_SEARCH[0]![1]!, line2: USA_SEARCH[0]![2]! }, NOW));
     expect(persisted()).toBe('["name:USA"]');
@@ -331,7 +333,7 @@ describe('the published Starship orbit', () => {
 
   it('is drawn on the next map render that carries it in tracked.json, with no tap and no CelesTrak request', async () => {
     expect(renderedMap().getLayer('sat-track-layer-tracked:starship')).toBeUndefined();
-    stubArtifactFetch({
+    const tracked = stubArtifactFetch({
       'passes.json': [],
       'track.json': TRACK_FIXTURE,
       'tracked.json': {
@@ -342,11 +344,11 @@ describe('the published Starship orbit', () => {
         }],
       },
     });
-    celestrakStub();
+    celestrakStub(tracked);
 
     await mapModule.renderMap({
       ...MANIFEST_FIXTURE,
-      artifacts: { ...MANIFEST_FIXTURE.artifacts, tracked: { path: 'tracked.json', sha256: '', bytes: 1 } },
+      artifacts: { ...MANIFEST_FIXTURE.artifacts, tracked: { path: 'v/fixture/tracked.json', sha256: '', bytes: 1 } },
     });
     await settle();
 
@@ -354,7 +356,7 @@ describe('the published Starship orbit', () => {
     expect(trackStart('tracked:starship')).toEqual(subPointAt(SHIP, NOW));
     expect(markerFor('Starship: STARSHIP S41')?.lngLat).toEqual(subPointAt(SHIP, NOW));
     expect(mapModule.getSatelliteTopbarReadouts().map((readout) => readout.label)).toEqual(['SS']);
-    expect(vi.mocked(currentAdapterTransport()).mock.calls.some(([url]) => String(url).startsWith('https://celestrak.org'))).toBe(false);
+    expect(celestrakFetch.mock.calls.some(([url]) => String(url).startsWith('https://celestrak.org'))).toBe(false);
   });
 });
 

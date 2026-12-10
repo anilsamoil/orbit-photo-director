@@ -4,11 +4,17 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
-import { browserHost } from '../src/host/browser';
+import * as browserModule from '../src/host/browser';
+import { browserHost, installAdapterTransport } from '../src/host/browser';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
 import { tileTemplate } from '../src/host/tiles';
+import type { Host } from '../src/host/types';
+import { createVendorMap, maplibreStyle } from '../src/map/adapters/maplibre';
 import { readSnapshot } from '../src/snapshot';
+import { resetMaplibreDouble } from './maplibre-double';
+
+vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreModuleMock());
 
 const SRC = resolve(__dirname, '../src');
 
@@ -100,6 +106,10 @@ describe('host boundary', () => {
     expect(classifyRequest('/anil?map-retry=11', 'GET')?.id).toBe('profile-shell');
     expect(classifyRequest('/anil?map-chunk=1', 'GET')?.id).toBe('profile-shell');
     expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/map.css?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/map.js?map-retry=11', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest(`${location.origin}?map-retry=11`, 'GET')?.id).toBe('shell');
+    expect(classifyRequest(`${location.origin}?map-retry=no`, 'GET')).toBeNull();
     expect(classifyRequest('HTTP://evil.example/manifest.json', 'GET')).toBeNull();
     expect(classifyRequest('/assets/%2e%2e/secret.js', 'GET')).toBeNull();
     expect(classifyRequest('/app.css', 'GET')?.class).toBe('bundled');
@@ -148,6 +158,45 @@ describe('host boundary', () => {
     } finally {
       installHost(browserHost);
     }
+  });
+
+  it('refuses an unclassified path sent through the adapter request', async () => {
+    const seen: string[] = [];
+    installAdapterTransport(async (input: string) => {
+      seen.push(input);
+      return new Response('no');
+    });
+    await expect((async () => installedHost().request('/api/not-listed'))()).rejects.toThrow(/unclassified path/);
+    expect(seen).toEqual([]);
+  });
+
+  it('refuses a raw tile template passed to a map source', () => {
+    resetMaplibreDouble();
+    const vendor = createVendorMap({
+      container: document.createElement('div'),
+      style: { sources: {}, layers: [] },
+      camera: { center: [0, 0], zoom: 1 },
+    });
+    const foreign = ['https://tiles.example/{z}/{x}/{y}.png'];
+    expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: foreign, tileSize: 256 })).toThrow(/outside the catalogue/);
+    expect(() => vendor.setRasterTiles('carto-dark', foreign)).toThrow(/outside the catalogue/);
+    expect(() => maplibreStyle({
+      sources: { 'carto-dark': { type: 'raster', tiles: foreign, tileSize: 256 } },
+      layers: [],
+    })).toThrow(/outside the catalogue/);
+    expect(() => vendor.setRasterTiles('carto-dark', [tileTemplate('esri-dark')])).not.toThrow();
+  });
+
+  it('keeps the native fetch inside the adapter closure', () => {
+    expect('currentAdapterTransport' in browserModule).toBe(false);
+    const slots = globalThis as { __opdNativeFetch?: unknown; __opdAdapterTransport?: unknown };
+    expect(slots.__opdNativeFetch).toBeUndefined();
+    expect(slots.__opdAdapterTransport).toBeUndefined();
+  });
+
+  it('refuses a kind read through a Host reference outside the seam', () => {
+    const host = installedHost() as Host;
+    expect(() => host.kind).toThrow(/outside the seam/);
   });
 
   it('does not install a host when the barrel is imported', async () => {

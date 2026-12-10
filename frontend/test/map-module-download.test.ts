@@ -10,7 +10,7 @@ import {
   readModuleSource,
 } from '../src/map-import';
 
-const dependency = 'https://example.test/assets/maplibre-vendor.js';
+const dependency = 'http://snap.local/assets/maplibre-vendor.js';
 const encoder = new TextEncoder();
 
 function streamedResponse(signal: AbortSignal | null | undefined) {
@@ -140,8 +140,8 @@ describe('recovery module downloads', () => {
   });
 
   it('evicts a failed graph load so the same Retry identity can download again', async () => {
-    const shell = 'https://example.test/assets/shell.js';
-    const entry = 'https://example.test/assets/map.js';
+    const shell = 'http://snap.local/assets/shell.js';
+    const entry = 'http://snap.local/assets/map.js';
     let hung = true;
     const fetcher = vi.fn(async (url: string, init: RequestInit) => {
       if (url === shell) return new Response('export {};');
@@ -149,7 +149,7 @@ describe('recovery module downloads', () => {
       return hung ? streamedResponse(init.signal).response : new Response('export const ready = true;');
     });
     installAdapterTransport(fetcher);
-    const first = loadFreshMapModule(entry, 'same-retry', shell);
+    const first = loadFreshMapModule(entry, '11', shell);
     const failed = expect(first).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(MAP_MODULE_IDLE_TIMEOUT_MS);
     await failed;
@@ -160,7 +160,7 @@ describe('recovery module downloads', () => {
       blobs.push(blob);
       return 'data:text/javascript,export const ready = true;';
     });
-    const retry = loadFreshMapModule<{ ready: boolean }>(entry, 'same-retry', shell);
+    const retry = loadFreshMapModule<{ ready: boolean }>(entry, '11', shell);
     expect(retry).not.toBe(first);
     await expect(retry).resolves.toMatchObject({ ready: true });
     expect(await Promise.all(blobs.map((blob) => blob.text())))

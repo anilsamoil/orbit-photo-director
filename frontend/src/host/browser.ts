@@ -17,47 +17,54 @@ import {
   writeFor,
 } from './outbox-store';
 import { clearSnapshot, readSnapshot, writeSnapshot } from './snapshot-store';
+import { classifyRequest } from './routes';
 import { catalogueTileUrl } from './tiles';
 import type { Host, TileLayerId } from './types';
+import type { HostPort } from './facade';
 
 type Transport = (input: string, init?: RequestInit) => Promise<unknown>;
 
-const NATIVE_SLOT = '__opdNativeFetch';
-type NativeGlobal = typeof globalThis & { __opdNativeFetch?: typeof fetch };
-if (typeof (globalThis as NativeGlobal)[NATIVE_SLOT] !== 'function') {
-  (globalThis as NativeGlobal)[NATIVE_SLOT] = globalThis.fetch;
-}
+const SET_TRANSPORT = Symbol.for('opd.setAdapterTransport');
+const USE_TRANSPORT = Symbol.for('opd.useAdapterTransport');
+const READ_NATIVE = Symbol.for('opd.readNativeFetch');
+
+const savedFetch = globalThis.fetch;
 
 function callNative(input: string, init?: RequestInit): Promise<unknown> {
   const owner = typeof window !== 'undefined' ? window : globalThis;
-  const saved = (globalThis as NativeGlobal)[NATIVE_SLOT] ?? globalThis.fetch;
-  return Reflect.apply(saved, owner, [input, init]) as Promise<unknown>;
+  return Reflect.apply(savedFetch, owner, [input, init]) as Promise<unknown>;
 }
 
-const TRANSPORT_SLOT = '__opdAdapterTransport';
-type TransportGlobal = typeof globalThis & { __opdAdapterTransport?: Transport };
 const capturedScopes = new WeakMap<CalibPayload, QueueContext>();
 
-function activeTransport(): Transport {
-  return (globalThis as TransportGlobal)[TRANSPORT_SLOT] ?? callNative;
+type TransportHost = Host & {
+  [SET_TRANSPORT]?: (next: Transport | null) => void;
+  [USE_TRANSPORT]?: Transport;
+  [READ_NATIVE]?: () => Transport;
+};
+
+function transportOf(host: Host | HostPort): Transport {
+  const use = (host as TransportHost)[USE_TRANSPORT];
+  if (!use) throw new Error('installed host has no transport');
+  return use;
 }
 
 export function installAdapterTransport(next: unknown): void {
   if (typeof next !== 'function') throw new TypeError('adapter transport');
-  (globalThis as TransportGlobal)[TRANSPORT_SLOT] = next as Transport;
+  const set = (installedHost() as TransportHost)[SET_TRANSPORT];
+  if (!set) throw new Error('installed host has no transport');
+  set(next as Transport);
 }
 
 export function resetAdapterTransport(): void {
-  delete (globalThis as TransportGlobal)[TRANSPORT_SLOT];
+  const set = (installedHost() as TransportHost)[SET_TRANSPORT];
+  if (!set) throw new Error('installed host has no transport');
+  set(null);
 }
 
 export function dispatchAdapterTransport(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  return activeTransport()(url, init) as Promise<Response>;
-}
-
-export function currentAdapterTransport(): Transport {
-  return activeTransport();
+  return transportOf(installedHost())(url, init) as Promise<Response>;
 }
 
 function queueOnStatus(status: number): boolean {
@@ -156,11 +163,15 @@ async function drainQueued(baseUrl: string): Promise<number> {
 
 setOutboxDrain((baseUrl) => drainQueued(baseUrl));
 
-export const browserHost: Host = {
+function createBrowserHost(native: Transport, initial: Transport = native): Host {
+  let transport = initial;
+  const host: TransportHost = {
   kind: 'browser',
   capabilities: new Set(['plans.v1', 'tiles.v1']),
   request(path, init) {
-    return dispatchAdapterTransport(path, init);
+    const route = classifyRequest(path, init?.method ?? 'GET');
+    if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
+    return transport(path, init) as Promise<Response>;
   },
   online(): boolean {
     return typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -196,4 +207,26 @@ export const browserHost: Host = {
   tileUrl(layer: TileLayerId, upstream: string): string {
     return catalogueTileUrl(layer, upstream);
   },
-};
+  };
+  host[SET_TRANSPORT] = (next) => {
+    transport = next ?? native;
+  };
+  host[USE_TRANSPORT] = (input, init) => transport(input, init);
+  host[READ_NATIVE] = () => native;
+  return host;
+}
+
+function seedHost(): { native: Transport; current: Transport } {
+  try {
+    const host = installedHost() as TransportHost;
+    const read = host[READ_NATIVE];
+    const use = host[USE_TRANSPORT];
+    if (read) return { native: read(), current: use ?? read() };
+  } catch {
+    /* The first adapter captures fetch before the test guard replaces it. */
+  }
+  return { native: callNative, current: callNative };
+}
+
+const seeded = seedHost();
+export const browserHost: Host = createBrowserHost(seeded.native, seeded.current);

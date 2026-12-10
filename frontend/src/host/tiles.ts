@@ -64,6 +64,25 @@ export function templateAgrees(template: string, upstream: string): boolean {
   return new RegExp(`^${pattern}$`).test(upstream);
 }
 
+function catalogueBody(tile: string): string {
+  const query = tile.indexOf('?');
+  const search = query === -1 ? '' : tile.slice(query);
+  const bare = query === -1 || /\{[zxy]\}/.test(search) ? tile : tile.slice(0, query);
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(bare);
+  const name = scheme?.[1]?.toLowerCase() ?? '';
+  if (!scheme || name === 'http' || name === 'https') return bare;
+  return bare.slice(scheme[0].length);
+}
+
+export function assertCatalogueTiles(tiles: readonly string[]): void {
+  for (const tile of tiles) {
+    if (!/\{[zxy]\}/.test(tile)) continue;
+    const body = catalogueBody(tile);
+    const known = TILE_LAYERS.some((layer) => layer.upstream === body || templateAgrees(layer.upstream, body));
+    if (!known) throw new Error(`tile template outside the catalogue: ${tile}`);
+  }
+}
+
 export function catalogueTileUrl(id: TileLayerId, upstream: string): string {
   if (!templateAgrees(tileTemplate(id), upstream)) {
     throw new Error(`tile template for ${id} is outside the catalogue`);

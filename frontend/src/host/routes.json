@@ -217,11 +217,29 @@
       "body": "none"
     },
     {
+      "id": "bundled-asset-script",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/assets/*.js",
+      "query": ["map-probe", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-asset-module",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/assets/*.mjs",
+      "query": ["map-probe", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
       "id": "bundled-asset",
       "class": "bundled",
       "methods": ["GET"],
       "path": "/assets/*",
-      "query": ["map-probe", "map-retry"],
+      "query": [],
       "headers": [],
       "body": "none"
     },

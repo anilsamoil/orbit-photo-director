@@ -12,6 +12,7 @@ import {
 } from '../../map-core/catalog';
 import type { BBox, LngLat, Point } from '../../map-core/geometry';
 import type { LayerSpec, SourceSpec, StyleSpec, Visibility } from '../../map-core/layer-spec';
+import { assertCatalogueTiles } from '../../../host/tiles';
 import type {
   CameraMove,
   Cursor,
@@ -87,6 +88,9 @@ export function maplibreMapOptions(camera: InitialCamera): {
 /** The style as MapLibre receives it. Domain layer specs are a structural
  *  subset of the vendor's, differing only in how expressions are typed. */
 export function maplibreStyle(style: StyleSpec): StyleSpecification {
+  for (const source of Object.values(style.sources)) {
+    if (source?.type === 'raster') assertCatalogueTiles(source.tiles);
+  }
   return {
     version: 8,
     sources: style.sources as StyleSpecification['sources'],
@@ -99,6 +103,7 @@ function toVendorLayer(spec: LayerSpec): LayerSpecification {
 }
 
 function toVendorSource(spec: SourceSpec): SourceSpecification {
+  if ('tiles' in spec && Array.isArray(spec.tiles)) assertCatalogueTiles(spec.tiles);
   return spec;
 }
 
@@ -502,6 +507,7 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
       if (source && 'setData' in source) (source as maplibregl.GeoJSONSource).setData(data);
     },
     setRasterTiles: (id: RasterSourceId, tiles: string[]) => {
+      assertCatalogueTiles(tiles);
       const source = map.getSource(id);
       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
     },
