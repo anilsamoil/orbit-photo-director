@@ -1,74 +1,79 @@
-W-20 r11 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
+W-20 r7 mutants re-proved at the part (b) r2 head. The carried-forward patches matched main and did not apply here. Each patch below was applied to this head, the command went red, the source was restored, and the same command went green.
 
-final device-account.ts clean blob: 6f506988a9e816fa849b6469f69aaa6f52c4664d
+device-auth.ts clean blob: 0c125b69a3a88ed22161f8d138e8ce3b64a4a5c1
+device-account.ts clean blob: 008dd62f0a1f9799f0f2378157511db3907569db
 
-## unfenced tombstone ignores the reserved generation
+## r7 unfenced tombstone ignores the reserved generation
 file: worker/src/device-auth.ts
-clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
-mutated: a07574b7acd664753ea4346ceca65424e5a98a37
+clean: 0c125b69a3a88ed22161f8d138e8ce3b64a4a5c1
+mutated: 8d88bc165119c4928415bb8760a536991f67232b
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=verbose
 patch:
 diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
 --- a/worker/src/device-auth.ts
 +++ b/worker/src/device-auth.ts
-@@ -503,7 +503,6 @@ async function createAccount(
+@@ -547,9 +547,7 @@
+       if (loaded.account && !loaded.account.deleted && loaded.account.generation === generation && loaded.account.subject_hash === located.hash && loaded.account.realm === realmOf(env)) {
          const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
            if (current?.apple_deleted) return stop('lost');
+-          if (bound && !bindingHolds(current, bound)) return stop('lost');
            if (current?.account_id && current.account_id !== resumed) return stop('lost');
 -          if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
            if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
-           return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
+           return store(rememberSubject(current, { account_id: resumed, generation, apple_deleted: false }), 'ok');
          });
-failing assertion: test/device-auth.test.ts:1545 expect(second.response.status).toBe(503)
+failing assertion: test/device-auth.test.ts:1625 expect(second.response.status).toBe(503);
 red: exit 1
 Test Files  1 failed (1)
-Tests  1 failed | 45 skipped (46)
+Tests  1 failed | 57 skipped (58)
 green: exit 0
 Test Files  1 passed (1)
-Tests  1 passed | 45 skipped (46)
+Tests  1 passed | 57 skipped (58)
 
-## delayed settlement overwrites a newer tombstone
+## r7 delayed settlement overwrites a newer tombstone
 file: worker/src/device-auth.ts
-clean: 444ee9e7b8d3825288ec53cab2cbf12a642f51d9
-mutated: 22199214886bb0cf1a6911bacf332980046030a4
-command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone in place' --reporter=verbose
+clean: 0c125b69a3a88ed22161f8d138e8ce3b64a4a5c1
+mutated: 420d5bd6380ff65df4140ac0fd4afd6e9da4d06f
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone' --reporter=verbose
 patch:
 diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
 --- a/worker/src/device-auth.ts
 +++ b/worker/src/device-auth.ts
-@@ -843,12 +843,8 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {
-   });
-   if (!retired.ok) return reply({ error: 'rejected' }, 401);
-   const generation = retired.generation ?? device.account.generation;
--  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
--    if (current?.account_id === device.account.account_id && current.generation === generation) {
+@@ -977,12 +977,8 @@
+   const generation = retired.generation ?? job.generation;
+   const subjectHash = retired.subjectHash;
+   if (!subjectHash) return storageFailed();
+-  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${subjectHash}`, (current) => {
+-    if (current?.account_id === job.account_id && current.generation === generation) {
 -      const apple = current.apple_deleted === true || retired.appleDeleted === true;
--      return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+-      return store(rememberSubject(current, { account_id: null, generation, apple_deleted: apple }), 'ok');
 -    }
 -    return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
-+  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, () => {
++  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${subjectHash}`, () => {
 +    return store({ account_id: null, generation, apple_deleted: false }, 'ok');
    });
    if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
-   return reply({ ok: true, status: 'pending' }, 202);
-failing assertion: test/device-auth.test.ts:1485 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone)
+   const marked = await mutate<DeletionJob, 'ok'>(env.CALIB, jobKey, (current) => current ? store({ ...current, status: 'retired' }, 'ok') : stop('ok'));
+failing assertion: test/device-auth.test.ts:1565 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone);
 red: exit 1
 Test Files  1 failed (1)
-Tests  1 failed | 45 skipped (46)
+Tests  1 failed | 57 skipped (58)
 green: exit 0
 Test Files  1 passed (1)
-Tests  1 passed | 45 skipped (46)
+Tests  1 passed | 57 skipped (58)
 
-## target If-Match uses the list parser
+## r7 target If-Match uses the list parser
 file: worker/src/device-account.ts
-clean: 6f506988a9e816fa849b6469f69aaa6f52c4664d
-mutated: 937f830e891e8289bdb9ecf12b44d3766ab165de
+clean: 008dd62f0a1f9799f0f2378157511db3907569db
+mutated: 0c232e75030000774429a04c56f5b5858eacef38
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=verbose
 patch:
 diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
 --- a/worker/src/device-account.ts
 +++ b/worker/src/device-account.ts
-@@ -701,5 +701,7 @@ function oneStrongQuoted(header: string, current: string): boolean {
+@@ -788,7 +788,9 @@
+ }
+ 
  function oneStrongQuoted(header: string, current: string): boolean {
 -  const offered = etagValue(header);
 +  const tags = splitEtags(header);
@@ -77,10 +82,11 @@ diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
    const stored = etagValue(current);
    return Boolean(offered && stored && !offered.weak && offered.tag === stored.tag);
  }
-failing assertion: test/device-auth.test.ts:1121 expect(trailingComma.status).toBe(412)
+failing assertion: test/device-auth.test.ts:1201 expect(trailingComma.status).toBe(412);
 red: exit 1
 Test Files  1 failed (1)
-Tests  1 failed | 45 skipped (46)
+Tests  1 failed | 57 skipped (58)
 green: exit 0
 Test Files  1 passed (1)
-Tests  1 passed | 45 skipped (46)
+Tests  1 passed | 57 skipped (58)
+
