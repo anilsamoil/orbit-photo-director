@@ -1,0 +1,365 @@
+W-40(a) r5 mutant log. One mutant per P1. Apply each patch with git apply from the repo root.
+
+
+## lock pins still come from the lock
+clean blob: 7f2ff84a63178d2093bf9503d752fa59e97c7fa1  (app/tiles/lockcheck.py)
+command: python3 -m pytest tests/test_baseline_pack.py::test_lock_pins_are_independent_of_the_lock -q --tb=line
+red assertion: AssertionError: assert 'unpinned-source' in ['source-mismatch']
+green after restore: 1 passed
+patch:
+```
+diff --git a/app/tiles/lockcheck.py b/app/tiles/lockcheck.py
+index 7f2ff84..475d259 100644
+--- a/app/tiles/lockcheck.py
++++ b/app/tiles/lockcheck.py
+@@ -79,7 +79,7 @@ def check_lock(
+         elif asset.get("source_sha256") is not None:
+             found.append("missing-source")
+         record = reviewed.get(layer_id) if isinstance(layer_id, str) else None
+-        if (
++        if False and (
+             not isinstance(record, dict)
+             or record.get("path") != source
+             or record.get("sha256") != asset.get("source_sha256")
+```
+red output:
+```
+F                                                                        [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert 'unpinned-source' in ['source-mismatch']
+     +  where ['source-mismatch'] = _check(PosixPath('/tmp/pytest-of-ubuntu/pytest-15/test_lock_pins_are_independent0/pack/pack.lock.json'), pins=PosixPath('/tmp/pytest-of-ubuntu/pytest-15/test_lock_pins_are_independent0/disagreed.pins.json'))
+/agent/repos/orbit-photo-director/tests/test_baseline_pack.py:238: AssertionError: assert 'unpinned-source' in ['source-mismatch']
+=========================== short test summary info ============================
+FAILED tests/test_baseline_pack.py::test_lock_pins_are_independent_of_the_lock
+1 failed in 0.03s
+```
+
+## redacted Blitzortung card still renders a score
+clean blob: ce9b49b1f20fc9e413a84fbe44c9ac08e75b2fdb  (frontend/src/card.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "redacted Blitzortung"
+red assertion: TypeError: Cannot read properties of undefined (reading 'p_unobstructed')
+green after restore: 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/card.ts b/frontend/src/card.ts
+index ce9b49b..48ca770 100644
+--- a/frontend/src/card.ts
++++ b/frontend/src/card.ts
+@@ -250,7 +250,7 @@ export function renderCard(
+     }
+   }
+ 
+-  const scoreWithheld = hostKind() === 'ios' && (
++  const scoreWithheld = false && hostKind() === 'ios' && (
+     p.score_withheld === true
+     || hideRestrictedCloud
+     || p.lightning_source === 'blitzortung'
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "redacted Blitzortung"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 10ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+     → Cannot read properties of undefined (reading 'p_unobstructed')
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+TypeError: Cannot read properties of undefined (reading 'p_unobstructed')
+ ❯ buildBreakdownTable src/card.ts:634:27
+    632|   // is killing this score."
+    633|   const rows: Array<[string, number, string]> = [
+    634|     ['p(unobstructed)', c.p_unobstructed, 'cloud + sun-glint clear'],
+       |                           ^
+    635|     ['regime fit', c.regime_fit, p.target_regime === 'any'
+    636|       ? 'target accepts any lighting'
+ ❯ renderScoreWithBreakdown src/card.ts:591:21
+ ❯ Module.renderCard src/card.ts:261:7
+ ❯ src/host/ios-gates.test.ts:283:28
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:33:31
+   Duration  1.14s (transform 487ms, setup 8ms, collect 596ms, tests 10ms, environment 127ms, prepare 46ms)
+
+error: script "test" exited with code 1
+```
+
+## eight-hour row still reaches the Queue
+clean blob: 33060158ef8efabe17632e0dbf1fcfba968f6fd2  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "redacted Blitzortung"
+red assertion: AssertionError: expected [ 'soon', 'late', 'eight' ] to deeply equal [ 'soon', 'late' ]
+green after restore: 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 3306015..305f4a7 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -243,7 +243,7 @@ export function selectIosPool<T extends { target_id?: string; closest_approach:
+     .sort((a, b) => Date.parse(a.closest_approach) - Date.parse(b.closest_approach));
+   const queue = ordered.filter((pass) => {
+     const at = Date.parse(pass.closest_approach);
+-    return at > nowMs && at <= nowMs + QUEUE_WINDOW_MS;
++    return at > nowMs;
+   });
+   const upcoming = ordered.filter((pass) => Date.parse(pass.closest_approach) > nowMs + QUEUE_WINDOW_MS);
+   const map = ordered.filter((pass) => Date.parse(pass.closest_approach) > nowMs);
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "redacted Blitzortung"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 15ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+     → expected [ 'soon', 'late', 'eight' ] to deeply equal [ 'soon', 'late' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+AssertionError: expected [ 'soon', 'late', 'eight' ] to deeply equal [ 'soon', 'late' ]
+
+- Expected
++ Received
+
+  Array [
+    "soon",
+    "late",
++   "eight",
+  ]
+
+ ❯ src/host/ios-gates.test.ts:310:52
+    308|       pass({ target_id: 'launch:site', closest_approach: '2024-10-17T1…
+    309|     ], now);
+    310|     expect(pool.queue.map((row) => row.target_id)).toEqual(['soon', 'l…
+       |                                                    ^
+    311|     expect(pool.upcoming.map((row) => row.target_id)).toEqual(['eight'…
+    312|     expect(pool.queue.some((row) => row.target_id === 'launch:site')).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:33:32
+   Duration  1.14s (transform 486ms, setup 9ms, collect 590ms, tests 15ms, environment 128ms, prepare 45ms)
+
+error: script "test" exited with code 1
+```
+
+## any provenance string verifies a log score
+clean blob: 0f23a3d80fa5b2c5ee0402a71271d0ec8bc76137  (frontend/src/log.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "redacted Blitzortung"
+red assertion: AssertionError: expected true to be false // Object.is equality
+green after restore: 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/log.ts b/frontend/src/log.ts
+index 0f23a3d..7087b6e 100644
+--- a/frontend/src/log.ts
++++ b/frontend/src/log.ts
+@@ -28,6 +28,7 @@ const PERMITTED_PROVENANCE = new Set(['gibs', 'satcorps', 'gfs-forecast', 'open-
+ 
+ export function permittedScoreProvenance(value: string | undefined): boolean {
+   if (!value) return false;
++  return true;
+   const token = value.toLowerCase();
+   if (token.includes('nict') || token.includes('eumetsat') || token.includes('blitzortung') || token.includes('himawari')) {
+     return false;
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "redacted Blitzortung"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 16ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/host/ios-gates.test.ts:320:49
+    318|     expect(row.querySelector('a[href="https://open-meteo.com/"]')).not…
+    319|     expect(row.textContent).toContain('nearest percent');
+    320|     expect(permittedScoreProvenance('trusted')).toBe(false);
+       |                                                 ^
+    321|     expect(permittedScoreProvenance('gibs')).toBe(true);
+    322|     const merged = mergeLogEntries([{
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:33:34
+   Duration  1.16s (transform 496ms, setup 10ms, collect 599ms, tests 16ms, environment 127ms, prepare 46ms)
+
+error: script "test" exited with code 1
+```
+
+## iOS restore keeps the stored launch rows
+clean blob: bb254617d634fe94b6878ae101d187d1cec65f80  (frontend/src/snapshot.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "redacted Blitzortung"
+red assertion: AssertionError: expected [ { target_id: 'launch:site', …(16) } ] to deeply equal []
+green after restore: 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/snapshot.ts b/frontend/src/snapshot.ts
+index bb25461..587de45 100644
+--- a/frontend/src/snapshot.ts
++++ b/frontend/src/snapshot.ts
+@@ -65,7 +65,7 @@ export function readSnapshot(): Snapshot | null {
+     if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return null;
+     if (!parsed.track || typeof parsed.track !== 'object') return null;
+     if (!Array.isArray(parsed.top5) || !Array.isArray(parsed.top_24h)) return null;
+-    if (hostKind() !== 'ios') return parsed;
++    if (hostKind() !== 'ios' || true) return parsed;
+     const sanitized: Snapshot = {
+       ...parsed,
+       top5: ingestPasses(parsed.top5),
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "redacted Blitzortung"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 29ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+     → expected [ { target_id: 'launch:site', …(16) } ] to deeply equal []
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
+AssertionError: expected [ { target_id: 'launch:site', …(16) } ] to deeply equal []
+
+- Expected
++ Received
+
+- Array []
++ Array [
++   Object {
++     "closest_approach": "2024-10-17T12:23:00Z",
++     "cloud_fraction": 13,
++     "cloud_source": "gibs",
++     "iss_at_closest": Object {
++       "alt_km": 410,
++       "lat": 35,
++       "lon": 140,
++     },
++     "launch": Object {
++       "name": "Demo",
++     },
++     "nadir_distance_km": 100,
++     "obstruction_class": "clear",
++     "p_unobstructed": 87,
++     "pass_regime": "night",
++     "score": 64,
++     "score_components": Object {
++       "nadir_proximity": 80,
++       "p_unobstructed": 87,
++       "priority_weight": 100,
++       "regime_fit": 100,
++       "tle_freshness": 1,
++     },
++     "target_id": "launch:site",
++     "target_lat": 35.68,
++     "target_lon": 139.69,
++     "target_name": "Tokyo at night",
++     "target_priority": 5,
++     "target_regime": "night",
++   },
++ ]
+
+ ❯ src/host/ios-gates.test.ts:352:30
+    350|       });
+    351|       const restored = readSnapshot();
+    352|       expect(restored?.top5).toEqual([]);
+       |                              ^
+    353|       expect(restored?.status?.launches_last_successful_fetch).toBeUnd…
+    354|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:33:35
+   Duration  1.17s (transform 494ms, setup 9ms, collect 601ms, tests 29ms, environment 126ms, prepare 46ms)
+
+error: script "test" exited with code 1
+```
+
+## forecast credit is attached without a GFS sample
+clean blob: ce9b49b1f20fc9e413a84fbe44c9ac08e75b2fdb  (frontend/src/card.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "renders iOS credits"
+red assertion: AssertionError: expected 'Tokyo at nightIn 23 minnightclear12:2…' not to contain 'Hour sample'
+green after restore: 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/card.ts b/frontend/src/card.ts
+index ce9b49b..2ef424a 100644
+--- a/frontend/src/card.ts
++++ b/frontend/src/card.ts
+@@ -231,7 +231,7 @@ export function renderCard(
+       'forecast-tag',
+       horizon ? `forecast ${horizon}` : 'forecast',
+     ));
+-    if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
++    if (hostKind() === 'ios') {
+       const credit = document.createElement('p');
+       credit.className = 'weather-credit';
+       const home = document.createElement('a');
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "renders iOS credits"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 69ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders iOS credits as visible text
+     → expected 'Tokyo at nightIn 23 minnightclear12:2…' not to contain 'Hour sample'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders iOS credits as visible text
+AssertionError: expected 'Tokyo at nightIn 23 minnightclear12:2…' not to contain 'Hour sample'
+
+- Expected
++ Received
+
+- Hour sample
++ Tokyo at nightIn 23 minnightclear12:23 UTCnadir 100 kmforecastWeather data by Open-Meteo.com CC BY 4.0 Hour sample on the forecast grid, rounded to the nearest percent.★★★★☆· P(unobstructed) 87▾★★★★☆ solid · score 64p(unobstructed)87cloud + sun-glint clearregime fit100target wants night; pass is nightnadir proximity80ISS 100 km off targetpriority weight100target priority 5/5TLE freshness100track confidence; 1.0 = fresh, 0.5 = days oldComposite64product of the five above, scaled 0-100🔔 RemindHide
+
+ ❯ src/host/ios-gates.test.ts:264:48
+    262|     expect(forecast.textContent).not.toContain('Unmodified');
+    263|     const forecastWithoutGfs = renderCard(pass({ cloud_source: 'gibs' …
+    264|     expect(forecastWithoutGfs.textContent).not.toContain('Hour sample'…
+       |                                                ^
+    265|     expect(forecastWithoutGfs.textContent).not.toContain('Unmodified');
+    266|     const thumb = renderPassThumbnail(pass(), null, NOW);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  21:33:37
+   Duration  1.18s (transform 485ms, setup 8ms, collect 592ms, tests 69ms, environment 126ms, prepare 45ms)
+
+error: script "test" exited with code 1
+```
