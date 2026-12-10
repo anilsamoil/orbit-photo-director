@@ -22,7 +22,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
            if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
            return store(rememberSubject(current, { account_id: resumed, generation, apple_deleted: false }), 'ok');
          });
-failing assertion: test/device-auth.test.ts:1642 expect(second.response.status).toBe(503);
+failing assertion: test/device-auth.test.ts:1645 expect(second.response.status).toBe(503);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -54,7 +54,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    });
    if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
    const marked = await mutate<DeletionJob, 'ok'>(env.CALIB, jobKey, (current) => current ? store({ ...current, status: 'retired', accepted_at: retired.acceptedAt }, 'ok') : stop('ok'));
-failing assertion: test/device-auth.test.ts:1582 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone);
+failing assertion: test/device-auth.test.ts:1585 expect(JSON.parse(records.get(subjectKey!)!.body)).toEqual(tombstone);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)

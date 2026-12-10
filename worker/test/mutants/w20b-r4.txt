@@ -23,7 +23,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
  }
  
  async function handleRevoke(request: Request, env: DeviceEnv, body: Uint8Array): Promise<Response> {
-failing assertion: test/device-auth.test.ts:1954 expect(await fencedStatus.json()).toEqual({ status: 'retired', accepted_at: expect.any(Number) });
+failing assertion: test/device-auth.test.ts:1968 expect(await fencedStatus.json()).toEqual({ status: 'retired', accepted_at: expect.any(Number) });
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -48,7 +48,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
      if (subjectRow?.account_id) {
        const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
        if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
-failing assertion: test/device-auth.test.ts:2059 expect(accounts.dumps()).toHaveLength(accountsBefore);
+failing assertion: test/device-auth.test.ts:2073 expect(accounts.dumps()).toHaveLength(accountsBefore);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)

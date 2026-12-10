@@ -47,7 +47,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    return Number.isSafeInteger(cutoff) ? cutoff : null;
  }
  
-failing assertion: test/device-auth.test.ts:2042 expect(withdrawn.status).toBe(401);
+failing assertion: test/device-auth.test.ts:2056 expect(withdrawn.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -73,7 +73,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    return Number.isSafeInteger(cutoff) ? cutoff : null;
  }
  
-failing assertion: test/device-auth.test.ts:2042 expect(withdrawn.status).toBe(401);
+failing assertion: test/device-auth.test.ts:2056 expect(withdrawn.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
