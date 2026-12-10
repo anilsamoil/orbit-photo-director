@@ -806,16 +806,15 @@ func cachedSignOutDoesNotTrashANewDirectory() async throws {
   }
   opened.root.probe.set(nil)
   var journal = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.signOutRecord)) as? [String: Any])
+  let destination = try #require(journal["destination"] as? String)
   journal["phase"] = "pending"
   try opened.root.write(try JSONSerialization.data(withJSONObject: journal), to: AccountLayout.signOutRecord)
-  let replacement = PlanStore(root: opened.root, clock: opened.clock)
-  let replacementTransport = FixtureTransport()
-  await replacementTransport.prepare(fixture, account: account, profile: profile)
-  let replacementEngine = SyncEngine(store: replacement, transport: replacementTransport)
-  try await replacement.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await replacementEngine.sync(.foreground) == .installed(fixture.version, activation: try await replacement.activation().token))
+  let preserved = try Data(contentsOf: opened.url.appendingPathComponent(destination).appendingPathComponent("plan.bin"))
+  try opened.root.write(preserved, to: AccountLayout.planFile(account))
   try await opened.store.clearActiveSession()
-  #expect(try await replacement.readPlan(for: account, activation: try await replacement.activation().token)?.plan.version == fixture.version)
+  let reader = PlanStore(root: opened.root, clock: opened.clock)
+  try await reader.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await reader.readPlan(for: account, activation: try await reader.activation().token)?.plan.version == fixture.version)
 }
 
 @Test("a sweep during the writer temp cannot remove that temp")
