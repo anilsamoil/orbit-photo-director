@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { noteRequest, planBasemapVerdict } from './carto-dark-watch.mjs';
 import { earthAfterResizeReaders } from './earth-after-resize.mjs';
@@ -191,8 +193,49 @@ function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+const CHROME_CANDIDATES = [
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/google-chrome',
+  '/opt/homebrew/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+];
+
+function playwrightChromiumPath() {
+  try {
+    const { chromium } = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'))('playwright');
+    const path = chromium.executablePath();
+    return existsSync(path) ? path : '';
+  } catch {
+    return '';
+  }
+}
+
+export function chromeExecutable() {
+  if (process.env.OPD_VERIFY_CHROME) return process.env.OPD_VERIFY_CHROME;
+  const installed = CHROME_CANDIDATES.find((path) => existsSync(path));
+  if (installed) return installed;
+  const bundled = playwrightChromiumPath();
+  if (bundled) return bundled;
+  return 'google-chrome';
+}
+
 function chromeBin() {
-  return process.env.OPD_VERIFY_CHROME || 'google-chrome';
+  return chromeExecutable();
+}
+
+export async function assignedChromePort(profileDir) {
+  const file = resolve(profileDir, 'DevToolsActivePort');
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    try {
+      const port = Number(readFileSync(file, 'utf8').split(/\s/)[0]);
+      if (Number.isInteger(port) && port > 0) return port;
+    } catch {
+      /* Chrome has not published the port yet */
+    }
+    await sleep(50);
+  }
+  throw new Error(`chrome profile ${profileDir} did not publish DevToolsActivePort`);
 }
 
 async function connectSocket(wsUrl) {

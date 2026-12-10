@@ -21,10 +21,11 @@ const UNAVAILABLE = 'IR · GOES-West · feed unavailable';
 const IMAGERY = /^Imagery: \d{4}-\d{2}-\d{2} daily · ~/
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQzlv1HwAELgI7OfS9ngAAAABJRU5ErkJggg==', 'base64');
 const NADIR = {
-  'GOES-East': '/6/32/18.png',
-  'GOES-West': '/6/32/7.png',
-  'Himawari': '/6/32/56.png',
+  'GOES-East': { tile: '/6/32/18.png', provider: 'GOES-East_ABI_Band13_Clean_Infrared' },
+  'GOES-West': { tile: '/6/32/7.png', provider: 'GOES-West_ABI_Band13_Clean_Infrared' },
+  'Himawari': { tile: '/6/32/56.png', provider: 'Himawari_AHI_Band13_Clean_Infrared' },
 };
+const ROW_ORDER = ['GOES-West', 'GOES-East', 'Meteosat-11', 'Meteosat IODC', 'Himawari'];
 const SURFACES = {
   desktop: { engine: 'chromium', width: 1440, height: 900, scale: 1, mobile: false },
   'iphone-17-pro': { engine: 'webkit', width: 402, height: 874, scale: 3, mobile: true, device: 'iPhone 13' },
@@ -111,15 +112,24 @@ async function shot(page, name) {
 }
 
 async function imagery(page) {
-  return page.evaluate(() => document.querySelector('.map-imagery-date')?.textContent?.trim() || '');
+  return page.evaluate(() => {
+    const badge = document.querySelector('.map-imagery-date');
+    if (!badge) return { text: '', rows: [] };
+    const rows = [...badge.querySelectorAll('.map-imagery-date-row')].map((row) => row.textContent || '');
+    return { text: (badge.textContent || '').trim(), rows };
+  });
 }
 
-function irRows(text) {
-  return text.split(/IR · /).slice(1).map((part) => `IR · ${part.trim()}`).filter((row) => row.length > 'IR · '.length);
+function rowLabel(text) {
+  return ROW_ORDER.find((label) => text.startsWith(`IR · ${label} ·`)) || '';
 }
 
-function irRow(text, label) {
-  return irRows(text).find((row) => row.startsWith(`IR · ${label} ·`)) ?? '';
+function requiredIndex(rows, label) {
+  const rank = ROW_ORDER.indexOf(label);
+  return rows.filter((text) => {
+    const at = ROW_ORDER.indexOf(rowLabel(text));
+    return at >= 0 && at < rank;
+  }).length;
 }
 
 async function openLegend(page) {
@@ -145,13 +155,16 @@ async function centerOn(page, lng) {
 async function waitImagery(page, expected, label) {
   const satellite = typeof expected === 'string' && expected.startsWith('IR · ') ? expected.slice('IR · '.length).split(' · ')[0] : '';
   const started = Date.now();
-  let last = '';
+  let last = { text: '', rows: [] };
   while (Date.now() - started < 20000) {
     last = await imagery(page);
-    const subject = satellite ? irRow(last, satellite) : last;
-    const matched = typeof expected === 'string' ? subject === expected : expected.test(subject);
-    const first = !satellite || satellite !== 'GOES-West' || irRows(last)[0] === subject;
-    if (matched && first) return subject;
+    if (!satellite) {
+      const subject = last.rows.length > 0 ? last.rows.join('\n') : last.text;
+      if (typeof expected === 'string' ? subject === expected : expected.test(subject)) return subject;
+    } else {
+      const index = last.rows.indexOf(expected);
+      if (index >= 0 && index === requiredIndex(last.rows, satellite)) return last.rows[index];
+    }
     await page.waitForTimeout(100);
   }
   fail(`${label} timed out. Last imagery: ${JSON.stringify(last)}`);
@@ -196,27 +209,26 @@ async function runLegend(page) {
   await page.locator('#toggle-ir').click();
   await page.locator('#toggle-ir').click();
   const resolved = await waitImagery(page, RESOLVED, 'resolved GOES-West frame');
-  const westProbe = control.probes.some((url) => url.includes(NADIR['GOES-West']) && url.includes(NEWEST) && url.includes('opdProbe=1'));
+  const westProbe = control.probes.some((url) => url.includes(NADIR['GOES-West'].tile) && url.includes(NADIR['GOES-West'].provider) && url.includes(NEWEST) && url.includes('opdProbe=1'));
   if (!westProbe) fail(`GOES-West nadir probe missing: ${control.probes.join(' ')}`);
   const resolvedShot = await shot(page, `gibs-ir-${surface}-resolved`);
   console.log(`resolved ${resolved}`);
   console.log(`shot ${resolvedShot}`);
 
-  for (const [label, lng, tile] of [['GOES-East', -75, NADIR['GOES-East']], ['Himawari', 140, NADIR['Himawari']]]) {
+  for (const [label, lng, nadir] of [['GOES-East', -75, NADIR['GOES-East']], ['Himawari', 140, NADIR.Himawari]]) {
     const line = `IR · ${label} · frame 14:50 UTC · ~29m old · misses low cloud`;
     await centerOn(page, lng);
     await page.locator('#toggle-ir').click();
     await page.waitForFunction(() => document.getElementById('toggle-ir')?.getAttribute('aria-pressed') !== 'true');
-    const before = control.probes.length;
+    const probe = page.waitForRequest((request) => {
+      const url = request.url();
+      return url.includes(nadir.provider) && url.includes(nadir.tile) && url.includes(NEWEST) && /[?&]opdProbe=1(?:&|$)/.test(url);
+    }, { timeout: 20000 });
     await page.locator('#toggle-ir').click();
-    await page.waitForFunction((expected) => {
-      const text = document.querySelector('.map-imagery-date')?.textContent || '';
-      const row = text.split(/IR · /).slice(1).map((part) => `IR · ${part.trim()}`).find((entry) => entry.startsWith(`IR · ${expected.label} ·`));
-      return row === expected.line;
-    }, { label, line });
-    const seen = control.probes.slice(before).some((url) => url.includes(tile) && url.includes(NEWEST) && url.includes('opdProbe=1'));
-    if (!seen) fail(`${label} probe ${tile} missing after the fresh scan`);
-    console.log(`nadir ${label} ${tile}`);
+    await probe;
+    const shown = await waitImagery(page, line, `${label} row after the fresh probe`);
+    if (shown !== line) fail(`${label} row ${JSON.stringify(shown)}`);
+    console.log(`nadir ${label} ${nadir.tile}`);
   }
   await centerOn(page, -137);
   await waitImagery(page, RESOLVED, 'return to GOES-West');

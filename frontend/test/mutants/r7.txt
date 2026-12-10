@@ -1,4 +1,4 @@
-GEO IR r11 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. Product sources are unchanged, so the r10 blobs still identify this head. The gate mutant covers the colored Vite port parser.
+GEO IR r12 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. Product sources are unchanged. The gate mutants cover the colored Vite port parser and the restored IODC seam-child 404.
 
 final ir.ts clean blob: 2464bcd305cf0ba78e050d305992394e981d9b4d
 final geo-ir-tiles.ts clean blob: 45025a071ffc056f194103ce4d7209d9f01e4142
@@ -75,6 +75,31 @@ diff --git a/frontend/test/geo-ir-owner-gate-port.ts b/frontend/test/geo-ir-owne
    return match?.[1] ? Number(match[1]) : null;
  }
 failing assertion: reads the port from colored vite Local output at test/geo-ir-owner-gate-port.test.ts:16 expected 41731 but got null
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)
+
+## IODC seam child 4/9/8 is no longer failed
+file: frontend/test/geo-ir-owner-gate-fixture.ts
+clean: 54f2f051a02ea70fc56116048570275e18a63d70
+mutated: ab97a0c343d59c262ea07c1a48ed5389ca0d4c47
+command: bunx vitest run test/geo-ir-owner-gate-fixture.test.ts -t 'IODC seam' --reporter=verbose
+patch:
+diff --git a/frontend/test/geo-ir-owner-gate-fixture.ts b/frontend/test/geo-ir-owner-gate-fixture.ts
+--- a/frontend/test/geo-ir-owner-gate-fixture.ts
++++ b/frontend/test/geo-ir-owner-gate-fixture.ts
+@@ -28,5 +28,5 @@
+     && url.includes(westFrame)
+     && !url.includes('opdProbe=1');
+   const seamEast = goesEast && east?.z === '4' && east.y === '8' && (east.x === '3' || east.x === '4');
+-  const seamIodc = met8?.product === iodcProduct && met8.z === '4' && met8.y === '8' && (met8.x === '9' || met8.x === '10');
++  const seamIodc = met8?.product === iodcProduct && met8.z === '4' && met8.y === '8' && met8.x === '10';
+   return seamEast || seamIodc;
+ }
+failing assertion: 404s the IODC seam child and the owned child at test/geo-ir-owner-gate-fixture.test.ts:18 expected true but got false
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 1 skipped (2)

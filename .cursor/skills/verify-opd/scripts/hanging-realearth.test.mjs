@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -196,10 +195,12 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     assert.ok(requests.intercepted > 0 && requests.peakPending > 0, 'RealEarth requests must be intercepted and held');
     assert.ok(requests.pendingAtClose.some((entry) => entry.count > 0), 'requests must still be pending before context teardown');
     const replacement = requests.replacement;
-    assert.ok(replacement?.products?.length > 0, `replacement context products ${JSON.stringify(replacement)}`);
-    for (const product of replacement.products) {
-      assert.ok(replacement.pendingProducts.includes(product), `replacement context missing ${product} in ${JSON.stringify(replacement.pendingProducts)}`);
-    }
+    assert.ok(replacement && Array.isArray(replacement.products) && Array.isArray(replacement.pendingProducts), `handoff snapshot ${JSON.stringify(replacement)}`);
+    const active = [...new Set(replacement.products)].sort();
+    const held = [...new Set(replacement.pendingProducts)].sort();
+    const overlap = active.filter((product) => held.includes(product)).sort();
+    assert.deepEqual(overlap, held, `handoff overlap ${JSON.stringify(replacement)}`);
+    assert.ok(overlap.includes(requests.pinnedProduct), `pinned product missing from handoff overlap ${JSON.stringify(overlap)}`);
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
   } finally {
@@ -211,9 +212,7 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
 test('desktop chrome observes the pinned RealEarth image request', { timeout: 120_000 }, async () => {
   const home = await mkdtemp(resolve(tmpdir(), 'opd-realearth-desktop-evidence-'));
   const evidencePath = resolve(home, 'hanging-requests.json');
-  const chrome = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].find((path) => existsSync(path));
-  assert.ok(chrome, 'desktop chrome binary is missing');
-  const env = { ...process.env, OPD_VERIFY_HANG_EVIDENCE: evidencePath, OPD_VERIFY_CHROME: chrome };
+  const env = { ...process.env, OPD_VERIFY_HANG_EVIDENCE: evidencePath };
   const result = await run([
     '--import', resolve(scripts, 'hanging-realearth-preload.mjs'),
     resolve(scripts, 'hanging-realearth-desktop.mjs'),
