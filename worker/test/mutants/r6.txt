@@ -1,0 +1,123 @@
+W-20 r6 mutant run. Each mutant was applied to a copy of the working tree, the named test was run, and the source was restored.
+
+## foreign path reads the manifest
+exit 1 (RED)
+    807|     const shared = await protectedCall(other.body!.token, 'GET', `/d/$…
+    808|     expect(shared.status).toBe(404);
+    809|     expect(gets.some((key) => key === path || key === 'manifest.json')…
+       |                                                                         ^
+    810|     expect(heads.some((key) => key === path || key === 'manifest.json'…
+    811|     const unlisted = await protectedCall(owner.body!.token, 'GET', '/d…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## top_24h.json classified as a private profile
+exit 1 (RED)
+    824|     records.set(common, { body: 'COMMON', etag: 'common' });
+    825|     records.set(ownFlat, { body: 'OWNFLAT', etag: 'ownflat' });
+    826|     expect(await (await protectedCall(owner.body!.token, 'GET', `/d/${…
+       |                                                                                          ^
+    827|     expect(await (await protectedCall(owner.body!.token, 'GET', `/d/${…
+    828|     const site = (keys: string[]) => keys.filter((key) => key === 'man…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## later chunk ignores a revoke
+exit 1 (RED)
+    1241|     expect((await reader.read()).value?.byteLength).toBe(RELEASE_CHUNK…
+    1242|     expect((await call('/d/installations/revoke', { authorization: `Be…
+    1243|     await expect(reader.read()).rejects.toThrow('authorization_closed'…
+       |                               ^
+    1244|   });
+    1245| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## retry does not bind deletion verifiers
+exit 1 (RED)
+    1344|     expect(second.response.status).toBe(200);
+    1345|     const stale = await protectedCall(second.body!.token, 'POST', '/d/…
+    1346|     expect(stale.status).toBe(401);
+       |                          ^
+    1347|     const fresh = await protectedCall(second.body!.token, 'POST', '/d/…
+    1348|     expect(fresh.status).toBe(202);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## empty If-Match is treated as missing
+exit 1 (RED)
+    1118|     expect(starWrite.status).toBe(412);
+    1119|     const emptyIfMatch = await protectedCall(enrolled.body!.token, 'PU…
+    1120|     expect(emptyIfMatch.status).toBe(412);
+       |                                 ^
+    1121|     const one = await protectedCall(enrolled.body!.token, 'PUT', `/d/p…
+    1122|     expect(one.status).toBe(200);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## rfc850 date is rejected
+exit 1 (RED)
+    1151|     expect(fresh.status).toBe(200);
+    1152|     const rfc850 = await protectedCall(enrolled.body!.token, 'GET', `/…
+    1153|     expect(rfc850.status).toBe(304);
+       |                           ^
+    1154|     const asctime = await protectedCall(enrolled.body!.token, 'GET', `…
+    1155|     expect(asctime.status).toBe(304);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## lost subject settlement is not retried
+exit 1 (RED)
+    1296|     expect(retiredId).toBeTruthy();
+    1297|     const healed = await googleEnroll('heal-crew@example.com', 'heal-c…
+    1298|     expect(healed.response.status).toBe(200);
+       |                                    ^
+    1299|     const settled = JSON.parse(records.get(subjectKey!)!.body) as { ac…
+    1300|     expect(settled.account_id).toBeTruthy();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## enrollment retry ignores a tombstone
+exit 1 (RED)
+    1331|     release();
+    1332|     const second = await pending;
+    1333|     expect(second.response.status).toBe(403);
+       |                                    ^
+    1334|     expect(await second.response.json()).toEqual({ error: 'enrollment_…
+    1335|     expect(second.body).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## range ignores the byte offset
+exit 1 (RED)
+    1030|     const windowed = await protectedCall(enrolled.body!.token, 'GET', …
+    1031|     expect(windowed.status).toBe(206);
+    1032|     expect(new TextDecoder().decode(await windowed.arrayBuffer())).toB…
+       |                                                                    ^
+    1033|     expect(canceled).toBe(true);
+    1034|     canceled = false;
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## closing the response does not cancel the R2 reader
+exit 1 (RED)
+    1031|     expect(windowed.status).toBe(206);
+    1032|     expect(new TextDecoder().decode(await windowed.arrayBuffer())).toB…
+    1033|     expect(canceled).toBe(true);
+       |                      ^
+    1034|     canceled = false;
+    1035|     const opened = await protectedCall(enrolled.body!.token, 'GET', `/…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+## artifact is chosen before admission
+exit 1 (RED)
+    618|     release();
+    619|     const admitted = await pending;
+    620|     expect(admitted.status).toBe(200);
+       |                             ^
+    621|     expect(admitted.headers.get('etag')).toBe('"artifact"');
+    622|     await expect(admitted.text()).rejects.toThrow('authorization_close…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
