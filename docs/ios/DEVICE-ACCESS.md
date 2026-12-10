@@ -48,7 +48,7 @@ These paths do not take a device token. Each has its own proof, and each is stil
 - `POST /d/enroll/apple/session` is rate limited and returns only a nonce.
 - `GET /d/public/iss-elements.json` is the exact public element-set read. A query string is rejected. No build number and no credential.
 - `POST /d/installations/revoke` accepts the revoke proof, or the live token plus an assertion. The proof cannot read `/d/session`.
-- `POST /d/account/delete/challenge` returns a single-use delete challenge. `POST /d/account/delete` requires a fresh `delete` assertion for that challenge, the primary key, a receipt, and an attempt id. The receipt hash is claimed once. A different attempt does not fence the account. Acceptance writes the fence, then the retirement record, then runs the deletion job. The same receipt resumes that job. `GET /d/account/delete/status` returns only status and the acceptance time. The spare verifier is not accepted as the primary key.
+- `POST /d/account/delete/challenge` returns a single-use delete challenge and shares the hourly challenge limit. `POST /d/account/delete` checks the primary key before any receipt already on file. It requires a fresh `delete` assertion, the primary key, a receipt, and an attempt id. The attempt id is stored and compared as a fixed-length digest. The receipt hash is claimed once. A different attempt does not fence the account. The account gate commits the fence, invalidates access, and binds the job in one transition. The response is `202` only after that transition. A refused retirement is `401`. The job then reports `retired`. Account-data cleanup and provider revocation stay open, so it does not report completion. `POST /d/account/delete/resume` continues that same account and generation from the receipt. `GET /d/account/delete/status` returns only status and the acceptance time. The spare verifier is not accepted as the primary key.
 
 Website routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list and revoke require a verified owner subject in `ACCESS_OWNER_SUBJECTS` after the allowlist check, plus the same-origin write rule. The grants route uses that same owner check and answers that sharing is not available yet. An allowlisted person who is not an owner is refused. With the variable unset, every owner route is refused.
 
@@ -113,7 +113,7 @@ The gate matches the access rules above. The production handler cannot open fixt
 
 Part (b) is in the Worker and covered by behavior tests:
 
-- Delete challenge, receipt, fence, and job. One receipt claim, one fence, and the same job on retry.
+- Delete challenge, receipt, fence, and job. One receipt claim, one fence, and the same job on retry. The job reports `retired`; cleanup and provider revocation stay open.
 - The assertion signature includes the counter and the purpose.
 - A Google code is bound to the subject generation and the account id in the record that issues it.
 - Apple token requests send an owner-configured `client_secret`, or they do not leave the Worker. A credential is live only after commit.

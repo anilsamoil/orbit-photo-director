@@ -17,6 +17,7 @@ export interface AccountInstallation {
   token_hash: string;
   issued_at: number;
   committed?: boolean;
+  attempt?: string;
 }
 
 export interface AccountView {
@@ -37,6 +38,7 @@ export interface AccountView {
   epoch: number;
   apple_deleted: boolean;
   target_revision: number;
+  consent_cutoff?: number | null;
 }
 
 interface AccountState {
@@ -50,8 +52,16 @@ interface SyncStore {
   transactionSync<T>(run: () => T): T;
 }
 
+interface DeletionBinding {
+  receipt_hash: string;
+  attempt_digest: string;
+  generation: number;
+  accepted_at: number;
+}
+
 interface GateHooks {
   pauseCommit: (() => Promise<void> | null) | null;
+  failCommit: (() => boolean) | null;
   noteOp: () => void;
 }
 
@@ -61,7 +71,7 @@ interface Admission {
   name: string;
 }
 
-const EMPTY_HOOKS: GateHooks = { pauseCommit: null, noteOp: () => {} };
+const EMPTY_HOOKS: GateHooks = { pauseCommit: null, failCommit: null, noteOp: () => {} };
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -167,9 +177,17 @@ export class AccountGate {
 
   private async issue(body: Record<string, unknown>): Promise<unknown> {
     const phase = body.phase === 'stage' || body.phase === 'commit' ? body.phase : 'prepare';
-    if (phase === 'prepare' && this.hooks.pauseCommit) await this.hooks.pauseCommit();
-    if (phase === 'prepare') return this.transition(() => this.dropUncommitted());
+    if (phase === 'prepare') {
+      if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
+      return { ok: true as const };
+    }
     if (phase === 'stage') return this.transition(() => this.stageInstallation(body));
+    const staged = this.transition(() => {
+      this.dropUncommitted();
+      return this.stageInstallation(body);
+    });
+    if (!staged || typeof staged !== 'object' || !('ok' in staged) || staged.ok !== true) return staged;
+    if (this.hooks.failCommit?.()) throw new Error('commit failed');
     return this.transition(() => this.commitInstallation(body));
   }
 
@@ -207,6 +225,10 @@ export class AccountGate {
       state.view.deletion_verifier = body.primary;
       state.view.spare_verifier = body.spare;
     }
+    const cutoff = Math.max(state.view.consent_cutoff ?? 0, Number(body.consentCutoff ?? 0));
+    if (cutoff > 0) state.view.consent_cutoff = cutoff;
+    const started = Number(body.authorizedAt ?? installation.issued_at);
+    if (cutoff > 0 && started <= cutoff) installation.provider_revoked = true;
     installation.committed = true;
     state.view.installation_count += 1;
     state.view.credential_issued_at = Number(body.issuedAt);
@@ -280,9 +302,12 @@ export class AccountGate {
       const state = this.state();
       if (!state) return { ok: false as const };
       if (state.view.deleted) return { ok: true as const, already: true as const };
-      let changed = false;
+      const previous = state.view.consent_cutoff ?? 0;
+      const cutoff = Math.max(previous, eventTime);
+      state.view.consent_cutoff = cutoff > 0 ? cutoff : null;
+      let changed = cutoff !== previous;
       for (const installation of Object.values(state.installations)) {
-        if (installation.issued_at <= eventTime && !installation.provider_revoked) {
+        if (installation.issued_at <= cutoff && !installation.provider_revoked) {
           installation.provider_revoked = true;
           changed = true;
         }
@@ -293,13 +318,29 @@ export class AccountGate {
     });
   }
 
+  private deletionBinding(): DeletionBinding | undefined {
+    return this.store.get<DeletionBinding>('deletion-binding');
+  }
+
+  private sameDeletion(current: DeletionBinding, body: Record<string, unknown>): boolean {
+    return constantTimeEqual(current.receipt_hash, String(body.receiptHash))
+      && constantTimeEqual(current.attempt_digest, String(body.attemptDigest))
+      && current.generation === Number(body.generation);
+  }
+
   private retire(body: Record<string, unknown>): unknown {
     return this.transition(() => {
       const state = this.state();
       if (!state) return { ok: false as const };
       const digest = typeof body.digest === 'string' ? body.digest : '';
       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
+      const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
+        ? { receipt_hash: body.receiptHash, attempt_digest: body.attemptDigest, generation: Number(body.generation), accepted_at: Number(body.acceptedAt) }
+        : null;
+      const stored = this.deletionBinding();
       if (state.view.deleted) {
+        if (binding && stored && !this.sameDeletion(stored, body)) return { ok: false as const, reason: 'conflict' as const };
+        if (binding && !stored) this.store.put('deletion-binding', binding);
         return {
           ok: true as const, already: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
           appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
@@ -310,6 +351,7 @@ export class AccountGate {
       state.view.apple_deleted = state.view.apple_deleted || Boolean(body.appleDeleted);
       state.view.epoch += 1;
       for (const installation of Object.values(state.installations)) installation.revoked = true;
+      if (binding) this.store.put('deletion-binding', binding);
       this.save(state);
       return {
         ok: true as const, already: false as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
@@ -457,7 +499,7 @@ export class AccountGate {
   private sessionView(realm: string, deviceId: string): { admitted: Admission; profile: AccountProfile } | 'provider' | null {
     const state = this.state();
     const installation = state?.installations[deviceId];
-    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.revoked) return null;
+    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.committed === false || installation.revoked) return null;
     if (installation.provider_revoked) return 'provider';
     return { admitted: { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name }, profile: state.view.profile };
   }
@@ -882,6 +924,7 @@ class DoStore implements SyncStore {
 export class AccountDirectory {
   ops = 0;
   pauseCommit: (() => Promise<void>) | null = null;
+  failCommit = false;
   private readonly objects = new Map<string, { gate: AccountGate; store: MemoryStore }>();
 
   constructor(private readonly env: DeviceEnv) {}
@@ -906,6 +949,11 @@ export class AccountDirectory {
     const store = new MemoryStore();
     const gate = new AccountGate(store, this.env, {
       pauseCommit: () => this.pauseCommit?.() ?? null,
+      failCommit: () => {
+        const fail = this.failCommit;
+        this.failCommit = false;
+        return fail;
+      },
       noteOp: () => { this.ops += 1; },
     });
     this.objects.set(name, { gate, store });
