@@ -132,6 +132,7 @@ export class AccountGate {
       case 'withdraw': return this.withdraw();
       case 'withdraw-until': return this.withdrawUntil(Number(body.eventTime));
       case 'retire': return this.retire(body);
+      case 'acceptance': return this.acceptance(body);
       case 'provider-delete': return this.providerDelete(Boolean(body.appleDeleted));
       case 'targets': return await this.targets(body);
       case 'log': return this.log(String(body.deviceId), Number(body.count));
@@ -182,6 +183,11 @@ export class AccountGate {
       return { ok: true as const };
     }
     if (phase === 'stage') return this.transition(() => this.stageInstallation(body));
+    const covered = this.transition(() => {
+      const state = this.state();
+      return Boolean(state && this.authorizationCovered(state, body));
+    });
+    if (covered) return { ok: false as const, reason: 'reauthorization' as const };
     const staged = this.transition(() => {
       this.dropUncommitted();
       return this.stageInstallation(body);
@@ -219,16 +225,17 @@ export class AccountGate {
     if (!state || !this.live(state, realm)) return { ok: false as const, reason: 'deleted' as const };
     const installation = state.installations[String(body.deviceId)];
     if (!installation || installation.committed !== false) return { ok: false as const, reason: 'rejected' as const };
+    if (this.authorizationCovered(state, body)) {
+      delete state.installations[installation.device_id];
+      this.save(state);
+      return { ok: false as const, reason: 'reauthorization' as const };
+    }
     if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
     if (state.view.installation_count === 0) {
       if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
       state.view.deletion_verifier = body.primary;
       state.view.spare_verifier = body.spare;
     }
-    const cutoff = Math.max(state.view.consent_cutoff ?? 0, Number(body.consentCutoff ?? 0));
-    if (cutoff > 0) state.view.consent_cutoff = cutoff;
-    const started = Number(body.authorizedAt ?? installation.issued_at);
-    if (cutoff > 0 && started <= cutoff) installation.provider_revoked = true;
     installation.committed = true;
     state.view.installation_count += 1;
     state.view.credential_issued_at = Number(body.issuedAt);
@@ -318,6 +325,22 @@ export class AccountGate {
     });
   }
 
+  private authorizationCovered(state: AccountState, body: Record<string, unknown>): boolean {
+    const cutoff = Math.max(state.view.consent_cutoff ?? 0, Number(body.consentCutoff ?? 0));
+    const installation = body.installation as AccountInstallation | undefined;
+    const started = Number(body.authorizedAt ?? installation?.issued_at ?? 0);
+    return cutoff > 0 && started <= cutoff;
+  }
+
+  private acceptance(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const stored = this.deletionBinding();
+      if (!state?.view.deleted || !stored || !this.sameDeletion(stored, body)) return { accepted: false as const };
+      return { accepted: true as const, accepted_at: stored.accepted_at };
+    });
+  }
+
   private deletionBinding(): DeletionBinding | undefined {
     return this.store.get<DeletionBinding>('deletion-binding');
   }
@@ -334,16 +357,20 @@ export class AccountGate {
       if (!state) return { ok: false as const };
       const digest = typeof body.digest === 'string' ? body.digest : '';
       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
-      const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
-        ? { receipt_hash: body.receiptHash, attempt_digest: body.attemptDigest, generation: Number(body.generation), accepted_at: Number(body.acceptedAt) }
-        : null;
       const stored = this.deletionBinding();
+      const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
+        ? {
+          receipt_hash: body.receiptHash, attempt_digest: body.attemptDigest, generation: Number(body.generation),
+          accepted_at: stored?.accepted_at ?? Date.now(),
+        }
+        : null;
       if (state.view.deleted) {
         if (binding && stored && !this.sameDeletion(stored, body)) return { ok: false as const, reason: 'conflict' as const };
         if (binding && !stored) this.store.put('deletion-binding', binding);
         return {
           ok: true as const, already: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
           appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+          acceptedAt: (stored ?? binding)?.accepted_at,
         };
       }
       if (!this.deletionAllowed(state, body)) return { ok: false as const };
@@ -356,6 +383,7 @@ export class AccountGate {
       return {
         ok: true as const, already: false as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
         appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+        acceptedAt: binding?.accepted_at,
       };
     });
   }

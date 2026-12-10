@@ -27,6 +27,7 @@ const APPLE_TOKEN = 'https://appleid.apple.com/auth/token';
 const CODE_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 5 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
+const CONSENT_SKEW_MS = 1000;
 const MAX_BODY = 64 * 1024;
 const DAILY_CODES = 20;
 const HOURLY_APPLE_SESSIONS = 5;
@@ -115,7 +116,7 @@ interface DeletionJob {
   generation: number;
   device_id: string;
   status: 'claimed' | 'retired';
-  accepted_at: number;
+  accepted_at?: number;
 }
 
 interface NoticeRow { event: string }
@@ -498,7 +499,10 @@ async function issueInstallation(
   } catch {
     return storageFailed();
   }
-  if (!issued.ok) return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
+  if (!issued.ok) {
+    if (issued.reason === 'reauthorization') return reply({ error: 'reauthorization' }, 401);
+    return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
+  }
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   const revokeRow = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/revoke/${await sha256Hex(revokeProof)}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   if (!routed.ok || !revokeRow.ok) return storageFailed();
@@ -954,12 +958,11 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
     }
     return continueDeletion(env, existing, jobKey, digest);
   }
-  const acceptedAt = Date.now();
   const claimed = await mutate<DeletionJob, 'ok' | 'conflict'>(env.CALIB, jobKey, (current) => {
     if (current) return stop('conflict');
     return store({
       attempt_digest: attemptDigest, account_id: device.account.account_id, generation: device.account.generation,
-      device_id: device.installation.device_id, status: 'claimed', accepted_at: acceptedAt,
+      device_id: device.installation.device_id, status: 'claimed',
     }, 'ok');
   });
   if (!claimed.ok) return reply({ error: 'receipt_conflict' }, 409);
@@ -969,9 +972,9 @@ async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Arra
 }
 
 async function continueDeletion(env: DeviceEnv, job: DeletionJob, jobKey: string, digest: string): Promise<Response> {
-  const retired = await accountOp<{ ok: boolean; reason?: string; generation?: number; appleDeleted?: boolean; subjectHash?: string }>(env, job.account_id, {
+  const retired = await accountOp<{ ok: boolean; reason?: string; generation?: number; appleDeleted?: boolean; subjectHash?: string; acceptedAt?: number }>(env, job.account_id, {
     op: 'retire', digest, deviceId: job.device_id, generation: job.generation,
-    receiptHash: jobKey.slice(jobKey.lastIndexOf('/') + 1), attemptDigest: job.attempt_digest, acceptedAt: job.accepted_at,
+    receiptHash: jobKey.slice(jobKey.lastIndexOf('/') + 1), attemptDigest: job.attempt_digest,
   });
   if (!retired.ok) return reply({ error: retired.reason === 'conflict' ? 'receipt_conflict' : 'rejected' }, retired.reason === 'conflict' ? 409 : 401);
   const generation = retired.generation ?? job.generation;
@@ -985,7 +988,7 @@ async function continueDeletion(env: DeviceEnv, job: DeletionJob, jobKey: string
     return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
   });
   if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
-  const marked = await mutate<DeletionJob, 'ok'>(env.CALIB, jobKey, (current) => current ? store({ ...current, status: 'retired' }, 'ok') : stop('ok'));
+  const marked = await mutate<DeletionJob, 'ok'>(env.CALIB, jobKey, (current) => current ? store({ ...current, status: 'retired', accepted_at: retired.acceptedAt }, 'ok') : stop('ok'));
   if (!marked.ok) return storageFailed();
   return reply({ ok: true, status: 'retired' }, 202);
 }
@@ -1010,7 +1013,11 @@ async function handleDeletionStatus(request: Request, env: DeviceEnv): Promise<R
   if (!receipt || !/^[A-Za-z0-9_-]{16,128}$/.test(attempt)) return empty(401);
   const job = await readJson<DeletionJob>(env.CALIB, `${prefix(env)}/job/${await sha256Hex(receipt)}`);
   if (!job || !constantTimeEqual(job.attempt_digest, await sha256Hex(attempt))) return empty(401);
-  return reply({ status: job.status, accepted_at: job.accepted_at });
+  const acceptance = await accountOp<{ accepted: boolean; accepted_at?: number }>(env, job.account_id, {
+    op: 'acceptance', receiptHash: await sha256Hex(receipt), attemptDigest: job.attempt_digest, generation: job.generation,
+  });
+  if (!acceptance.accepted || typeof acceptance.accepted_at !== 'number') return reply({ status: 'claimed' });
+  return reply({ status: 'retired', accepted_at: acceptance.accepted_at });
 }
 
 async function handleRevoke(request: Request, env: DeviceEnv, body: Uint8Array): Promise<Response> {
@@ -1097,8 +1104,9 @@ function notificationJwt(bytes: Uint8Array): string | null {
 
 function eventMillis(value: number): number | null {
   if (!Number.isSafeInteger(value) || value <= 0) return null;
-  const millis = value < 1_000_000_000_000 ? value * 1000 : value;
-  return Number.isSafeInteger(millis) ? millis : null;
+  const start = value < 1_000_000_000_000 ? value * 1000 : value;
+  const cutoff = start + (value < 1_000_000_000_000 ? 999 : 0) + CONSENT_SKEW_MS;
+  return Number.isSafeInteger(cutoff) ? cutoff : null;
 }
 
 async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Response> {
@@ -1109,7 +1117,7 @@ async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Re
   try {
     if (!appleKeys) appleKeys = createRemoteJWKSet(new URL(APPLE_KEYS), { timeoutDuration: 5000 });
     const verified = await jwtVerify(token, appleKeys, {
-      issuer: APPLE_ISS, audience: FIXTURE_APPLE_AUDIENCE, algorithms: ['RS256'], requiredClaims: ['iat', 'jti', 'events'],
+      issuer: APPLE_ISS, audience: FIXTURE_APPLE_AUDIENCE, algorithms: ['RS256'], requiredClaims: ['iat', 'jti'],
     });
     payload = verified.payload;
   } catch {
