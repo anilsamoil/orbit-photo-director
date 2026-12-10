@@ -1,0 +1,205 @@
+W-40(a) r4 mutant log. Apply each patch with git apply from the repo root.
+
+## canonical path ignored
+clean blob: 18318924d6d35f9b33853340fa361d47504245b6  (app/tiles/lockcheck.py)
+command: python3 -m pytest tests/test_baseline_pack.py::test_lock_binds_the_id_and_rejects_unapproved_payloads -q --tb=line
+red assertion: E   AssertionError: assert 'canonical-path' in []
+patch:
+```
+diff --git a/app/tiles/lockcheck.py b/app/tiles/lockcheck.py
+index 1831892..478b471 100644
+--- a/app/tiles/lockcheck.py
++++ b/app/tiles/lockcheck.py
+@@ -54,7 +54,7 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
+             if layer is not None:
+                 expected_role = "raster" if is_raster(layer) else "vector"
+             canonical = _canonical_path(layer_id, expected_role)
+-            if output != canonical or role != expected_role:
++            if False and (output != canonical or role != expected_role):
+                 found.append("canonical-path")
+         if isinstance(output, str):
+             found.extend(_path_errors(output))
+```
+red output:
+```
+F                                                                        [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert 'canonical-path' in []
+     +  where [] = check_lock(PosixPath('/tmp/pytest-of-ubuntu/pytest-2/test_lock_binds_the_id_and_rej0/pack/pack.lock.json'), PosixPath('/tmp/pytest-of-ubuntu/pytest-2/test_lock_binds_the_id_and_rej0/tile-layers.json'))
+/agent/repos/orbit-photo-director/tests/test_baseline_pack.py:187: AssertionError: assert 'canonical-path' in []
+=========================== short test summary info ============================
+FAILED tests/test_baseline_pack.py::test_lock_binds_the_id_and_rejects_unapproved_payloads
+1 failed in 0.03s
+```
+
+## legacy launch rows kept on iOS
+clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
+red assertion:  FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index a28da3a..b3c3859 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -184,7 +184,7 @@ export function ingestPasses<T extends Parameters<typeof presentPass>[0] & { tar
+   host: HostKind = hostKind(),
+ ): T[] {
+   const presented = passes.map((pass) => presentPass(pass, host));
+-  if (host !== 'ios') return presented;
++  if (host !== 'ios' || true) return presented;
+   return presented.filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'));
+ }
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "withholds restricted"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 9ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+     → expected [ 'launch:site', 'tokyo-night' ] to deeply equal [ 'tokyo-night' ]
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+AssertionError: expected [ 'launch:site', 'tokyo-night' ] to deeply equal [ 'tokyo-night' ]
+
+- Expected
++ Received
+
+  Array [
++   "launch:site",
+    "tokyo-night",
+  ]
+
+ ❯ src/host/ios-gates.test.ts:179:50
+    177|       pass(),
+    178|     ], 'ios');
+    179|     expect(launches.map((row) => row.target_id)).toEqual(['tokyo-night…
+       |                                                  ^
+    180|     const pool = queueCandidates(
+    181|       [pass({ target_id: 'late', closest_approach: '2024-10-17T18:00:0…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  18:39:40
+   Duration  852ms (transform 258ms, setup 9ms, collect 312ms, tests 9ms, environment 125ms, prepare 45ms)
+
+error: script "test" exited with code 1
+```
+
+## cloudy classification kept
+clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
+red assertion:  FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index a28da3a..3fcf1a2 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -162,7 +162,7 @@ export function presentPass<T extends {
+     delete next.score;
+     delete next.cloud_fraction;
+     delete next.p_unobstructed;
+-    if (next.obstruction_class === 'cloudy' || next.obstruction_class === 'sun-glint risk') {
++    if (false && (next.obstruction_class === 'cloudy' || next.obstruction_class === 'sun-glint risk')) {
+       delete next.obstruction_class;
+     }
+     if (next.score_components) {
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "withholds restricted"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 7ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+     → expected 'cloudy' to be undefined
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+AssertionError: expected 'cloudy' to be undefined
+ ❯ src/host/ios-gates.test.ts:172:38
+    170|     expect(hidden.score).toBeUndefined();
+    171|     expect(hidden.cloud_fraction).toBeUndefined();
+    172|     expect(hidden.obstruction_class).toBeUndefined();
+       |                                      ^
+    173|     expect(hidden.lightning_potential).toBeUndefined();
+    174|     expect(hidden.lightning_source).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  18:39:53
+   Duration  868ms (transform 265ms, setup 10ms, collect 321ms, tests 7ms, environment 129ms, prepare 46ms)
+
+error: script "test" exited with code 1
+```
+
+## tile retention always allowed
+clean blob: a28da3ab9a3a31f349e79bd427f91966dc95eaa7  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/catalogue.test.ts -t "bundles the three"
+red assertion:  FAIL  src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index a28da3a..dbdf9fd 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -69,7 +69,7 @@ export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): T
+ }
+ 
+ export function tileMayPersist(url: string, host: HostKind = hostKind()): boolean {
+-  if (host !== 'ios') return true;
++  if (host !== 'ios' || true) return true;
+   const layer = layerForUrl(url);
+   if (!layer || !layer.enabled_on_ios) return false;
+   return mayPersist(layer) && layer.storage_policy !== 'online' && layer.storage_policy !== 'session';
+```
+red output:
+```
+$ vitest run src/host/catalogue.test.ts -t "bundles the three"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/catalogue.test.ts  (3 tests | 1 failed | 2 skipped) 9ms
+   ❯ src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+     → expected true to be false // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/host/catalogue.test.ts:91:134
+     89|     expect(layerForUrl(z8.replace('/2.jpeg', '/2/extra.jpeg'))).toBeUn…
+     90|     expect(layerForUrl(z8.replace('/2.jpeg', '/999.jpeg'))).toBeUndefi…
+     91|     expect(tileMayPersist(layerById('esri-world-imagery')!.url!.replac…
+       |                                                                                                                                      ^
+     92|     expect(tileMayPersist(layerById('gibs-goes-east-ir')!.url!.replace…
+     93|     expect(layerById('snap-forecast-cloud')!.url).toContain('{z}');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  18:39:45
+   Duration  584ms (transform 60ms, setup 9ms, collect 50ms, tests 9ms, environment 125ms, prepare 45ms)
+
+error: script "test" exited with code 1
+```
+
