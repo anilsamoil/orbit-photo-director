@@ -510,4 +510,3 @@ export async function loadPublishedHazards(fetcher: StringFetch): Promise<Hazard
     return { kind: 'unavailable' };
   }
 }
-

@@ -1,10 +1,43 @@
-import type { CalibPayload } from './types';
+import { getCurrentProfile } from './main';
+import { DEFAULT_PROFILE_NAME } from './profile';
+import { getAccountProfile } from './profile-session';
+import type { CalibAction, CalibPayload } from './types';
 import { clearToken, getToken, setToken } from './host/calib-token';
 import { installedHost } from './host/facade';
-import { buildPayload, postCalib, shouldQueueOnStatus } from './host/outbox-replay';
-import { clearQueue as clearStoredQueue, writeFor, currentContext } from './host/outbox-store';
+import { clearQueue as clearStoredQueue, currentContext, writeFor } from './host/outbox-store';
 
-export { buildPayload, postCalib, shouldQueueOnStatus, clearToken, getToken, setToken };
+export { clearToken, getToken, setToken };
+
+export function shouldQueueOnStatus(status: number): boolean {
+  if (status === 429) return true;
+  if (status >= 500) return true;
+  return false;
+}
+
+export function buildPayload(
+  action: CalibAction,
+  targetId: string,
+  passTimeIso: string,
+  scoreAtTime: number,
+  targetName?: string,
+): CalibPayload {
+  const profile = getAccountProfile()?.name ?? getCurrentProfile()?.name ?? DEFAULT_PROFILE_NAME;
+  return {
+    target_id: targetId,
+    ...(targetName ? { target_name: targetName } : {}),
+    pass_time: passTimeIso,
+    action,
+    score_at_time: scoreAtTime,
+    profile,
+  };
+}
+
+export function postCalib(
+  payload: CalibPayload,
+  baseUrl = '',
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  return installedHost().outbox.submit(payload, baseUrl);
+}
 
 export function enqueue(p: CalibPayload): void {
   void installedHost().outbox.enqueue(p);

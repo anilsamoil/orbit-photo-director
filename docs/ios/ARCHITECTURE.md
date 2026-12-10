@@ -95,6 +95,8 @@ export interface Host {
 
 Members marked `?` exist only on the `ios` host. Web code checks `capabilities`, never `kind`.
 
+The test runtime guard is the boundary. It records every `fetch`, XHR, socket, beacon, or `importScripts` that is not the installed adapter's own transport, including when the caller catches the throw. Provider calls are allowed only when the parsed URL host is exactly the provider host. A static lint for the `fetch` and `XMLHttpRequest` identifiers is a backstop only. It does not see computed property access or a dynamic `import()`.
+
 The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has two cases: `public` with the selected baseline version, and `account` with the selected verified account snapshot version. Read it from native state for the committed bundled document. Bind the descriptor, the snapshot read and the local artifact routes to the same document scope. Native starts a new document when switching between public and account scope.
 
 ### What each member does on each host

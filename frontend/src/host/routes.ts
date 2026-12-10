@@ -79,17 +79,50 @@ export function requestPath(input: string): { pathname: string; query: string[] 
   return { pathname: parts.pathname, query: parts.pairs.map(([key]) => key) };
 }
 
-function hasDotSegment(path: string): boolean {
-  return path.split(/[?#]/)[0]?.split('/').some((segment) => segment === '.' || segment === '..') ?? false;
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function rawRequest(input: string): { pathname: string; search: string } | null {
+  if (input.startsWith('//')) return null;
+  let body = input;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(input);
+  if (scheme) {
+    const name = scheme[1]?.toLowerCase() ?? '';
+    if (name !== 'http' && name !== 'https' && name !== 'file') return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(input);
+    } catch {
+      return null;
+    }
+    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) return null;
+    const slash = input.indexOf('/', scheme[0].length + 2);
+    body = slash === -1 ? '/' : input.slice(slash);
+  }
+  const hash = body.indexOf('#');
+  if (hash !== -1) body = body.slice(0, hash);
+  const query = body.indexOf('?');
+  return {
+    pathname: query === -1 ? body : body.slice(0, query),
+    search: query === -1 ? '' : body.slice(query),
+  };
 }
 
 function requestParts(input: string): { pathname: string; pairs: [string, string][] } | null {
   try {
-    if (input.startsWith('//') || hasDotSegment(input) || /%(?![0-9A-Fa-f]{2})/.test(input)) return null;
-    const absolute = input.startsWith('http://') || input.startsWith('https://') || input.startsWith('file:');
-    const url = absolute ? new URL(input) : new URL(input, pageOrigin());
-    if (absolute && url.origin !== pageOrigin()) return null;
-    return { pathname: url.pathname, pairs: queryPairs(input.includes('?') ? input.slice(input.indexOf('?')) : url.search) };
+    const raw = rawRequest(input);
+    if (!raw || !raw.pathname.startsWith('/')) return null;
+    const segments = raw.pathname.split('/');
+    const decoded = segments.map((segment) => decodeSegment(segment));
+    if (decoded.some((segment) => segment === null)) return null;
+    if (segments.some((segment) => segment === '.' || segment === '..')) return null;
+    if (decoded.some((segment) => segment === '.' || segment === '..')) return null;
+    return { pathname: raw.pathname, pairs: queryPairs(raw.search) };
   } catch {
     return null;
   }
@@ -142,8 +175,11 @@ export function classifyPath(input: string): RouteRow | null {
 export function classifyRequest(input: string, method = 'GET'): RouteRow | null {
   const parts = requestParts(input);
   if (!parts) return null;
+  const verb = method.toUpperCase();
+  const exact = ROUTES.filter((row) => row.path === parts.pathname && row.methods.includes(verb));
+  if (exact.length > 0) return exact.find((row) => queryAllowed(row, parts.pairs)) ?? null;
   return ROUTES.find((row) => (
-    row.methods.includes(method.toUpperCase())
+    row.methods.includes(verb)
     && pathMatches(row.path, parts.pathname)
     && queryAllowed(row, parts.pairs)
   )) ?? null;

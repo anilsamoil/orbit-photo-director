@@ -17,6 +17,8 @@ import {
 } from '../../../iss-view/launches';
 import { readCatalog } from '../../../iss-view/catalog-read';
 import { fetchCatalog } from '../../../iss-view/catalog-load';
+import nearCatalogAsset from '../../../iss-view/label-catalog.json?url';
+import townCatalogAsset from '../../../iss-view/label-catalog-towns.json?url';
 import { TOWN_LABEL_FOV_DEG } from '../../../iss-view/fov';
 import { placesOnDisk, type CatalogPoint, type PlaceLabel } from '../../../iss-view/place-labels';
 import type { IssAim, IssRenderer, IssRendererHooks, IssRendererOptions } from '../../../iss-view/renderer';
@@ -26,8 +28,16 @@ export const ISS_VIEW_MAX_PITCH_DEG = TANGENT_PITCH_DEG;
 
 const PROTOCOL = 'iss-view';
 const LIT_MAX_ZOOM = 8;
-const nearCatalogUrl = new URL('../../../iss-view/label-catalog.json', import.meta.url).href;
-const townCatalogUrl = new URL('../../../iss-view/label-catalog-towns.json', import.meta.url).href;
+
+function emittedCatalog(asset: string): string {
+  const path = new URL(asset, 'http://snap.local').pathname;
+  return path.replace('/src/iss-view/', '/assets/');
+}
+
+const nearCatalogUrl = emittedCatalog(nearCatalogAsset);
+const townCatalogUrl = emittedCatalog(townCatalogAsset);
+
+export { nearCatalogUrl, townCatalogUrl };
 
 const gate = { done: false };
 const listeners: { current: IssRendererHooks | null } = { current: null };

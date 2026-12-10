@@ -14,6 +14,7 @@ export interface HostPort {
   snapshot: { read(): Snapshot | null; write(snapshot: Snapshot): boolean; clear(): void };
   outbox: {
     enqueue(payload: CalibPayload): Promise<void>;
+    submit(payload: CalibPayload, baseUrl?: string): Promise<{ ok: true } | { ok: false; reason: string }>;
     count(): number;
     drain(baseUrl?: string): Promise<number>;
     list(): CalibPayload[];

@@ -227,7 +227,7 @@
     },
     {
       "id": "service-worker-shell",
-      "class": "bundled",
+      "class": "absent",
       "methods": ["GET"],
       "path": "/sw-shell.js",
       "query": [],
@@ -311,7 +311,7 @@
       "class": "navigation",
       "methods": ["GET"],
       "path": "/:profile",
-      "query": [],
+      "query": ["map-chunk", "map-retry"],
       "headers": [],
       "body": "none"
     }

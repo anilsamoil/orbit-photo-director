@@ -49,6 +49,7 @@ export interface Host {
   snapshot: { read(): Snapshot | null; write(s: Snapshot): boolean; clear(): void };
   outbox: {
     enqueue(p: CalibPayload): Promise<void>;
+    submit(payload: CalibPayload, baseUrl?: string): Promise<{ ok: true } | { ok: false; reason: string }>;
     count(): number;
     drain(baseUrl?: string): Promise<number>;
     list(): CalibPayload[];
