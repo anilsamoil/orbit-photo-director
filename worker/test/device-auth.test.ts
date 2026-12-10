@@ -146,6 +146,21 @@ function b64url(bytes: Uint8Array): string {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/g, '');
 }
 
+function b64urlBytes(value: string): Uint8Array {
+  const padded = value.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (value.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function flipSignatureByte(token: string): string {
+  const parts = token.split('.');
+  const signature = b64urlBytes(parts[2] ?? '');
+  signature[0] = signature[0]! ^ 0xff;
+  return `${parts[0]}.${parts[1]}.${b64url(signature)}`;
+}
+
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -849,10 +864,8 @@ describe('device access', () => {
     vi.useRealTimers();
     const targets = await protectedCall(replacement.token, 'GET', `/d/profiles/${name}/targets`);
     expect(await targets.json()).toEqual({ targets: [{ id: 'personal:kept', name: 'Kept', lat: 0, lon: 0 }], revision: 1 });
-    const signed = JSON.parse(notice) as { payload: string };
-    const parts = signed.payload.split('.');
-    parts[2] = `${parts[2]!.slice(0, -1)}${parts[2]!.endsWith('a') ? 'b' : 'a'}`;
-    const bad = await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: parts.join('.') }), 'POST');
+    const fresh = await appleNotice({ type: 'consent-revoked', sub: 'consent-subject', event_time: noticeSeconds(Date.now() + 60_000) }, 'notice-bad-sig');
+    const bad = await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: flipSignatureByte((JSON.parse(fresh) as { payload: string }).payload) }), 'POST');
     expect(bad.status).toBe(401);
     expect((await protectedCall(replacement.token, 'GET', '/d/session')).status).toBe(200);
     const deleted = await open('delete-subject');
@@ -1725,6 +1738,49 @@ describe('device access', () => {
     expect((await protectedCall(second.body!.token, 'GET', '/d/session')).status).toBe(200);
   });
 
+  it('drops an abandoned stage when a covered enrollment is rejected', async () => {
+    accounts.failCommit = true;
+    const keys = await verifiers();
+    const session = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.70' }, '', 'POST');
+    const opened = await session.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'abandon-cover', nonce: opened.nonce };
+    const first = await call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: opened.session_id, identity_token: await appleJwt({ sub: 'abandon-cover', nonce: opened.nonce }),
+      authorization_code: 'auth-code-abandon', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(opened.nonce) },
+    }), 'POST');
+    expect(first.status).toBe(503);
+    const stored = accounts.dumps()[0]?.get('account') as { view: { installation_count: number }; installations: Record<string, { committed?: boolean }> };
+    expect(Object.values(stored.installations).filter((installation) => installation.committed === false)).toHaveLength(1);
+    const releases: Array<() => void> = [];
+    let signal = () => {};
+    const arrived = () => new Promise<void>((resolve) => { signal = resolve; });
+    accounts.pauseCommit = () => {
+      const gate = new Promise<void>((resolve) => { releases.push(resolve); });
+      signal();
+      return gate;
+    };
+    const next = arrived();
+    const secondSession = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.71' }, '', 'POST');
+    const secondBody = await secondSession.json() as { session_id: string; nonce: string };
+    nextApple = { sub: 'abandon-cover', nonce: secondBody.nonce };
+    const pending = call('/d/enroll/apple', { 'content-type': 'application/json' }, JSON.stringify({
+      session_id: secondBody.session_id, identity_token: await appleJwt({ sub: 'abandon-cover', nonce: secondBody.nonce }),
+      authorization_code: 'auth-code-abandon-2', deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature: await sign(secondBody.nonce) },
+    }), 'POST');
+    await next;
+    const notice = await appleNotice({ type: 'consent-revoked', sub: 'abandon-cover', event_time: noticeSeconds(Date.now() + 5000) }, 'notice-abandon');
+    expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, notice, 'POST')).status).toBe(200);
+    releases[0]!();
+    const rejected = await pending;
+    expect(rejected.status).toBe(401);
+    expect(await rejected.json()).toEqual({ error: 'reauthorization' });
+    const after = accounts.dumps()[0]?.get('account') as typeof stored;
+    expect(Object.values(after.installations).filter((installation) => installation.committed === false)).toEqual([]);
+    expect(after.view.installation_count).toBe(0);
+  });
+
   it('refuses Apple enrollment when the client secret cannot be signed', async () => {
     env.APPLE_CLIENT_SECRET_JWK = undefined;
     const session = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.8' }, '', 'POST');
@@ -1894,6 +1950,8 @@ describe('device access', () => {
     expect((accounts.dumps()[0]?.get('account') as { view: { deleted: boolean } }).view.deleted).toBe(true);
     const subjectKey = [...records.keys()].find((key) => key.includes('/subject/'));
     expect(JSON.parse(records.get(subjectKey!)!.body).account_id).toBeTruthy();
+    const fencedStatus = await call('/d/account/delete/status', { authorization: `Bearer ${paused.receipt}`, 'x-opd-attempt': paused.attempt });
+    expect(await fencedStatus.json()).toEqual({ status: 'retired', accepted_at: expect.any(Number) });
     const resumed = await call('/d/account/delete/resume', { authorization: `Bearer ${paused.receipt}`, 'x-opd-attempt': paused.attempt }, '', 'POST');
     expect(resumed.status).toBe(202);
     expect(JSON.parse(records.get(subjectKey!)!.body).account_id).toBeNull();
@@ -1962,7 +2020,7 @@ describe('device access', () => {
 
   it('covers a same-second authorization and an enrollment that starts after an unbound notice', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-03T18:00:00.400Z'));
+    vi.setSystemTime(new Date('2026-12-03T18:00:01.200Z'));
     const keys = await verifiers();
     const open = async (code: string) => {
       const session = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.63' }, '', 'POST');
@@ -1978,7 +2036,7 @@ describe('device access', () => {
     const live = await open('auth-code-same-second');
     expect(live.status).toBe(200);
     const token = (await live.json() as { token: string }).token;
-    const notice = await appleNotice({ type: 'consent-revoked', sub: 'second-window', event_time: noticeSeconds(Date.parse('2026-12-03T18:00:00.400Z')) }, 'notice-same-second');
+    const notice = await appleNotice({ type: 'consent-revoked', sub: 'second-window', event_time: noticeSeconds(Date.parse('2026-12-03T18:00:00.000Z')) }, 'notice-same-second');
     expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, notice, 'POST')).status).toBe(200);
     const withdrawn = await protectedCall(token, 'GET', '/d/session');
     expect(withdrawn.status).toBe(401);
@@ -1987,6 +2045,7 @@ describe('device access', () => {
     vi.setSystemTime(new Date('2026-12-03T19:00:00.000Z'));
     const unbound = await appleNotice({ type: 'consent-revoked', sub: 'unbound-window', event_time: noticeSeconds(Date.parse('2026-12-03T19:00:00.000Z')) }, 'notice-unbound');
     expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, unbound, 'POST')).status).toBe(200);
+    const accountsBefore = accounts.dumps().length;
     const covered = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.64' }, '', 'POST');
     const coveredBody = await covered.json() as { session_id: string; nonce: string };
     nextApple = { sub: 'unbound-window', nonce: coveredBody.nonce };
@@ -1997,8 +2056,12 @@ describe('device access', () => {
     }), 'POST');
     expect(rejected.status).toBe(401);
     expect(await rejected.json()).toEqual({ error: 'reauthorization' });
-    const coveredAccount = accounts.dumps().map((dump) => dump.get('account') as { view: { installation_count: number }; installations: Record<string, { committed?: boolean }> }).find((state) => state.view.installation_count === 0 && Object.keys(state.installations).length === 0);
-    expect(coveredAccount?.view.installation_count).toBe(0);
+    expect(accounts.dumps()).toHaveLength(accountsBefore);
+    const unboundRow = [...records.entries()].find(([, row]) => {
+      const parsed = JSON.parse(row.body) as { consent_cutoff?: number; account_id?: string | null };
+      return typeof parsed.consent_cutoff === 'number' && parsed.account_id === null;
+    });
+    expect(unboundRow).toBeTruthy();
     vi.setSystemTime(new Date('2026-12-03T19:00:10.000Z'));
     const later = await call('/d/enroll/apple/session', { 'cf-connecting-ip': '203.0.113.65' }, '', 'POST');
     const laterBody = await later.json() as { session_id: string; nonce: string };

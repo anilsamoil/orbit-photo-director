@@ -118,6 +118,6 @@ Part (b) is in the Worker and covered by behavior tests:
 - A Google code is bound to the subject generation and the account id in the record that issues it.
 - Apple token requests send an owner-configured `client_secret`, or they do not leave the Worker. A credential is live only after commit.
 - Apple notifications use the signed `events` envelope and `event_time` ordering. A seconds-scale event covers that whole second plus clock skew, and an enrollment already covered by withdrawal is rejected before it takes a slot.
-- An uncommitted installation is reconciled on the next enrollment and cannot authenticate.
+- An uncommitted installation is reconciled on the next enrollment, including when that attempt is rejected as already covered by withdrawal, and it cannot authenticate.
 
 Still open before W-21: App Attest chain and receipt checks, a verified WebAuthn recovery credential, the guarded monthly log writer, and an independent review of this note with the deployment approval.

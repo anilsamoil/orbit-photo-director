@@ -185,7 +185,9 @@ export class AccountGate {
     if (phase === 'stage') return this.transition(() => this.stageInstallation(body));
     const covered = this.transition(() => {
       const state = this.state();
-      return Boolean(state && this.authorizationCovered(state, body));
+      if (!state || !this.authorizationCovered(state, body)) return false;
+      this.dropUncommitted();
+      return true;
     });
     if (covered) return { ok: false as const, reason: 'reauthorization' as const };
     const staged = this.transition(() => {

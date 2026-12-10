@@ -150,6 +150,10 @@ function bindingHolds(row: SubjectRow | null | undefined, bound: CodeBinding): b
   return (row?.generation ?? 0) === bound.generation && (row?.account_id ?? null) === bound.accountId;
 }
 
+function consentCovers(authorizedAt: number | null, cutoff: number | null | undefined): boolean {
+  return authorizedAt !== null && (cutoff ?? 0) > 0 && authorizedAt <= (cutoff ?? 0);
+}
+
 function prefix(env: DeviceEnv): string {
   return env.realm === 'fixture' ? '_fx' : '_device';
 }
@@ -521,6 +525,7 @@ async function createAccount(
     const subjectRow = await readJson<SubjectRow>(env.CALIB, key);
     if (subjectRow?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
     if (bound && !bindingHolds(subjectRow, bound)) return reply({ error: 'rejected' }, 401);
+    if (!subjectRow?.account_id && consentCovers(authorizedAt, subjectRow?.consent_cutoff)) return reply({ error: 'reauthorization' }, 401);
     if (subjectRow?.account_id) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
       if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
@@ -549,8 +554,9 @@ async function createAccount(
     if (resumed) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, resumed, { op: 'read', realm: realmOf(env) });
       if (loaded.account && !loaded.account.deleted && loaded.account.generation === generation && loaded.account.subject_hash === located.hash && loaded.account.realm === realmOf(env)) {
-        const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+        const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
           if (current?.apple_deleted) return stop('lost');
+          if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
           if (bound && !bindingHolds(current, bound)) return stop('lost');
           if (current?.account_id && current.account_id !== resumed) return stop('lost');
           if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
@@ -558,6 +564,7 @@ async function createAccount(
           return store(rememberSubject(current, { account_id: resumed, generation, apple_deleted: false }), 'ok');
         });
         if (!linked.ok) {
+          if (linked.reason === 'covered') return reply({ error: 'reauthorization' }, 401);
           const again = await readJson<SubjectRow>(env.CALIB, key);
           if (again && again.account_id == null && again.generation === generation) return storageFailed();
           continue;
@@ -568,23 +575,27 @@ async function createAccount(
     const accountId = randomHex();
     const view: AccountView = {
       account_id: accountId, generation, provider, issuer, subject_hash: located.hash,
-      profile: { name, displayName }, deleted: false, deletion_verifier: verifiers.primary,
-      spare_verifier: verifiers.spare, installation_count: 0, log_count: 0, targets_by_profile: { [name]: [] },
-      credential_issued_at: issuedAt, realm: realmOf(env), epoch: 0, apple_deleted: false, target_revision: 0,
+      profile: { name, displayName }, deleted: false, deletion_verifier: '',
+      spare_verifier: '', installation_count: 0, log_count: 0, targets_by_profile: { [name]: [] },
+      credential_issued_at: 0, realm: realmOf(env), epoch: 0, apple_deleted: false, target_revision: 0,
       consent_cutoff: subjectRow?.consent_cutoff ?? null,
     };
     const created = await accountOp<{ ok: boolean; reason?: string; account?: AccountView }>(env, accountId, { op: 'create', realm: realmOf(env), view });
     if (!created.ok || !created.account) continue;
     const indexed = await mutate<string, 'ok'>(env.CALIB, `${prefix(env)}/profile/${name}`, (current) => current ? stop('ok') : store(accountId, 'ok'));
     if (!indexed.ok) continue;
-    const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+    const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
       if (current?.apple_deleted) return stop('lost');
+      if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
       if (bound && !bindingHolds(current, bound)) return stop('lost');
       if (!bound && current?.account_id) return stop('lost');
       if (!bound && (current?.generation ?? 0) + 1 !== generation) return stop('lost');
       return store(rememberSubject(current, { account_id: accountId, generation, apple_deleted: false }), 'ok');
     });
-    if (!linked.ok) continue;
+    if (!linked.ok) {
+      if (linked.reason === 'covered') return reply({ error: 'reauthorization' }, 401);
+      continue;
+    }
     return issueInstallation(env, created.account, publicKey, issuedAt, verifiers, authorizedAt);
   }
   return storageFailed();
