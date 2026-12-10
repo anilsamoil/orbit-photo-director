@@ -243,11 +243,25 @@ export function pickTargetAtTap(
   if (!nearest) return null;
   const winId = (nearest.properties as Record<string, unknown>).target_id;
   const group = winId != null ? points.filter((feature) => feature.properties!.target_id === winId) : [nearest];
-  const merged: Record<string, unknown> = { ...(nearest.properties as Record<string, unknown>) };
+  const distanceOf = (feature: PointHit): number => {
+    const lngLat = feature.geometry.coordinates as [number, number];
+    const projected = project(lngLat);
+    return (projected.x - tap.x) ** 2 + (projected.y - tap.y) ** 2;
+  };
+  let chosen: PointHit | null = (nearest.properties as Record<string, unknown>).has_pass === true ? nearest : null;
+  let chosenDistance = chosen ? nearestD : Infinity;
+  for (const feature of group) {
+    if ((feature.properties as Record<string, unknown>).has_pass !== true || feature === chosen) continue;
+    const distance = distanceOf(feature);
+    if (!chosen || distance < chosenDistance) {
+      chosen = feature;
+      chosenDistance = distance;
+    }
+  }
+  const merged: Record<string, unknown> = { ...((chosen ?? nearest).properties as Record<string, unknown>) };
   let hasPass = merged.has_pass === true;
   let isPersonal = merged.is_personal === true;
   for (const feature of group) {
-    if (feature === nearest) continue;
     const props = feature.properties as Record<string, unknown>;
     for (const [key, value] of Object.entries(props)) {
       if (!STATIC_PIN_KEYS.has(key) || value === undefined || value === null || merged[key] != null) continue;
