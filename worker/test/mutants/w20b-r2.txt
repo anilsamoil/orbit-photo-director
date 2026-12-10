@@ -1,11 +1,11 @@
 W-20 part (b) r2 mutant run, refreshed at the r4 head. Each patch applies to that source, the command goes red, and the source restores green.
 
-device-auth.ts clean blob: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
-device-account.ts clean blob: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
 
 ## rule 1 deletion acceptance waits for the fence
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 5f07990c8976556bc3a07d4b12d33899fb6ab650
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects a deletion retry that changes the primary key' --reporter=verbose
 patch:
@@ -21,7 +21,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
  }
  
  async function continueDeletion(env: DeviceEnv, job: DeletionJob, jobKey: string, digest: string): Promise<Response> {
-failing assertion: test/device-auth.test.ts:1855 expect(claimed.response.status).toBe(503);
+failing assertion: test/device-auth.test.ts:1931 expect(claimed.response.status).toBe(503);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -31,7 +31,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## rule 2 assertion purpose must match the route
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: f7bdb728bc581dc4902401a9789356711a040677
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects an assertion whose signed counter or purpose' --reporter=verbose
 patch:
@@ -46,7 +46,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    const message = [parsed.challenge_id, device.tokenHash, request.method, `${url.pathname}${url.search}`, await sha256Hex(body), String(parsed.counter), purpose].join('\n');
    if (!await verifyP256(device.installation.public_key, message, parsed.signature)) return empty(401);
    const challengeKey = `${prefix(env)}/challenge/${await sha256Hex(parsed.challenge_id)}`;
-failing assertion: test/device-auth.test.ts:1649 expect(wrongPurpose.status).toBe(401);
+failing assertion: test/device-auth.test.ts:1669 expect(wrongPurpose.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -56,7 +56,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## rule 3 a Google code cannot open the replacement generation
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: c7fa94d64a1b30bb136cdb32bfc9f392281920eb
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'binds a Google code to the subject generation' --reporter=verbose
 patch:
@@ -102,7 +102,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## rule 4 Apple enrollment refuses before calling Apple
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 0d38bc5a0de3399928cd985cf206103a20ac6fd2
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses Apple enrollment when the client secret' --reporter=verbose
 patch:
@@ -117,7 +117,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    const incoming = await verifyAppleIdentity(body.identity_token, env);
    if (!incoming) return reply({ error: 'rejected' }, 401);
    const sessionKey = `${prefix(env)}/apple/${await sha256Hex(body.session_id)}`;
-failing assertion: test/device-auth.test.ts:1737 expect(response.status).toBe(503);
+failing assertion: test/device-auth.test.ts:1811 expect(response.status).toBe(503);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -127,7 +127,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## rule 5 Apple event time is normalized from seconds
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: a8fd309a7197c94d0764daf4f70f6af0afd7fbf9
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'applies an older Apple event only to installations' --reporter=verbose
 patch:
@@ -153,7 +153,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## rule 6 an uncommitted installation cannot open a session
 file: worker/src/device-account.ts
-clean: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
 mutated: 111060ce30f74b06d41ddddc227bd974672c91de
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'reconciles an uncommitted installation' --reporter=verbose
 patch:
@@ -169,7 +169,7 @@ diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
      if (installation.provider_revoked) return 'provider';
      return { admitted: { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name }, profile: state.view.profile };
    }
-failing assertion: test/device-auth.test.ts:1714 expect(denied.status).toBe(401);
+failing assertion: test/device-auth.test.ts:1745 expect(denied.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -179,7 +179,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 412 deletion is rejected when retirement is refused
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 063368baa0fb3add19f87f5cd4289c1928b261a9
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects deletion when the account gate refuses retirement' --reporter=verbose
 patch:
@@ -205,7 +205,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 412 a Google code is consumed before provisioning
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 5d1f432c6597402103ef0227aa3cc2271169f2c2
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'does not issue another installation when a consumed code' --reporter=verbose
 patch:
@@ -221,7 +221,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    });
    if (!consumed.ok || !subject) return reply({ error: consumed.ok ? 'rejected' : consumed.reason === 'expired' ? 'expired' : 'rejected' }, 401);
    return createAccount(env, 'google', issuer, subject, displayName, verifiers, proof.publicKey, Date.now(), null, { accountId: boundAccount, generation }, null);
-failing assertion: test/device-auth.test.ts:380 expect(second.status).toBe(401);
+failing assertion: test/device-auth.test.ts:395 expect(second.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)

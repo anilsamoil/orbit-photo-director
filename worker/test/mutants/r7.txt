@@ -1,11 +1,11 @@
 W-20 r7 mutants re-proved at the r4 head. Each patch applies to that source, the command goes red, and the source restores green.
 
-device-auth.ts clean blob: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
-device-account.ts clean blob: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
 
 ## r7 unfenced tombstone ignores the reserved generation
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: db0375185bbe7e644da3ddb8592c3d6a28f6cc9b
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses an unfenced tombstone at the reserved generation' --reporter=verbose
 patch:
@@ -32,7 +32,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## r7 delayed settlement overwrites a newer tombstone
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: dad67c1fc8c9caec1896f8b7251a0f9421178c80
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'leaves a newer unbound tombstone' --reporter=verbose
 patch:
@@ -64,7 +64,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## r7 target If-Match uses the list parser
 file: worker/src/device-account.ts
-clean: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
 mutated: 037888c21d2f24109cf7a0755d8a00bbe86fde9c
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'requires If-Match and compares validators' --reporter=verbose
 patch:
@@ -82,7 +82,7 @@ diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
    const stored = etagValue(current);
    return Boolean(offered && stored && !offered.weak && offered.tag === stored.tag);
  }
-failing assertion: test/device-auth.test.ts:1201 expect(trailingComma.status).toBe(412);
+failing assertion: test/device-auth.test.ts:1221 expect(trailingComma.status).toBe(412);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)

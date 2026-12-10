@@ -1719,6 +1719,17 @@ describe('device access', () => {
       return view?.view?.profile?.name === other.body!.profile.name && view.view.deleted === true;
     });
     expect(otherDeleted).toBe(false);
+    const fenced = accounts.dumps().find((dump) => dump.get('deletion-binding'));
+    const binding = fenced?.get('deletion-binding') as { receipt_hash: string; attempt_digest: string };
+    const fencedAccount = fenced?.get('account') as { view: { account_id: string; generation: number; deletion_verifier: string } };
+    const mismatch = await env.DEVICE_ACCOUNTS!.get(env.DEVICE_ACCOUNTS!.idFromName(`_fx:${fencedAccount.view.account_id}`)).fetch('https://account.internal/', {
+      method: 'POST', body: JSON.stringify({
+        op: 'retire', digest: fencedAccount.view.deletion_verifier, generation: fencedAccount.view.generation,
+        receiptHash: 'f'.repeat(64), attemptDigest: binding.attempt_digest, deviceId: 'other-receipt',
+      }),
+    });
+    expect(((await mismatch.json()) as { ok: boolean }).ok).toBe(false);
+    expect((accounts.dumps().find((dump) => dump.get('deletion-binding'))?.get('deletion-binding') as { receipt_hash: string }).receipt_hash).toBe(binding.receipt_hash);
   });
 
   it('reconciles an uncommitted installation and does not leave it live', async () => {

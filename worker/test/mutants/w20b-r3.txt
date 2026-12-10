@@ -1,11 +1,11 @@
 W-20 part (b) r3 mutant run, refreshed at the r4 head. The seconds cutoff is split into precision and skew. Each patch applies to that source, the command goes red, and the source restores green.
 
-device-auth.ts clean blob: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
-device-account.ts clean blob: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
 
 ## 1 receipt status is not acceptance before the fence
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: de6dc2dedc952d0d88b91e35d937ba546dfd9cef
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects a deletion retry that changes the primary key' --reporter=verbose
 patch:
@@ -21,7 +21,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    return reply({ status: 'retired', accepted_at: acceptance.accepted_at });
  }
  
-failing assertion: test/device-auth.test.ts:1864 expect(await early.json()).toEqual({ status: 'claimed' });
+failing assertion: test/device-auth.test.ts:1934 expect(await early.json()).toEqual({ status: 'claimed' });
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)
@@ -31,7 +31,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 2a consent second precision covers the following partial second
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 2ab45509b3c5c168f9dbf3c47f4407b6a510009f
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'covers a same-second authorization' --reporter=verbose
 patch:
@@ -57,7 +57,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 2b consent clock skew covers a nonce just past the reported second
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: cc8216ee61ba288d6b0ae01aa4a9c9ede236a07e
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'covers a same-second authorization' --reporter=verbose
 patch:
@@ -83,8 +83,8 @@ Tests  1 passed | 59 skipped (60)
 
 ## 3 a covered enrollment is rejected before it commits
 file: worker/src/device-account.ts
-clean: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
-mutated: 2727fb1cffba2b466b693bfb2b7d2d1a8f40ada5
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: fb004c008db23f4cc38ee93a9b5868d6fe8c5188
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'keeps a covered in-flight Apple enrollment' --reporter=verbose
 patch:
 diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
@@ -113,20 +113,20 @@ diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
 -      this.save(state);
 -      return { ok: false as const, reason: 'reauthorization' as const };
 -    }
-     if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
-     if (state.view.installation_count === 0) {
-       if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
-failing assertion: test/device-auth.test.ts:2011 expect(enrolled.status).toBe(401);
+     const authorizedAt = typeof body.authorizedAt === 'number' ? body.authorizedAt : null;
+     if (state.view.credential_issued_at > 0 && authorizedAt !== null && authorizedAt < state.view.credential_issued_at) {
+       delete state.installations[installation.device_id];
+failing assertion: test/device-auth.test.ts:2025 expect(enrolled.status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
-Tests  1 failed | 59 skipped (60)
+Tests  1 failed | 62 skipped (63)
 green: exit 0
 Test Files  1 passed (1)
-Tests  1 passed | 59 skipped (60)
+Tests  1 passed | 62 skipped (63)
 
 ## 4 a flat Apple event claim is rejected
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 5e44c63b664f4897f9329bd60944486501fa3da7
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'applies an Apple consent withdrawal' --reporter=verbose
 patch:
@@ -143,7 +143,7 @@ diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
    const events = payload.events;
    if (!events || typeof events !== 'object' || Array.isArray(events)) return null;
    const event = events as Record<string, unknown>;
-failing assertion: test/device-auth.test.ts:829 expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: flat }), 'POST')).status).toBe(401);
+failing assertion: test/device-auth.test.ts:844 expect((await call('/d/provider/apple/notifications', { 'content-type': 'application/json' }, JSON.stringify({ payload: flat }), 'POST')).status).toBe(401);
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 59 skipped (60)

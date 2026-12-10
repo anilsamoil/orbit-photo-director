@@ -1,0 +1,110 @@
+W-20 part (b) r5 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
+
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
+
+## 1 an older Apple nonce cannot commit after the newer credential
+file: worker/src/device-account.ts
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: 4573973fbb4cf429d0083c60fe1203447ce2661a
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects an older Apple nonce after the newer credential' --reporter=verbose
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -232,12 +232,6 @@
+       this.save(state);
+       return { ok: false as const, reason: 'reauthorization' as const };
+     }
+-    const authorizedAt = typeof body.authorizedAt === 'number' ? body.authorizedAt : null;
+-    if (state.view.credential_issued_at > 0 && authorizedAt !== null && authorizedAt < state.view.credential_issued_at) {
+-      delete state.installations[installation.device_id];
+-      this.save(state);
+-      return { ok: false as const, reason: 'stale' as const };
+-    }
+     if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
+     if (state.view.installation_count === 0) {
+       if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
+failing assertion: test/device-auth.test.ts:2133 expect(older.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 62 skipped (63)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 62 skipped (63)
+
+## 2 withdrawal during conditional binding leaves the subject unbound
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: 1e957db1574ce0621efd65595a8312415bed0fb6
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'keeps the subject unbound when withdrawal lands' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -587,7 +587,6 @@
+     if (!indexed.ok) continue;
+     const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
+       if (current?.apple_deleted) return stop('lost');
+-      if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
+       if (bound && !bindingHolds(current, bound)) return stop('lost');
+       if (!bound && current?.account_id) return stop('lost');
+       if (!bound && (current?.generation ?? 0) + 1 !== generation) return stop('lost');
+failing assertion: test/device-auth.test.ts:2180 expect((JSON.parse(records.get(subjectKey!)!.body) as { account_id: string | null }).account_id).toBeNull();
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 62 skipped (63)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 62 skipped (63)
+
+## 3 an empty deletion digest is rejected
+file: worker/src/device-account.ts
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: d428665fbf6c22559a443fc0a2c445b5ff877f8f
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects an empty deletion digest' --reporter=verbose
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -364,7 +364,6 @@
+       const state = this.state();
+       if (!state) return { ok: false as const };
+       const digest = body.digest;
+-      if (!digest64(digest) || !digest64(state.view.deletion_verifier)) return { ok: false as const };
+       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
+       const stored = this.deletionBinding();
+       const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
+failing assertion: test/device-auth.test.ts:2210 expect(((await (await retire()).json()) as { ok: boolean }).ok).toBe(false);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 62 skipped (63)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 62 skipped (63)
+
+## 4 a different receipt does not replace the stored fence
+file: worker/src/device-account.ts
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: 6c556dcd3edd6bbf05d9a2deea23f383ba66d129
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'claims one deletion receipt' --reporter=verbose
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -374,7 +374,6 @@
+         }
+         : null;
+       if (state.view.deleted) {
+-        if (binding && stored && !this.sameDeletion(stored, body)) return { ok: false as const, reason: 'conflict' as const };
+         if (binding && !stored) this.store.put('deletion-binding', binding);
+         return {
+           ok: true as const, already: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
+failing assertion: test/device-auth.test.ts:1731 expect(((await mismatch.json()) as { ok: boolean }).ok).toBe(false);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 62 skipped (63)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 62 skipped (63)
+

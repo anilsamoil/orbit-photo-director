@@ -1,11 +1,11 @@
 W-20 part (b) r4 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
 
-device-auth.ts clean blob: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
-device-account.ts clean blob: a5ab99a19c0cc6b10384af3fa8b658ce98d3104d
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
 
 ## 1 receipt status after the fence is accepted before settlement
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: 6f5166863a4f7acedb061fb99c5c33252771bb5b
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'resumes a deletion after the fence' --reporter=verbose
 patch:
@@ -33,7 +33,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 2 a covered unbound subject is not provisioned
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: e9278f4c618027e200cbd64b7b4d3b2742ff64f0
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'covers a same-second authorization' --reporter=verbose
 patch:
@@ -58,7 +58,7 @@ Tests  1 passed | 59 skipped (60)
 
 ## 3 an invalid notification signature does not withdraw access
 file: worker/src/device-auth.ts
-clean: 7f68d401fe1b86d0f405d028b9fdd8724da3efd1
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
 mutated: e176dc0db5fa886fa8014b8d797b4ae4da84b504
 command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'applies an Apple consent withdrawal' --reporter=verbose
 patch:
