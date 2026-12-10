@@ -69,7 +69,7 @@ func unchangedVersionRefreshesTargets() async throws {
   }
 }
 
-@Test("a missing field in a download leaves the healthy plan, and a bad hash, path, or older version does too")
+@Test("a missing field serves the baseline and keeps the file, and a bad hash, path, or older version leaves the recovered plan")
 func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -88,9 +88,11 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   object["artifacts"] = artifacts
   let missingManifest = try JSONSerialization.data(withJSONObject: object)
   await transport.prepare(PublishedFixture(version: current.version, manifest: missingManifest, artifacts: current.artifacts, paths: current.paths, profile: current.profile), account: account, profile: profile)
+  let preserved = try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account)))
   let missing = try await engine.sync(.foreground)
   #expect(missing == .rejected(reason: "missing-field:artifacts.track", updateNeeded: true, activation: try await opened.store.activation().token))
-  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == preserved)
 
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.diagnostic(for: account, activation: try await reopened.activation().token) == nil)
@@ -98,9 +100,11 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   let diagnostic = try #require(try await reopened.diagnostic(for: account, activation: try await reopened.activation().token))
   #expect(diagnostic.reason == "missing-field:artifacts.track")
   #expect(diagnostic.updateNeeded)
-  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token)?.plan.version == current.version)
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
+  #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == preserved)
   await transport.prepare(current, account: account, profile: profile)
   #expect(try await engine.sync(.foreground) == .unchanged(current.version, activation: try await opened.store.activation().token))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 
   var badTrack = knownTrack
   badTrack[0] ^= 0xff

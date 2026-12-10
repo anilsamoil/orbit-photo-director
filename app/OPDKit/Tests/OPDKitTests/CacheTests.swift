@@ -109,7 +109,7 @@ func liveSnapshotStaysStableAcrossADamagedFile() async throws {
   if case .document(let document) = try await opened.store.profile(account: account, profile: profile, activation: try await opened.store.activation().token) {
     #expect(document.bytes == profileBody(["dock"]))
   } else {
-    Issue.record("the snapshot profile was not the installed generation")
+    Issue.record("the snapshot profile was not the installed plan")
   }
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.artifacts["track"] == knownTrack)
   corruptTrack(in: opened.url, account: account, version: second.version.rawValue)

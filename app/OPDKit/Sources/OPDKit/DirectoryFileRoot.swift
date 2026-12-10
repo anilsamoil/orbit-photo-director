@@ -176,6 +176,10 @@ private enum FileIO {
     defer { _ = close(parent) }
     let name = parts.last ?? "file"
     let temporary = AccountLayout.hiddenTemp()
+    let parentPath = parts.dropLast().joined(separator: "/")
+    let tempPath = parentPath.isEmpty ? temporary : "\(parentPath)/\(temporary)"
+    LiveTemps.shared.claim(tempPath, LiveTemps.writer)
+    defer { LiveTemps.shared.release(tempPath, LiveTemps.writer) }
     let fd = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
     if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
     var ok = false
@@ -503,9 +507,11 @@ private enum FileIO {
           }
         }
       }
-      _ = unlinkat(parent, name, AT_REMOVEDIR)
-    } else {
-      _ = unlinkat(parent, name, 0)
+      if unlinkat(parent, name, AT_REMOVEDIR) != 0, errno != ENOENT {
+        throw StoreFailure.io("unlink")
+      }
+    } else if unlinkat(parent, name, 0) != 0, errno != ENOENT {
+      throw StoreFailure.io("unlink")
     }
   }
 

@@ -364,8 +364,18 @@ func signOutRetriesTheTrashBarrier() async throws {
       synced.withLock { $0 = true }
     }
   }
+  let record = try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.signOutRecord)) as? [String: Any]
+  let destination = try #require(record?["destination"] as? String)
+  let seen = Mutex<Set<String>>([])
+  opened.root.probe.set { event in
+    if case .syncedDirectory(let path) = event {
+      seen.withLock { $0.insert(path) }
+    }
+  }
   try await opened.store.clearActiveSession()
-  #expect(synced.withLock { $0 })
+  #expect(seen.withLock { $0.contains(AccountLayout.trashDirectory) })
+  #expect(seen.withLock { $0.contains(AccountLayout.accounts) })
+  #expect(try opened.root.exists(destination) == false)
   #expect(try opened.root.exists(AccountLayout.accountDirectory(account)) == false)
 }
 
@@ -406,6 +416,11 @@ func coldDecodeIgnoresAnotherProfile() async throws {
   #expect(served.plan.version == fixture.version)
   #expect(served.artifacts["track"] == knownTrack)
   #expect(served.artifacts["profiles/beta/passes"] == nil)
+  #expect(served.plan.artifactSHA256["profiles/beta/passes"] == nil)
+  #expect(served.plan.artifactSHA256["track"] != nil)
+  let manifestText = String(decoding: served.plan.manifestBytes, as: UTF8.self)
+  #expect(!manifestText.contains("beta"))
+  #expect(manifestText.contains("track"))
 }
 
 @Test("a removal leaves the sealed file in place")
@@ -478,6 +493,9 @@ func freshStoreFsyncsAfterAPostRenameDirectorySyncFailure() async throws {
       synced.withLock { $0 = true }
     }
   }
+  #expect(try await engine.sync(.foreground) == .unchanged(newer.version, activation: try await opened.store.activation().token))
+  #expect(synced.withLock { $0 })
+  synced.withLock { $0 = false }
   let fresh = PlanStore(root: opened.root, clock: opened.clock)
   try await fresh.setActiveSession(account: account, profile: profile, revision: "1")
   let freshEngine = SyncEngine(store: fresh, transport: transport)
@@ -620,4 +638,216 @@ func accessDeniedPlanServesTheBaseline() async throws {
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
   await transport.prepare(newer, account: account, profile: profile)
   #expect(try await engine.sync(.timer) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: token))
+}
+
+@Test("selecting an older revision after an activation advance serves the baseline")
+func olderRevisionAfterActivationStaysFenced() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let other = try requireAccount("other")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "2")
+  try await opened.store.setActiveSession(account: other, profile: profile, revision: "1")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try opened.root.exists(AccountLayout.planFile(account)))
+  let reopened = PlanStore(root: opened.root, clock: opened.clock)
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
+  #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == fixture.version)
+  try opened.root.write(Data("nope".utf8), to: AccountLayout.fenceFile(account))
+  #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
+}
+
+@Test("a suspended store cannot replace a revision another store already installed")
+func suspendedStoreCannotUndoARevisionChange() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  let otherTransport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  await otherTransport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  let other = PlanStore(root: opened.root, clock: opened.clock)
+  let otherEngine = SyncEngine(store: other, transport: otherTransport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.armManifestHold()
+  let suspended = Task { try await engine.sync(.timer) }
+  while await !transport.isManifestHeld() { await Task.yield() }
+  try await other.setActiveSession(account: account, profile: profile, revision: "2")
+  #expect(try await otherEngine.sync(.foreground) == .installed(fixture.version, activation: try await other.activation().token))
+  await transport.releaseManifest()
+  let outcome = try await suspended.value
+  #expect(outcome == .rejected(reason: "stale-revision", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == fixture.version)
+  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await other.readPlan(for: account, activation: try await other.activation().token) == nil)
+}
+
+@Test("a sealed version and floor that disagree are invalid in both directions")
+func sealedFloorDisagreementIsInvalidBothWays() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let low = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let high = try publishedPlan(version: "20261203T120200Z", profile: profileBody(["reef"]))
+  let between = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let above = try publishedPlan(version: "20261203T120300Z", profile: profileBody(["pier"]))
+  func seal(_ plan: PublishedFixture, floor: String) throws -> Data {
+    var bodies: [(String, Data)] = []
+    for path in plan.paths { bodies.append((path, try #require(plan.artifacts[path]))) }
+    return try PlanCodec.file(
+      account: account.rawValue, profile: profile.rawValue, revision: "1", removals: [], floor: floor,
+      payload: PlanCodec.payload(manifest: plan.manifest, profile: plan.profile, artifacts: bodies)
+    )
+  }
+  let transport = FixtureTransport()
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(try seal(high, floor: low.version.rawValue), to: AccountLayout.planFile(account))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == high.version)
+  await transport.prepare(between, account: account, profile: profile)
+  #expect(try await engine.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await opened.store.activation().token))
+  await transport.prepare(above, account: account, profile: profile)
+  #expect(try await engine.sync(.timer) == .installed(above.version, activation: try await opened.store.activation().token))
+  try opened.root.write(try seal(low, floor: high.version.rawValue), to: AccountLayout.planFile(account))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == high.version)
+  await transport.prepare(between, account: account, profile: profile)
+  #expect(try await engine.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await opened.store.activation().token))
+}
+
+@Test("a readable floor survives a broken payload and a foreign account floor is ignored")
+func payloadFailureKeepsThisAccountsFloor() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let broken = try PlanCodec.file(
+    account: account.rawValue, profile: profile.rawValue, revision: "1", removals: [], floor: fixture.version.rawValue,
+    payload: Data([0, 0, 0, 8])
+  )
+  try opened.root.write(broken, to: AccountLayout.planFile(account))
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
+  let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  await transport.prepare(newer, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  #expect(try await engine.sync(.foreground) == .installed(newer.version, activation: try await opened.store.activation().token))
+  let foreign = try PlanCodec.file(
+    account: "other", profile: profile.rawValue, revision: "1", removals: [], floor: "20261203T120300Z",
+    payload: PlanCodec.payload(manifest: fixture.manifest, profile: fixture.profile, artifacts: [])
+  )
+  try opened.root.write(foreign, to: AccountLayout.planFile(account))
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == nil)
+}
+
+@Test("a failed sign-out journal leaves the session and the account directory in place")
+func signOutJournalFailureKeepsTheSession() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(Data("plan".utf8), to: AccountLayout.planFile(account))
+  opened.root.probe.set { event in
+    if case .bytes(let path) = event, path == AccountLayout.signOutRecord { throw StoreFailure.io("fsync") }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.clearActiveSession()
+  }
+  #expect(try await opened.store.activation().accountID == account)
+  #expect(try opened.root.exists(AccountLayout.accountDirectory(account)))
+  opened.root.probe.set(nil)
+  try await opened.store.clearActiveSession()
+  #expect(try await opened.store.activation().accountID == nil)
+  #expect(try opened.root.exists(AccountLayout.accountDirectory(account)) == false)
+}
+
+@Test("a cached sign-out does not trash a directory published after it")
+func cachedSignOutDoesNotTrashANewDirectory() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  opened.root.probe.set { event in
+    if case .syncedDirectory(let path) = event, path == AccountLayout.trashDirectory { throw StoreFailure.io("fsync") }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.clearActiveSession()
+  }
+  opened.root.probe.set(nil)
+  let replacement = PlanStore(root: opened.root, clock: opened.clock)
+  let replacementTransport = FixtureTransport()
+  await replacementTransport.prepare(fixture, account: account, profile: profile)
+  let replacementEngine = SyncEngine(store: replacement, transport: replacementTransport)
+  try await replacement.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(try await replacementEngine.sync(.foreground) == .installed(fixture.version, activation: try await replacement.activation().token))
+  try await opened.store.clearActiveSession()
+  #expect(try await replacement.readPlan(for: account, activation: try await replacement.activation().token)?.plan.version == fixture.version)
+}
+
+@Test("a sweep during the writer temp cannot remove that temp")
+func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let first = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
+  let transport = FixtureTransport()
+  await transport.prepare(first, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  await transport.prepare(second, account: account, profile: profile)
+  let entered = Mutex(false)
+  let release = Mutex(false)
+  opened.root.probe.set { event in
+    if case .bytes(let path) = event, AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? "")) {
+      entered.withLock { $0 = true }
+      while !release.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.01) }
+    }
+  }
+  let other = PlanStore(root: opened.root, clock: opened.clock)
+  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  let sweep = Task {
+    while !entered.withLock({ $0 }) { await Task.yield() }
+    _ = try await other.admitSync()
+    release.withLock { $0 = true }
+  }
+  #expect(try await engine.sync(.timer) == .installed(second.version, activation: try await opened.store.activation().token))
+  try await sweep.value
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == second.version)
 }

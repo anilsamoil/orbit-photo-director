@@ -207,7 +207,7 @@ func syncDefersWithoutStorageOrASession() async throws {
   defer { try? FileManager.default.removeItem(at: url) }
   let gate = StorageGate(false)
   let root = DirectoryFileRoot(root: url, availability: gate)
-  let sentinel = url.appendingPathComponent("accounts/acct/staging/partial/manifest.json")
+  let sentinel = url.appendingPathComponent("accounts/acct/extra.txt")
   try FileManager.default.createDirectory(at: sentinel.deletingLastPathComponent(), withIntermediateDirectories: true)
   try Data("keep".utf8).write(to: sentinel)
   let clock = ManualClock(epoch)
