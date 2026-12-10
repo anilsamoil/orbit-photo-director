@@ -129,6 +129,15 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.withLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
   }
 
+  func withFileLock(_ relative: String, _ body: () throws -> Void) throws {
+    try FileIO.withFileLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
+  }
+
+  func writeInPlace(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
+    try requireWritable()
+    try FileIO.writeInPlace(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
+  }
+
   func remove(_ relative: String) throws {
     try requireWritable()
     try probe.emit(.beforeRemove(relative))
@@ -201,6 +210,22 @@ private enum FileIO {
     try probe.emit(.afterRename(relative))
   }
 
+  static func writeInPlace(rootFD: Int32, relative: String, data: Data, probe: DiskProbe, maximumBytes: Int) throws {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
+    defer { _ = close(parent) }
+    let name = parts.last ?? "file"
+    let fd = openat(parent, name, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
+    defer { _ = close(fd) }
+    try protect(fd, relative, probe)
+    try probe.emit(.bytes(relative))
+    try writeAll(fd, data, maximumBytes: maximumBytes)
+    if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedFile(relative))
+    if fsync(parent) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
+  }
+
   static func read(rootFD: Int32, relative: String, maximumBytes: Int) throws -> Data {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
@@ -268,6 +293,19 @@ private enum FileIO {
     guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return }
     guard (info.st_mode & S_IFMT) == S_IFREG else { return }
     if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
+  }
+
+  static func withFileLock(rootFD: Int32, relative: String, body: () throws -> Void) throws {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
+    defer { _ = close(parent) }
+    let name = parts.last ?? "lock"
+    let fd = openat(parent, name, O_CREAT | O_RDWR | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "lock") }
+    defer { _ = close(fd) }
+    if flock(fd, LOCK_EX) != 0 { throw StoreFailure.io("lock") }
+    defer { _ = flock(fd, LOCK_UN) }
+    try body()
   }
 
   static func withLock(rootFD: Int32, relative: String, body: () throws -> Void) throws {
@@ -502,8 +540,8 @@ private enum FileIO {
           _ = closedir(dir)
           let childFD = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
           if childFD >= 0 {
+            defer { _ = close(childFD) }
             for child in nested { try removeEntry(childFD, child) }
-            _ = close(childFD)
           }
         }
       }

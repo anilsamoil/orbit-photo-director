@@ -101,7 +101,7 @@ func reopenedStoreInstallsTheNextPlan() async throws {
   let second = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
   await transport.prepare(second, account: account, profile: profile)
   #expect(try await again.sync(.timer) == .installed(second.version, activation: try await reopened.activation().token))
-  #expect(!FileManager.default.fileExists(atPath: opened.url.appendingPathComponent("old-plan-directory").path))
+  #expect(try opened.root.children(AccountLayout.accountDirectory(account)).contains("plan.bin"))
 }
 
 @Test("selecting beta installs that profile document and does not serve alpha")
@@ -448,7 +448,7 @@ func duplicateManifestKeysLeaveTheVerifiedPlan() async throws {
 }
 
 @Test("a damaged plan file serves the baseline")
-func wrongPointerDoesNotDeleteTheVerifiedGeneration() async throws {
+func damagedPlanFileServesTheBaseline() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
   let account = try requireAccount("acct")
@@ -673,7 +673,7 @@ func sealWithoutTheSelectedProfileIsNotLive() async throws {
 }
 
 @Test("an extra file is not served as the plan")
-func orphanGenerationIsNotServed() async throws {
+func extraFileIsNotThePlan() async throws {
   let opened = try OpenedStore.make()
   defer {
     opened.root.probe.set(nil)

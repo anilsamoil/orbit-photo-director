@@ -19,11 +19,17 @@ public enum AccountLayout {
     "\(accountDirectory(account))/plan.bin"
   }
 
-  static func fenceFile(_ account: AccountID) -> String {
-    "\(accountDirectory(account))/fence.json"
+  static func authorizationRecord(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).json"
   }
 
-  static let signOutRecord = "sign-out.json"
+  static func authorizationLock(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).lock"
+  }
+
+  static func signOutRecord(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).signout.json"
+  }
 
   static let trashDirectory = "trash"
 

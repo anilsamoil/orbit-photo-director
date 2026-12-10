@@ -102,7 +102,21 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
   #expect(diagnostic.updateNeeded)
   #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
   #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == preserved)
+  var hiddenTrack = knownTrack
+  hiddenTrack[0] ^= 0xff
+  var hiddenArtifacts = current.artifacts
+  hiddenArtifacts["v/\(current.version.rawValue)/track.json"] = hiddenTrack
+  await transport.prepare(
+    PublishedFixture(version: current.version, manifest: current.manifest, artifacts: hiddenArtifacts, paths: current.paths, profile: current.profile),
+    account: account,
+    profile: profile
+  )
+  let hidden = try await engine.sync(.foreground)
+  #expect(hidden == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try Data(contentsOf: opened.url.appendingPathComponent(AccountLayout.planFile(account))) == preserved)
   await transport.prepare(current, account: account, profile: profile)
+  opened.clock.advance(by: 120)
   #expect(try await engine.sync(.foreground) == .unchanged(current.version, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 

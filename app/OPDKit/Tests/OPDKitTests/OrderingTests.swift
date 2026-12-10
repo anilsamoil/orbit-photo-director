@@ -60,7 +60,7 @@ func overlappingAttemptsKeepTheLaterProfile() async throws {
 }
 
 @Test("a damaged plan file does not wipe the other account")
-func badCurrentPointerStaysInsideOneAccount() async throws {
+func damagedPlanStaysInsideOneAccount() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
   let first = try requireAccount("acct")
