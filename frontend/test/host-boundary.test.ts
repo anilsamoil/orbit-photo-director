@@ -228,10 +228,26 @@ describe('host boundary', () => {
     const slots = globalThis as { __opdNativeFetch?: unknown; __opdAdapterTransport?: unknown };
     expect(slots.__opdNativeFetch).toBeUndefined();
     expect(slots.__opdAdapterTransport).toBeUndefined();
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')]).toBeUndefined();
+    for (const symbol of Object.getOwnPropertySymbols(globalThis)) {
+      const value = (globalThis as Record<symbol, { native?: unknown; current?: unknown }>)[symbol];
+      expect(typeof value?.native).not.toBe('function');
+      expect(typeof value?.current).not.toBe('function');
+    }
     const port = installedHost() as unknown as Record<symbol, unknown>;
     expect(port[Symbol.for('opd.setAdapterTransport')]).toBeUndefined();
     expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
     expect(port[Symbol.for('opd.readNativeFetch')]).toBeUndefined();
+    const slot = (globalThis as { process?: { getBuiltinModule?: (name: string) => { createRequire: (url: string) => (id: string) => Record<string, unknown> } } }).process?.getBuiltinModule?.('module').createRequire(import.meta.url)('../src/host/adapter-slot.cjs');
+    expect(slot?.native).toBeUndefined();
+    expect(slot?.current).toBeUndefined();
+  });
+
+  it('exposes the adapter capabilities through the installed host', () => {
+    const capabilities = installedHost().capabilities;
+    expect(capabilities?.has('plans.v1') ?? false).toBe(true);
+    expect(capabilities.has('tiles.v1')).toBe(true);
+    expect(capabilities.has('kind')).toBe(false);
   });
 
   it('delivers a request to the recorder after the host is reinstalled', async () => {

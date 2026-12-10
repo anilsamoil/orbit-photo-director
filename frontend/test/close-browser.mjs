@@ -59,15 +59,16 @@ function beginClientClose(browser) {
 }
 
 async function graceful(session) {
-  const client = beginClientClose(session.browser);
   const server = session.server;
   const child = server?.process?.();
   if (child) {
-    if (typeof server.close === 'function') begin(() => server.close());
-    const status = await whenExited(child);
+    // A full pipe keeps the browser alive until the grace timer kills it.
     releaseStdio(child);
-    return status;
+    beginClientClose(session.browser);
+    if (typeof server.close === 'function') begin(() => server.close());
+    return await whenExited(child);
   }
+  const client = beginClientClose(session.browser);
   if (server && typeof server.close === 'function') {
     await Promise.all([client, Promise.resolve().then(() => server.close())]);
     return 'closed';

@@ -23,37 +23,62 @@ import type { Host, TileLayerId } from './types';
 
 type Transport = (input: string, init?: RequestInit) => Promise<unknown>;
 
-const ADAPTER_STATE = Symbol.for('opd.adapterState');
+type AdapterSlot = {
+  bind(fetchImpl: Transport): void;
+  call(input: string, init?: RequestInit): Promise<unknown>;
+  replace(next: Transport | null): void;
+};
 
-type AdapterState = { native: Transport; current: Transport };
+function localSlot(): AdapterSlot {
+  let native: Transport | undefined;
+  let current: Transport | undefined;
+  return {
+    bind(fetchImpl) {
+      if (native) return;
+      native = fetchImpl;
+      current = fetchImpl;
+    },
+    call(input, init) {
+      if (!current) throw new Error('installed host has no transport');
+      return current(input, init);
+    },
+    replace(next) {
+      if (!native) throw new Error('installed host has no transport');
+      current = next ?? native;
+    },
+  };
+}
 
-function adapterState(): AdapterState {
-  const holder = globalThis as Record<symbol, AdapterState | undefined>;
-  const existing = holder[ADAPTER_STATE];
-  if (existing) return existing;
+const ownedSlot = localSlot();
+
+function adapterSlot(): AdapterSlot {
+  if (import.meta.env.MODE !== 'test') return ownedSlot;
+  const proc = (globalThis as { process?: { getBuiltinModule?: (name: string) => { createRequire: (url: string) => (id: string) => AdapterSlot } } }).process;
+  const builtin = proc?.getBuiltinModule?.('module');
+  if (!builtin) return ownedSlot;
+  return builtin.createRequire(import.meta.url)('./adapter-slot.cjs');
+}
+
+function bindAdapterFetch(): void {
   const owner = typeof window !== 'undefined' ? window : globalThis;
   const savedFetch = globalThis.fetch;
-  const native: Transport = (input, init) => Reflect.apply(savedFetch, owner, [input, init]) as Promise<unknown>;
-  const created: AdapterState = { native, current: native };
-  holder[ADAPTER_STATE] = created;
-  return created;
+  adapterSlot().bind((input, init) => Reflect.apply(savedFetch, owner, [input, init]) as Promise<unknown>);
 }
 
 const capturedScopes = new WeakMap<CalibPayload, QueueContext>();
 
 export function installAdapterTransport(next: unknown): void {
   if (typeof next !== 'function') throw new TypeError('adapter transport');
-  adapterState().current = next as Transport;
+  adapterSlot().replace(next as Transport);
 }
 
 export function resetAdapterTransport(): void {
-  const state = adapterState();
-  state.current = state.native;
+  adapterSlot().replace(null);
 }
 
 export function dispatchAdapterTransport(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  return adapterState().current(url, init) as Promise<Response>;
+  return adapterSlot().call(url, init) as Promise<Response>;
 }
 
 function queueOnStatus(status: number): boolean {
@@ -159,7 +184,7 @@ function createBrowserHost(): Host {
   request(path, init) {
     const route = classifyRequest(path, init?.method ?? 'GET');
     if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
-    return adapterState().current(path, init) as Promise<Response>;
+    return adapterSlot().call(path, init) as Promise<Response>;
   },
   online(): boolean {
     return typeof navigator === 'undefined' || navigator.onLine !== false;
@@ -199,5 +224,5 @@ function createBrowserHost(): Host {
   return host;
 }
 
-adapterState();
+bindAdapterFetch();
 export const browserHost: Host = createBrowserHost();

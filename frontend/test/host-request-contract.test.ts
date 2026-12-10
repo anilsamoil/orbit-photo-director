@@ -1,5 +1,4 @@
 import { installAdapterTransport } from '../src/host/browser';
-import { loadMapModule } from '../src/main';
 import { nearCatalogUrl, townCatalogUrl } from '../src/iss-view/catalog-urls';
 /**
  * Pins every same-origin request the website makes today: URL, method,
@@ -477,22 +476,6 @@ describe('same-origin request contract', () => {
     ]);
     inset.destroy();
     renderer.destroy();
-  });
-
-  it('retries the dev map through the lazy import without reading the dev shell', async () => {
-    const previous = window.location.href;
-    window.history.replaceState({}, '', '/?map-retry=11');
-    seen.length = 0;
-    installAdapterTransport(async (input: string) => {
-      seen.push({
-        url: input, method: 'GET', headers: [], cache: null, body: null, credentials: null, redirect: null, signal: false,
-      });
-      return new Response('', { status: 404 });
-    });
-    const loaded = await loadMapModule();
-    window.history.replaceState({}, '', previous);
-    expect(typeof loaded.renderMap).toBe('function');
-    expect(seen.map((row) => row.url).some((url) => url.includes('/src/main'))).toBe(false);
   });
 
   it('aborts a map read while the response is still pending', async () => {

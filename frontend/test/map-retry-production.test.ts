@@ -1,11 +1,11 @@
-import { createReadStream, existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
-import { chromium, type Request } from 'playwright';
-import { build } from 'vite';
+import { chromium, type Page } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { BUNDLED_ISS_TLE } from '../src/iss-tle';
@@ -24,6 +24,74 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 
+type FetchRecord = {
+  url: string;
+  method: string;
+  headers: [string, string][];
+  cache: string | null;
+  body: string | null;
+  signal: boolean;
+  aborted: boolean;
+};
+
+function staticImports(code: string): string[] {
+  return [...code.matchAll(/from["'](\.\/[^"']+\.js)["']/g)].map((match) => match[1] ?? '');
+}
+
+function preservedPaths(shellCode: string, assetsDir: string): Set<string> {
+  const kept = new Set<string>();
+  const queue = staticImports(shellCode);
+  while (queue.length > 0) {
+    const relative = queue.pop() ?? '';
+    const path = `/assets/${relative.slice(2)}`;
+    if (kept.has(path)) continue;
+    kept.add(path);
+    const file = join(assetsDir, relative.slice(2));
+    const code = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    queue.push(...staticImports(code));
+  }
+  return kept;
+}
+
+function buildProduction(root: string, outDir: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bun', ['x', 'vite', 'build', '--outDir', outDir, '--emptyOutDir', '--logLevel', 'silent'], {
+      cwd: root,
+      env: { ...process.env, NODE_ENV: 'production' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = '';
+    child.stderr?.on('data', (chunk: Buffer) => { err += chunk.toString(); });
+    child.on('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(err || `vite build exited ${code}`));
+    });
+  });
+}
+
+async function installFetchRecorder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const records: FetchRecord[] = [];
+    (window as unknown as { __opdFetches?: FetchRecord[] }).__opdFetches = records;
+    const native = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const record: FetchRecord = {
+        url,
+        method: (init?.method ?? 'GET').toUpperCase(),
+        headers: [...new Headers(init?.headers).entries()],
+        cache: init?.cache ?? null,
+        body: typeof init?.body === 'string' ? init.body : null,
+        signal: Boolean(init?.signal),
+        aborted: false,
+      };
+      init?.signal?.addEventListener('abort', () => { record.aborted = true; });
+      records.push(record);
+      return native(input, init);
+    };
+  });
+}
+
 describe('production map Retry', () => {
   let outDir = '';
   let server: Server | null = null;
@@ -36,12 +104,7 @@ describe('production map Retry', () => {
   it('loads the built map through Retry and requests the emitted catalogs', async () => {
     const root = join(__dirname, '..');
     outDir = await mkdtemp(join(tmpdir(), 'opd-dist-'));
-    await build({
-      root,
-      mode: 'production',
-      logLevel: 'silent',
-      build: { outDir, emptyOutDir: true },
-    });
+    await buildProduction(root, outDir);
     const html = await readFile(join(outDir, 'index.html'), 'utf8');
     const shellSrc = html.match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
     expect(shellSrc).toBeTruthy();
@@ -132,8 +195,16 @@ describe('production map Retry', () => {
     });
     const seen: string[] = [];
     let mapFailures = 0;
+    const shellCodeForGraph = await readFile(join(outDir, shellSrc!.slice(1)), 'utf8');
+    const mapCode = await readFile(join(outDir, mapEntry.slice(1)), 'utf8');
+    const preserved = preservedPaths(shellCodeForGraph, join(outDir, 'assets'));
+    const mapOnly = staticImports(mapCode)
+      .map((relative) => `/assets/${relative.slice(2)}`)
+      .filter((path) => !preserved.has(path) && path !== shellSrc);
+    expect(mapOnly.length).toBeGreaterThan(0);
     try {
       const page = await browser.newPage();
+      await installFetchRecorder(page);
       const mapBytes = await readFile(join(outDir, mapEntry.slice(1)));
       await page.route(`**${mapEntry}*`, async (route) => {
         const url = route.request().url();
@@ -144,28 +215,43 @@ describe('production map Retry', () => {
         }
         await route.fulfill({ status: 200, contentType: 'text/javascript', body: mapBytes });
       });
-      page.on('request', (request: Request) => {
+      page.on('request', (request) => {
         seen.push(request.url());
       });
       await page.goto(`${origin}/?e2e`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('#status-banner button')?.textContent === 'Retry', undefined, { timeout: 20000 });
-      const beforeRetry = seen.length;
       await page.evaluate(() => {
         const button = document.querySelector<HTMLButtonElement>('#status-banner button');
         button?.click();
       });
       await page.waitForURL(/map-retry=\d+/, { waitUntil: 'commit', timeout: 20000 });
+      const nonce = new URL(page.url()).searchParams.get('map-retry');
+      expect(nonce).toMatch(/^\d+$/);
       await page.waitForFunction(() => {
         const map = (window as unknown as { __opdMap?: unknown }).__opdMap;
-        return map != null && document.querySelector('#map .maplibregl-canvas') != null;
+        const cleared = sessionStorage.getItem('opd-map-import-retry') == null
+          && !new URL(location.href).searchParams.has('map-retry');
+        return map != null && document.querySelector('#map .maplibregl-canvas') != null && cleared;
       }, undefined, { timeout: 20000 });
-      const recovery = seen.slice(beforeRetry).map((url) => new URL(url));
-      const shell = recovery.filter((url) => url.pathname === shellSrc);
-      const entry = recovery.filter((url) => url.pathname === mapEntry && url.searchParams.has('map-retry'));
-      const dependency = recovery.filter((url) => url.pathname.endsWith('.js') && url.pathname !== mapEntry && url.pathname !== shellSrc && url.searchParams.has('map-retry'));
-      expect(shell.map((url) => url.pathname)).toContain(shellSrc);
-      expect(entry.length).toBeGreaterThan(0);
-      expect(dependency.length).toBeGreaterThan(0);
+      const fetches = await page.evaluate(() => (window as unknown as { __opdFetches: FetchRecord[] }).__opdFetches);
+      const recovery = (path: string, retry: boolean): FetchRecord | undefined => fetches.find((row) => {
+        const url = new URL(row.url, origin);
+        return url.pathname === path && (retry ? url.searchParams.get('map-retry') === nonce : !url.searchParams.has('map-retry'));
+      });
+      const shell = recovery(shellSrc!, false);
+      const entry = recovery(mapEntry, true);
+      const dependencyPath = mapOnly.find((path) => recovery(path, true));
+      const dependency = dependencyPath ? recovery(dependencyPath, true) : undefined;
+      const expected = (url: string): FetchRecord => ({
+        url, method: 'GET', headers: [], cache: 'no-store', body: null, signal: true, aborted: true,
+      });
+      expect(shell).toEqual(expected(shell?.url ?? ''));
+      expect(new URL(shell?.url ?? origin).pathname).toBe(shellSrc);
+      expect(entry).toEqual(expected(entry?.url ?? ''));
+      expect(new URL(entry?.url ?? origin).searchParams.get('map-retry')).toBe(nonce);
+      expect(dependency).toEqual(expected(dependency?.url ?? ''));
+      expect(mapOnly).toContain(dependencyPath);
+      expect(new URL(dependency?.url ?? origin).searchParams.get('map-retry')).toBe(nonce);
       await page.locator('#tab-iss').click();
       await page.waitForSelector('[data-iss-fov-state="live"]', { timeout: 20000 });
       await page.locator('#tab-iss').focus();

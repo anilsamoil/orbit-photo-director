@@ -1781,22 +1781,28 @@ async function ensureMapLibreStyles(): Promise<void> {
   await loadStylesheet(MAP_STYLESHEET_URL);
 }
 
-function devModuleUrl(url: string): boolean {
+export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boolean {
   try {
-    return new URL(url, 'http://localhost').pathname.startsWith('/src/');
+    const path = new URL(url, 'http://localhost').pathname;
+    const prefix = base.endsWith('/') ? base : `${base}/`;
+    return path.startsWith(`${prefix}src/`);
   } catch {
     return false;
   }
+}
+
+export function bundledMapRecovery(mode: string, script: string | null, base = import.meta.env.BASE_URL): boolean {
+  if (mode === 'development') return false;
+  if (!script || devSourcePath(script, base)) return false;
+  return true;
 }
 
 export async function loadMapModule(): Promise<typeof import('./map')> {
   const nonce = new URL(window.location.href).searchParams.get('map-retry');
   if (!nonce) return importMap();
   const script = await readMapModuleUrl();
-  // Vite's dev graph is /src/*.ts. Bundled recovery would ask the host for that
-  // shell and the guard would refuse it. The live import is the dev Retry.
-  if (!script || devModuleUrl(script)) {
-    if (import.meta.env.DEV) return importMap();
+  if (!script || !bundledMapRecovery(import.meta.env.MODE, script)) {
+    if (import.meta.env.DEV || import.meta.env.MODE === 'development') return importMap();
     throw new Error('map module identity is unavailable');
   }
   await ensureMapLibreStyles();
