@@ -377,18 +377,18 @@ error: script "test" exited with code 1
 ```
 
 ## another pass's score is merged into the popup
-clean blob: d7df9c27f9b8401ae61c3869b5db2493a57088ba  (frontend/src/map/features/targets/index.ts)
+clean blob: 07455f0c9fd32523188c576a44bdc0d6ba4c6d38  (frontend/src/map/features/targets/index.ts)
 command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "redacted Blitzortung"
 red assertion: AssertionError: expected 90 to be null
 green after restore: 1 passed | 5 skipped (6)
 patch:
 ```
 diff --git a/frontend/src/map/features/targets/index.ts b/frontend/src/map/features/targets/index.ts
-index d7df9c2..7439298 100644
+index 07455f0..95ca980 100644
 --- a/frontend/src/map/features/targets/index.ts
 +++ b/frontend/src/map/features/targets/index.ts
-@@ -250,7 +250,7 @@ export function pickTargetAtTap(
-     if (feature === nearest) continue;
+@@ -264,7 +264,7 @@ export function pickTargetAtTap(
+   for (const feature of group) {
      const props = feature.properties as Record<string, unknown>;
      for (const [key, value] of Object.entries(props)) {
 -      if (!STATIC_PIN_KEYS.has(key) || value === undefined || value === null || merged[key] != null) continue;
@@ -403,7 +403,7 @@ $ vitest run src/host/ios-gates.test.ts -t "redacted Blitzortung"
 
  RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
 
- ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 21ms
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 20ms
    ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders a redacted Blitzortung card and keeps the iOS pool inside 90 minutes
      → expected 90 to be null
 
@@ -423,8 +423,8 @@ AssertionError: expected 90 to be null
 
  Test Files  1 failed (1)
       Tests  1 failed | 5 skipped (6)
-   Start at  22:35:25
-   Duration  1.20s (transform 523ms, setup 10ms, collect 633ms, tests 21ms, environment 131ms, prepare 46ms)
+   Start at  23:13:33
+   Duration  1.18s (transform 518ms, setup 10ms, collect 626ms, tests 20ms, environment 129ms, prepare 46ms)
 
 error: script "test" exited with code 1
 ```
