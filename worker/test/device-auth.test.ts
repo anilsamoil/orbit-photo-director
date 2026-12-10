@@ -352,6 +352,33 @@ describe('device access', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
   });
 
+  it('does not issue another installation when a consumed code is retried', async () => {
+    const keys = await verifiers();
+    const issued = await googleCode('once-crew@example.com', 'once-crew');
+    const code = new URL(issued.response.headers.get('location') ?? '').searchParams.get('code');
+    const signature = await sign(issued.challenge);
+    const body = JSON.stringify({
+      code, verifier: issued.verifier, deletion_verifier: keys.deletion_verifier, spare_verifier: keys.spare_verifier,
+      installation: { app_id: appId, public_key: publicKey, signature },
+    });
+    const bucket = env.CALIB as unknown as { put: (key: string, body: string, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } }) => Promise<unknown> };
+    const originalPut = bucket.put.bind(bucket);
+    let failRoute = true;
+    bucket.put = async (key, value, options) => {
+      if (failRoute && key.includes('/route/')) {
+        failRoute = false;
+        throw new Error('route refused');
+      }
+      return originalPut(key, value, options);
+    };
+    const first = await call('/d/enroll', { 'content-type': 'application/json' }, body, 'POST');
+    expect(first.status).toBe(503);
+    expect((accounts.dumps()[0]?.get('account') as { view: { installation_count: number } }).view.installation_count).toBe(1);
+    const second = await call('/d/enroll', { 'content-type': 'application/json' }, body, 'POST');
+    expect(second.status).toBe(401);
+    expect((accounts.dumps()[0]?.get('account') as { view: { installation_count: number } }).view.installation_count).toBe(1);
+  });
+
   it('returns an empty 401 for an unknown token, a revoked token, and a device token on a human route', async () => {
     const enrolled = await googleEnroll();
     const token = enrolled.body!.token;
