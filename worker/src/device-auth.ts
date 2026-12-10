@@ -498,7 +498,7 @@ async function issueInstallation(
     issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
       op: 'issue', phase: 'commit', realm: realmOf(env), installation, limit: MAX_INSTALLATIONS, deviceId,
       primary: verifiers.primary, spare: verifiers.spare, issuedAt, attempt: tokenHash,
-      consentCutoff: subject?.consent_cutoff ?? null, authorizedAt: installation.issued_at,
+      consentCutoff: subject?.consent_cutoff ?? null, authorizedAt: account.provider === 'apple' ? authorizedAt : null,
     });
   } catch {
     return storageFailed();

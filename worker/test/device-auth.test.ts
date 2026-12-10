@@ -2198,17 +2198,59 @@ describe('device access', () => {
     vi.useRealTimers();
   });
 
-  it('rejects an empty deletion digest on a provisional account', async () => {
+  it('rejects an empty deletion digest on a provider-retired provisional account', async () => {
     accounts.failCommit = true;
     const enrolled = await googleEnroll('empty-digest@example.com', 'empty-digest');
     expect(enrolled.response.status).toBe(503);
     const stored = accounts.dumps()[0]?.get('account') as { view: { account_id: string; generation: number; deleted: boolean; deletion_verifier: string } };
     expect(stored.view.deletion_verifier).toBe('');
-    const retire = (digest?: string) => env.DEVICE_ACCOUNTS!.get(env.DEVICE_ACCOUNTS!.idFromName(`_fx:${stored.view.account_id}`)).fetch('https://account.internal/', {
-      method: 'POST', body: JSON.stringify({ op: 'retire', ...(digest === undefined ? {} : { digest }), generation: stored.view.generation, deviceId: 'missing' }),
+    const stub = env.DEVICE_ACCOUNTS!.get(env.DEVICE_ACCOUNTS!.idFromName(`_fx:${stored.view.account_id}`));
+    const providerRetired = await stub.fetch('https://account.internal/', {
+      method: 'POST', body: JSON.stringify({ op: 'provider-delete', appleDeleted: true }),
+    });
+    expect(((await providerRetired.json()) as { ok: boolean }).ok).toBe(true);
+    const receiptHash = 'ab'.repeat(32);
+    const attemptDigest = 'cd'.repeat(32);
+    const retire = (digest?: string) => stub.fetch('https://account.internal/', {
+      method: 'POST', body: JSON.stringify({
+        op: 'retire', ...(digest === undefined ? {} : { digest }), generation: stored.view.generation, deviceId: 'missing', receiptHash, attemptDigest,
+      }),
     });
     expect(((await (await retire()).json()) as { ok: boolean }).ok).toBe(false);
+    expect(accounts.dumps()[0]?.get('deletion-binding')).toBeUndefined();
     expect(((await (await retire('')).json()) as { ok: boolean }).ok).toBe(false);
-    expect((accounts.dumps()[0]?.get('account') as typeof stored).view.deleted).toBe(false);
+    expect(accounts.dumps()[0]?.get('deletion-binding')).toBeUndefined();
+  });
+
+  it('accepts an earlier Google redemption after a later one commits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T18:00:00.000Z'));
+    const created = await googleEnroll('race-google@example.com', 'race-google');
+    expect(created.response.status).toBe(200);
+    const releases: Array<() => void> = [];
+    let signal = () => {};
+    const arrived = () => new Promise<void>((resolve) => { signal = resolve; });
+    accounts.pauseCommit = () => {
+      const gate = new Promise<void>((resolve) => { releases.push(resolve); });
+      signal();
+      return gate;
+    };
+    vi.setSystemTime(new Date('2026-12-03T18:00:10.000Z'));
+    let next = arrived();
+    const earlierPending = googleEnroll('race-google@example.com', 'race-google');
+    await next;
+    vi.setSystemTime(new Date('2026-12-03T18:00:20.000Z'));
+    next = arrived();
+    const laterPending = googleEnroll('race-google@example.com', 'race-google');
+    await next;
+    expect(releases).toHaveLength(2);
+    releases[1]!();
+    const later = await laterPending;
+    releases[0]!();
+    const earlier = await earlierPending;
+    expect(later.response.status).toBe(200);
+    expect(earlier.response.status).toBe(200);
+    expect((accounts.dumps()[0]?.get('account') as { view: { installation_count: number } }).view.installation_count).toBe(3);
+    vi.useRealTimers();
   });
 });
