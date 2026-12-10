@@ -20,6 +20,7 @@ import { handleAuroraRequest } from './ovation';
 import { handleCloudRequest } from './cloud';
 import { handleWxRequest } from './wx';
 import { handleProfilesRequest } from './profiles';
+import { privatePlanResponse } from './private-plan';
 import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
@@ -389,7 +390,7 @@ async function handleStatic(pathname: string, env: Env): Promise<Response> {
   const key = pathToKey(pathname);
   // Defense-in-depth: never serve internal calibration prefixes from the SITE bucket
   // (the bucket doesn't host them anyway, but a future misconfig shouldn't expose them).
-  if (key.startsWith('log/')) {
+  if (key.startsWith('log/') || key.startsWith('private/') || key.includes('ios_passes_')) {
     return jsonResponse({ error: 'not_found' }, 404);
   }
   let obj: R2ObjectBody | null;
@@ -700,6 +701,29 @@ export default {
     ) {
       // Serve a client-built .ics as text/calendar so iOS offers "Add to Calendar".
       response = handleCalendar(url);
+      if (request.method === 'HEAD') {
+        response = new Response(null, { status: response.status, headers: response.headers });
+      }
+    } else if (/^\/api\/profiles\/[^/]+\/ios-passes$/.test(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+      const requested = url.pathname.split('/')[3] ?? '';
+      const auth = await authenticateCalibration(request, env);
+      if ('denied' in auth) {
+        response = auth.denied;
+      } else if (auth.principal.kind === 'access') {
+        const resolved = await resolveBrowserProfile(auth.principal, env);
+        response = 'denied' in resolved
+          ? resolved.denied
+          : await privatePlanResponse(
+            resolved.profiles.some((profile) => profile.name === requested) ? requested : resolved.profiles[0]?.name ?? null,
+            requested,
+            async (name) => {
+              const object = await env.SITE.get(`private/${name}/ios_passes.json`);
+              return object ? await object.text() : null;
+            },
+          );
+      } else {
+        response = jsonResponse({ error: 'profile_forbidden' }, 403);
+      }
       if (request.method === 'HEAD') {
         response = new Response(null, { status: response.status, headers: response.headers });
       }

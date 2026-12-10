@@ -7,7 +7,7 @@
  */
 
 import { renderCards, type CardAction } from './card';
-import { hostKind, ingestPasses, presentStatus, selectIosPool, showLaunchRows } from './host/catalogue';
+import { hostKind, ingestPasses, iosQueuePasses, presentStatus, selectIosPool, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
 import { bindMapChrome, syncMapChrome } from './map-chrome';
@@ -386,7 +386,7 @@ async function doRefresh(): Promise<void> {
         track,
         // Status now fetched alongside the others (V3.0). Tolerates null
         // for older snapshots that predate this field.
-        status,
+        status: presentStatus(status),
         savedAt: Date.now(),
       });
       lastSavedManifestVersion = manifest.version;
@@ -399,7 +399,12 @@ async function doRefresh(): Promise<void> {
       // 60× over the budgeted carto rate limit, plus pointless because
       // the same tile bytes are already in the SW cache from the previous
       // version. Top-3 targets only change when the manifest does.
-      precacheTilesForTargets(ingestPasses(top5), gibsTrueColorUrl(yesterdayIso()));
+      if (!(hostKind() === 'ios' && currentIosPasses === null)) {
+        const precachePasses = hostKind() === 'ios' && currentIosPasses
+          ? selectIosPool(currentIosPasses, Date.now()).queue
+          : ingestPasses(top5);
+        precacheTilesForTargets(precachePasses, gibsTrueColorUrl(yesterdayIso()));
+      }
     }
 
     // Keep the Map tab's ground track + marker current as new manifests land.
@@ -487,7 +492,7 @@ async function doRefresh(): Promise<void> {
           bannerFromManifest(manifest.generated_at, manifest.freshness.ok, Date.now()),
           track.tle_age_hours,
         ),
-        launchesStaleHours(status, Date.now()),
+        launchesStaleHours(presentStatus(status), Date.now()),
       ));
     }
     updatePendingSyncBadge();
@@ -599,9 +604,14 @@ function renderQueue(): void {
   }
   const queueFilter = getQueueFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
-  const pool = hostKind() === 'ios'
-    ? selectIosPool(currentIosPasses ?? [...currentTop5, ...currentTop24h], now).queue
-    : currentTop5;
+  const iosQueue = hostKind() === 'ios' ? iosQueuePasses(currentIosPasses, now) : null;
+  if (hostKind() === 'ios' && iosQueue === null) {
+    cards.replaceChildren();
+    empty.textContent = 'The complete pass list is unavailable.';
+    empty.hidden = false;
+    return;
+  }
+  const pool = hostKind() === 'ios' ? iosQueue ?? [] : currentTop5;
   const ground = queueFilter === 'launches' ? [] : applyTargetFilter(
     filterPassesByDistance(
       upcomingPasses(filterRemovedCurated(pool.filter((p) => !isLaunchPass(p)), hidden), now),
@@ -739,8 +749,14 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   if (!cards || !empty) return;
   const filter = getTargetFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
+  if (hostKind() === 'ios' && currentIosPasses === null) {
+    cards.replaceChildren();
+    empty.textContent = 'The complete pass list is unavailable.';
+    empty.hidden = false;
+    return;
+  }
   const upcomingPool = hostKind() === 'ios'
-    ? selectIosPool(currentIosPasses ?? currentTop24h, nowMs).upcoming
+    ? selectIosPool(currentIosPasses ?? [], nowMs).upcoming
     : currentTop24h;
   const tiers = showLaunchRows(hostKind()) ? launchCatalog.read(nowMs) : null;
   if (tiers) {

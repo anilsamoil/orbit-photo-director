@@ -29,9 +29,29 @@ export interface Snapshot {
 /** Persist the snapshot. Returns true on success, false on quota / write error.
  *  Callers should NOT block UI on the result — a failed snapshot is recoverable
  *  next tick; a thrown exception isn't. */
+function sanitizeSnapshot(snapshot: Snapshot): Snapshot {
+  return {
+    ...snapshot,
+    top5: ingestPasses(snapshot.top5),
+    top_24h: ingestPasses(snapshot.top_24h),
+    status: presentStatus(snapshot.status),
+    ios_passes: snapshot.ios_passes ? ingestPasses(snapshot.ios_passes) : snapshot.ios_passes,
+  };
+}
+
+export function takeLegacySnapshot(legacyKey: string, destinationKey: string): void {
+  const raw = localStorage.getItem(legacyKey);
+  if (!raw) return;
+  const parsed = JSON.parse(raw) as Snapshot;
+  const stored = hostKind() === 'ios' ? sanitizeSnapshot(parsed) : parsed;
+  localStorage.setItem(destinationKey, JSON.stringify(stored));
+  if (destinationKey !== legacyKey) localStorage.removeItem(legacyKey);
+}
+
 export function saveSnapshot(snapshot: Snapshot): boolean {
   try {
-    localStorage.setItem(snapshotKey(), JSON.stringify(snapshot));
+    const stored = hostKind() === 'ios' ? sanitizeSnapshot(snapshot) : snapshot;
+    localStorage.setItem(snapshotKey(), JSON.stringify(stored));
     return true;
   } catch {
     // QuotaExceededError, SecurityError (private browsing), JSON.stringify
@@ -66,14 +86,12 @@ export function readSnapshot(): Snapshot | null {
     if (!parsed.track || typeof parsed.track !== 'object') return null;
     if (!Array.isArray(parsed.top5) || !Array.isArray(parsed.top_24h)) return null;
     if (hostKind() !== 'ios') return parsed;
-    const sanitized: Snapshot = {
-      ...parsed,
-      top5: ingestPasses(parsed.top5),
-      top_24h: ingestPasses(parsed.top_24h),
-      status: presentStatus(parsed.status),
-      ios_passes: parsed.ios_passes ? ingestPasses(parsed.ios_passes) : parsed.ios_passes,
-    };
-    if (JSON.stringify(sanitized) !== JSON.stringify(parsed)) saveSnapshot(sanitized);
+    const accountKey = snapshotKey();
+    if (raw !== null && accountKey !== SNAPSHOT_KEY && localStorage.getItem(SNAPSHOT_KEY) === raw) {
+      takeLegacySnapshot(SNAPSHOT_KEY, accountKey);
+    }
+    const sanitized = sanitizeSnapshot(parsed);
+    if (JSON.stringify(sanitized) !== raw) localStorage.setItem(accountKey, JSON.stringify(sanitized));
     return sanitized;
   } catch {
     return null;

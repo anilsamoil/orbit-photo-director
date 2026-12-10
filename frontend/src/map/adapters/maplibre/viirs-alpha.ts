@@ -1,6 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 
-import { admittedTileUrl } from '../../../host/catalogue';
+import { hostKind, iosTileRequest } from '../../../host/catalogue';
 import { nightLightsFade, nightLightsMinute } from '../../../night-lights';
 import { subsolarPoint } from '../../../terminator';
 
@@ -104,7 +104,8 @@ export function createViirsAlphaHandler(viewMs: () => number, transform: TileTra
     }
     const tile = { z: Number(coordinates[1]), y: Number(coordinates[2]), x: Number(coordinates[3]), atMs: nightLightsMinute(viewMs()) };
     request.searchParams.delete('night');
-    const upstream = admittedTileUrl(request.href);
+    const upstream = request.href;
+    if (hostKind() === 'ios' && !iosTileRequest(upstream)) throw new Error('tile not admitted');
     let bytes = cache.get(upstream);
     const alreadyCached = bytes !== undefined;
     if (bytes) {

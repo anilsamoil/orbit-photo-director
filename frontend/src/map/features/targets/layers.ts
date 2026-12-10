@@ -54,10 +54,12 @@ export function targetsLayer(): CircleLayer {
         'case',
         ['==', ['get', 'category'], ANILS_TARGETS_CATEGORY],
         ANILS_TARGET_PAINT.color,
+        ['==', ['get', 'score_withheld'], true],
+        '#9aa3b5',
         [
           'interpolate',
           ['linear'],
-          ['get', 'score'],
+          ['coalesce', ['get', 'score'], 0],
           0, '#ff6464',
           30, '#ffce4d',
           60, '#5be37a',

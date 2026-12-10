@@ -97,29 +97,19 @@ export function refreshTargetsSource(): void {
     thresholdKm,
   );
   const visible = applyTargetFilter(distanceVisible, getTargetFilter());
-  const features = visible.map((pass) => {
+  const chosen = new Map<string, PassEntry>();
+  for (const pass of visible) {
+    const previous = chosen.get(pass.target_id);
+    const distance = Math.abs(Date.parse(pass.closest_approach) - viewMs);
+    const previousDistance = previous ? Math.abs(Date.parse(previous.closest_approach) - viewMs) : Infinity;
+    if (!previous || distance < previousDistance) chosen.set(pass.target_id, pass);
+  }
+  const features = [...chosen.values()].map((pass) => {
     const closestMs = Date.parse(pass.closest_approach);
     const inWindow = Number.isFinite(closestMs) && Math.abs(closestMs - viewMs) <= halfWindowMs;
     return {
       type: 'Feature' as const,
-      properties: {
-        target_id: pass.target_id,
-        target_name: pass.target_name,
-        score: pass.score,
-        in_window: inWindow,
-        closest_approach: pass.closest_approach,
-        cloud_fraction: pass.cloud_fraction,
-        cloud_source: pass.cloud_source,
-        pass_regime: pass.pass_regime,
-        obstruction_class: pass.obstruction_class,
-        sample_time: pass.sample_time ?? null,
-        lat: pass.target_lat,
-        lon: pass.target_lon,
-        has_pass: true,
-        angle_off_nadir_deg: pass.angle_off_nadir_deg,
-        iss_relative_bearing_deg: pass.iss_relative_bearing_deg,
-        category: pass.category ?? '',
-      },
+      properties: targetPinProperties(pass, inWindow),
       geometry: { type: 'Point' as const, coordinates: [pass.target_lon, pass.target_lat] },
     };
   });
@@ -205,7 +195,34 @@ export function refreshTargetsIfPresent(): void {
   if (core.hasSource('my-targets')) refreshMyTargetsSource();
 }
 
-/** Nearest pin wins. Features that share its id are merged into one popup. */
+const STATIC_PIN_KEYS = new Set([
+  'target_id', 'target_name', 'lat', 'lon', 'category', 'is_personal', 'account_profile_label', 'priority',
+]);
+
+export function targetPinProperties(pass: PassEntry, inWindow: boolean): Record<string, unknown> {
+  const withheld = pass.score_withheld === true;
+  return {
+    target_id: pass.target_id,
+    target_name: pass.target_name,
+    score: withheld ? null : pass.score,
+    score_withheld: withheld,
+    in_window: inWindow,
+    closest_approach: pass.closest_approach,
+    cloud_fraction: withheld ? null : pass.cloud_fraction,
+    cloud_source: pass.cloud_source,
+    pass_regime: pass.pass_regime,
+    obstruction_class: withheld ? null : pass.obstruction_class,
+    sample_time: pass.sample_time ?? null,
+    lat: pass.target_lat,
+    lon: pass.target_lon,
+    has_pass: true,
+    angle_off_nadir_deg: pass.angle_off_nadir_deg,
+    iss_relative_bearing_deg: pass.iss_relative_bearing_deg,
+    category: pass.category ?? '',
+  };
+}
+
+/** Nearest pin wins. Only static target fields are copied from the other passes. */
 export function pickTargetAtTap(
   features: Hit[],
   tap: { x: number; y: number },
@@ -226,13 +243,15 @@ export function pickTargetAtTap(
   if (!nearest) return null;
   const winId = (nearest.properties as Record<string, unknown>).target_id;
   const group = winId != null ? points.filter((feature) => feature.properties!.target_id === winId) : [nearest];
-  const merged: Record<string, unknown> = {};
-  let hasPass = false;
-  let isPersonal = false;
+  const merged: Record<string, unknown> = { ...(nearest.properties as Record<string, unknown>) };
+  let hasPass = merged.has_pass === true;
+  let isPersonal = merged.is_personal === true;
   for (const feature of group) {
+    if (feature === nearest) continue;
     const props = feature.properties as Record<string, unknown>;
     for (const [key, value] of Object.entries(props)) {
-      if (value !== undefined && value !== null) merged[key] = value;
+      if (!STATIC_PIN_KEYS.has(key) || value === undefined || value === null || merged[key] != null) continue;
+      merged[key] = value;
     }
     if (props.has_pass === true) hasPass = true;
     if (props.is_personal === true) isPersonal = true;

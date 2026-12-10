@@ -1,5 +1,6 @@
 import type { PassEntry } from './types';
 import {
+  appendCatalogueCredit,
   hostKind,
   restrictedCloudSource,
   showLightningSource,
@@ -232,29 +233,14 @@ export function renderCard(
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
     if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
-      const credit = document.createElement('p');
-      credit.className = 'weather-credit';
-      const home = document.createElement('a');
-      home.href = 'https://open-meteo.com/';
-      home.textContent = 'Weather data by Open-Meteo.com';
-      const licence = document.createElement('a');
-      licence.href = 'https://open-meteo.com/en/licence';
-      licence.textContent = 'CC BY 4.0';
-      credit.append(
-        home,
-        document.createTextNode(' '),
-        licence,
-        document.createTextNode(' Hour sample on the forecast grid, rounded to the nearest percent.'),
-      );
-      meta.appendChild(credit);
+      appendCatalogueCredit(meta, 'snap-forecast-cloud', 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.');
     }
   }
 
   const scoreWithheld = hostKind() === 'ios' && (
     p.score_withheld === true
-    || hideRestrictedCloud
+    || restrictedCloudSource(p.cloud_source)
     || p.lightning_source === 'blitzortung'
-    || p.score_components == null
   );
   const score = scoreWithheld
     ? makeTag('obs-noobs', 'score withheld')

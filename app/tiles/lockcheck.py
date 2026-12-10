@@ -21,7 +21,7 @@ def check_lock(
     catalogue_path: Path | None = None,
     pins_path: Path | None = None,
 ) -> list[str]:
-    if lock_path.is_symlink() or (pins_path is not None and pins_path.is_symlink()):
+    if _through_symlink(lock_path) or (pins_path is not None and _through_symlink(pins_path)):
         return ["symlink"]
     if not lock_path.is_file():
         return ["missing-lock"]
@@ -90,12 +90,12 @@ def check_lock(
     pack_dir = lock_path.parent
     if pack_dir.is_dir():
         for candidate in pack_dir.rglob("*"):
-            if candidate.is_symlink():
+            relative = candidate.relative_to(pack_dir).as_posix()
+            if _relative_symlink(pack_dir, relative):
                 found.append("symlink")
                 continue
             if not candidate.is_file():
                 continue
-            relative = candidate.relative_to(pack_dir).as_posix()
             if relative in _METADATA_ALLOW or relative in declared:
                 continue
             found.append("unlisted-file")
@@ -108,7 +108,7 @@ def check_lock(
         if any(marker in label for marker in _ESRI):
             found.append("esri-forbidden")
             continue
-        if path.is_symlink():
+        if _relative_symlink(pack_dir, output):
             found.append("symlink")
             continue
         if not path.is_file():
@@ -123,7 +123,7 @@ def check_lock(
         expected = record.get("sha256") if isinstance(record, dict) else None
         if isinstance(source_name, str) and not _unsafe(source_name):
             source_path = pack_dir / source_name
-            if source_path.is_symlink():
+            if _relative_symlink(pack_dir, source_name):
                 found.append("symlink")
             elif not source_path.is_file():
                 found.append("missing-source")
@@ -146,14 +146,39 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("frontend/src/host/tile-layers.json"),
     )
+    parser.add_argument(
+        "--pins",
+        type=Path,
+        default=Path("app/tiles/reviewed-source-pins.json"),
+    )
     args = parser.parse_args(argv)
-    errors = check_lock(args.lock, args.catalogue)
+    errors = check_lock(args.lock, args.catalogue, args.pins)
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0
 
 
+def _through_symlink(path: Path) -> bool:
+    cursor = path
+    if cursor.is_symlink() or cursor.parent.is_symlink():
+        return True
+    return False
+
+
+def _relative_symlink(root: Path, relative: str) -> bool:
+    if root.is_symlink():
+        return True
+    cursor = root
+    for part in Path(relative).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return True
+    return False
+
+
 def _reviewed_pins(pins_path: Path | None) -> dict[str, object] | None:
+    if pins_path is not None and _through_symlink(pins_path):
+        return None
     if pins_path is None or pins_path.is_symlink() or not pins_path.is_file():
         return None
     try:

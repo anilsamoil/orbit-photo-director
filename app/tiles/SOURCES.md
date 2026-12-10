@@ -92,7 +92,7 @@ Storage policy `detail`. Zoom 9 to 12, 20 GB budget by default, verified public 
 - Role: display frames of the Open-Meteo GFS cloud field, stored under the `durable` policy at `/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png`, zoom cap 3.
 - Source: Open-Meteo GFS. The raster is a display transformation of that field. It is not a NASA MODIS product.
 - Licence: CC BY 4.0. https://open-meteo.com/en/licence
-- Attribution: "Weather data by Open-Meteo.com", with the licence link. The frame is an hour sample on the forecast grid, rounded for display.
+- Attribution: "Weather data by Open-Meteo.com", with the licence link. Each frame samples the nearest GFS grid cell, warps that sample into Web Mercator, and converts cloud fraction to opacity with a thresholded ramp. That is a raster transformation, not a rounded percentage label.
 - Bundling: not allowed.
 
 ### At-pass cloud samplers

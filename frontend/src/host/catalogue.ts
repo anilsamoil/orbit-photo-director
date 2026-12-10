@@ -87,13 +87,70 @@ export function iosTileRequest(url: string, host: HostKind = hostKind()): IosTil
   if (host !== 'ios') return { url };
   const layer = layerForUrl(url);
   if (!layer || !layer.enabled_on_ios || !layer.url || filledTile(url, layer.url) === undefined) return null;
-  if (layer.storage_policy === 'online') {
+  if (layer.storage_policy === 'online' || layer.storage_policy === 'session') {
     return { url, cache: 'no-store', headers: { 'Cache-Control': 'no-store' } };
   }
-  if (layer.storage_policy === 'session') {
-    return { url, cache: 'reload', headers: { 'Cache-Control': 'no-store' } };
-  }
   return { url };
+}
+
+const SESSION_TILES = new Map<string, Blob>();
+const SESSION_TILE_LIMIT = 8;
+
+export async function loadIosTile(
+  url: string,
+  host: HostKind = hostKind(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<Blob | null> {
+  const request = iosTileRequest(url, host);
+  if (!request) return null;
+  const session = host === 'ios' && layerForUrl(url)?.storage_policy === 'session';
+  if (session) {
+    const hit = SESSION_TILES.get(url);
+    if (hit) {
+      SESSION_TILES.delete(url);
+      SESSION_TILES.set(url, hit);
+      return hit;
+    }
+  }
+  const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers });
+  if (!response.ok) return null;
+  const blob = await response.blob();
+  if (session) {
+    SESSION_TILES.set(url, blob);
+    while (SESSION_TILES.size > SESSION_TILE_LIMIT) {
+      const oldest = SESSION_TILES.keys().next().value;
+      if (!oldest) break;
+      SESSION_TILES.delete(oldest);
+    }
+  }
+  return blob;
+}
+
+export function iosMapRequest(url: string, resourceType?: string, host: HostKind = hostKind()): IosTileRequest {
+  if (host !== 'ios' || (resourceType !== undefined && resourceType !== 'Tile')) return { url };
+  if (url.startsWith('viirs-alpha://')) return { url };
+  const request = iosTileRequest(url, host);
+  if (!request) throw new Error('tile not admitted');
+  return request;
+}
+
+export function appendCatalogueCredit(parent: HTMLElement, id: string, disclosure: string): void {
+  const layer = layerById(id);
+  if (!layer) return;
+  const credit = document.createElement('p');
+  credit.className = 'weather-credit';
+  const home = document.createElement('a');
+  home.href = 'https://open-meteo.com/';
+  home.textContent = layer.attribution;
+  if (layer.terms_url) {
+    const licence = document.createElement('a');
+    licence.href = layer.terms_url;
+    licence.textContent = layer.license?.includes('CC BY 4.0') ? 'CC BY 4.0' : 'licence';
+    credit.append(home, document.createTextNode(' '), licence, document.createTextNode(` ${disclosure}`));
+  } else {
+    credit.append(home, document.createTextNode(` ${disclosure}`));
+  }
+  parent.append(credit);
 }
 
 export function catalogueTileTemplate(id: string): string {
@@ -231,6 +288,14 @@ export function presentStatus<T extends object>(status: T | null, host: HostKind
   const next: T = { ...status };
   for (const field of LAUNCH_STATUS_FIELDS) delete (next as Record<string, unknown>)[field];
   return next;
+}
+
+export function iosQueuePasses<T extends { target_id?: string; closest_approach: string; launch?: unknown }>(
+  complete: readonly T[] | null,
+  nowMs: number,
+): T[] | null {
+  if (complete === null) return null;
+  return selectIosPool(complete, nowMs).queue;
 }
 
 export function selectIosPool<T extends { target_id?: string; closest_approach: string; launch?: unknown }>(

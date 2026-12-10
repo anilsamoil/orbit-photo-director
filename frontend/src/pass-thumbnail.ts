@@ -29,7 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
-import { fillCatalogueTile, hostKind, iosTileRequest, layerById, surfaceCredit } from './host/catalogue';
+import { fillCatalogueTile, hostKind, iosTileRequest, layerById, loadIosTile, surfaceCredit } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -224,14 +224,14 @@ function appendCenteredTileLayer(
       const request = iosTileRequest(tileUrl);
       if (!request) {
         img.dataset.tileCache = 'denied';
-      } else if (request.cache === 'no-store' || request.cache === 'reload') {
-        img.dataset.tileCache = request.cache;
-        void fetch(tileUrl, { cache: request.cache }).then(async (response) => {
-          if (!response.ok) {
+      } else if (request.cache === 'no-store') {
+        img.dataset.tileCache = 'no-store';
+        void loadIosTile(tileUrl).then((blob) => {
+          if (!blob) {
             img.dispatchEvent(new Event('error'));
             return;
           }
-          img.src = URL.createObjectURL(await response.blob());
+          img.src = URL.createObjectURL(blob);
         }).catch(() => img.dispatchEvent(new Event('error')));
       } else {
         img.src = request.url;

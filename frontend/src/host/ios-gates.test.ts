@@ -15,8 +15,10 @@ import { renderWxColumn, _resetWxCacheForTest } from '../wx';
 import { renderPassThumbnail } from '../pass-thumbnail';
 import { buildCrudSection } from '../profile-crud';
 import { geocode } from '../profile-geocode';
-import { mergeLogEntries, permittedScoreProvenance } from '../log';
-import { readSnapshot, saveSnapshot } from '../snapshot';
+import { mergeLogEntries, permittedScoreProvenance, ratingPayload } from '../log';
+import { pickTargetAtTap, targetPinProperties } from '../map/features/targets';
+import { iosMapRequest, loadIosTile } from './catalogue';
+import { SNAPSHOT_KEY, saveSnapshot, takeLegacySnapshot } from '../snapshot';
 import {
   hostKind,
   iosTileRequest,
@@ -26,6 +28,7 @@ import {
   presentPass,
   queueCandidates,
   restrictedCloudSource,
+  iosQueuePasses,
   selectIosPool,
   showLaunchRows,
   showLightningSource,
@@ -258,7 +261,8 @@ describe('iOS consumer gates', () => {
     const forecast = renderCard(pass({ cloud_source: 'gfs-forecast' }), NOW, false, () => undefined, { variant: 'forecast' });
     expect(forecast.querySelector('a[href="https://open-meteo.com/"]')?.textContent).toContain('Open-Meteo.com');
     expect(forecast.querySelector('a[href="https://open-meteo.com/en/licence"]')?.textContent).toContain('CC BY 4.0');
-    expect(forecast.textContent).toContain('Hour sample');
+    expect(forecast.textContent).toContain('Nearest forecast-grid');
+    expect(forecast.querySelector('a[href="https://open-meteo.com/en/licence"]')).not.toBeNull();
     expect(forecast.textContent).not.toContain('Unmodified');
     const forecastWithoutGfs = renderCard(pass({ cloud_source: 'gibs' }), NOW, false, () => undefined, { variant: 'forecast' });
     expect(forecastWithoutGfs.textContent).not.toContain('Hour sample');
@@ -307,6 +311,7 @@ describe('iOS consumer gates', () => {
       pass({ target_id: 'eight', closest_approach: '2024-10-17T20:00:00Z', score: 99 }),
       pass({ target_id: 'launch:site', closest_approach: '2024-10-17T12:10:00Z', launch: { name: 'Demo' } as PassEntry['launch'] }),
     ], now);
+    expect(iosQueuePasses(null, now)).toBeNull();
     expect(pool.queue.map((row) => row.target_id)).toEqual(['soon', 'late']);
     expect(pool.upcoming.map((row) => row.target_id)).toEqual(['eight']);
     expect(pool.queue.some((row) => row.target_id === 'launch:site')).toBe(false);
@@ -314,11 +319,41 @@ describe('iOS consumer gates', () => {
     const row = document.createElement('div');
     row.className = 'map-popup-weather';
     body.append(row);
+    const gfsPopup = buildTargetPopupContent({
+      has_pass: true,
+      target_name: 'Reef',
+      cloud_fraction: 48,
+      cloud_source: 'gfs-forecast',
+      closest_approach: '2024-10-17T12:23:00Z',
+      score_withheld: true,
+    }, NOW);
+    expect(gfsPopup.querySelector('a[href="https://open-meteo.com/en/licence"]')).not.toBeNull();
+    expect(gfsPopup.textContent).toContain('Web Mercator');
     patchPopupWeather(body, 41.2, { has_pass: false });
     expect(row.querySelector('a[href="https://open-meteo.com/"]')).not.toBeNull();
     expect(row.textContent).toContain('nearest percent');
     expect(permittedScoreProvenance('trusted')).toBe(false);
-    expect(permittedScoreProvenance('gibs')).toBe(true);
+    expect(permittedScoreProvenance('gibs')).toBe(false);
+    expect(permittedScoreProvenance('geo-ir-east')).toBe(false);
+    expect(permittedScoreProvenance('verified cloud=gibs lightning=none')).toBe(true);
+    const hiddenRating = ratingPayload({
+      target_id: 'tokyo-night',
+      target_name: 'Tokyo at night',
+      pass_time: '2024-10-17T12:23:00Z',
+      action: 'shoot',
+      score_at_time: 80,
+      score_provenance: 'geo-ir-east',
+    });
+    expect(hiddenRating.score_at_time).toBeUndefined();
+    const shownRating = ratingPayload({
+      target_id: 'tokyo-night',
+      target_name: 'Tokyo at night',
+      pass_time: '2024-10-17T12:23:00Z',
+      action: 'shoot',
+      score_at_time: 80,
+      score_provenance: 'verified cloud=gibs lightning=none',
+    });
+    expect(shownRating.score_at_time).toBe(80);
     const merged = mergeLogEntries([{
       target_id: 'tokyo-night',
       pass_time: '2024-10-17T12:23:00Z',
@@ -327,19 +362,48 @@ describe('iOS consumer gates', () => {
       score_provenance: 'not-verified',
     }]);
     expect(merged[0]?.score_at_time).toBeUndefined();
+    const kept = renderCard(presentPass(pass({ score: 64, cloud_source: 'gibs' }), 'ios'), NOW, false, () => undefined);
+    expect(kept.textContent).not.toContain('score withheld');
+    expect(kept.textContent).toContain('64');
+    const pin = targetPinProperties(shown, true);
+    expect(pin.score).toBeNull();
+    expect(pin.score_withheld).toBe(true);
+    const mixed = pickTargetAtTap([
+      { geometry: { type: 'Point', coordinates: [139.69, 35.68] }, properties: { ...pin, target_id: 'tokyo-night' } },
+      { geometry: { type: 'Point', coordinates: [139.69, 35.68] }, properties: { target_id: 'tokyo-night', score: 90, obstruction_class: 'clear', closest_approach: '2024-10-17T18:00:00Z' } },
+    ] as never, { x: 0, y: 0 }, () => ({ x: 0, y: 0 }));
+    expect(mixed?.props.score).toBeNull();
+    expect(mixed?.props.closest_approach).toBe(shown.closest_approach);
+    expect(iosMapRequest('https://demotiles.maplibre.org/font/Open%20Sans%20Regular/0-255.pbf', 'Glyphs', 'ios').url).toContain('font');
+    expect(() => iosMapRequest('https://example.test/not-a-tile', 'Tile', 'ios')).toThrow(/not admitted/);
     const section = buildCrudSection('anil');
     expect(section.querySelector('#profile-add-mode-search')).toBeNull();
+    expect(section.querySelector('#profile-add-search-input')).toBeNull();
+    expect(section.querySelector('#profile-add-search-btn')).toBeNull();
+    expect(section.querySelector('#profile-add-search-results')).toBeNull();
     localStorage.setItem('opd-geocode-cache-v1', JSON.stringify({
       paris: {
         storedAt: Date.now(),
         data: [{ displayName: 'Paris', shortName: 'Paris', country: 'FR', lat: 48.8, lon: 2.3 }],
       },
     }));
-    return geocode('Paris').then((result) => {
+    return geocode('Paris').then(async (result) => {
       expect(result.ok).toBe(false);
       const esri = layerById('esri-world-imagery')!.url!.replace('{z}', '3').replace('{y}', '2').replace('{x}', '1');
       expect(iosTileRequest(esri, 'ios')?.cache).toBe('no-store');
       expect(iosTileRequest('https://example.test/not-a-tile', 'ios')).toBeNull();
+      const goes = layerById('gibs-goes-east-ir')!.url!
+        .replace('{z}', '1').replace('{x}', '0').replace('{y}', '0').replace('{time}', '2024-10-17T00_00');
+      const fetches: RequestCache[] = [];
+      const fetchImpl = (async (_url: string, init?: RequestInit) => {
+        fetches.push(init?.cache ?? 'default');
+        return { ok: true, blob: async () => new Blob(['tile']) };
+      }) as unknown as typeof fetch;
+      await loadIosTile(esri, 'ios', fetchImpl);
+      await loadIosTile(esri, 'ios', fetchImpl);
+      await loadIosTile(goes, 'ios', fetchImpl);
+      await loadIosTile(goes, 'ios', fetchImpl);
+      expect(fetches).toEqual(['no-store', 'no-store', 'no-store']);
       saveSnapshot({
         manifest: { version: '20241017T120000Z', generated_at: '2024-10-17T12:00:00Z', freshness: { ok: true } } as never,
         top5: [pass({ target_id: 'launch:site', launch: { name: 'Demo' } as PassEntry['launch'] })],
@@ -348,9 +412,21 @@ describe('iOS consumer gates', () => {
         status: { launches_last_successful_fetch: '2024-10-17T10:00:00Z' } as never,
         savedAt: NOW,
       });
-      const restored = readSnapshot();
-      expect(restored?.top5).toEqual([]);
-      expect(restored?.status?.launches_last_successful_fetch).toBeUndefined();
+      const stored = localStorage.getItem(SNAPSHOT_KEY) ?? '';
+      expect(stored).not.toContain('launch:site');
+      expect(stored).not.toContain('launches_last_successful_fetch');
+      localStorage.setItem('opd-snapshot-legacy', stored.replace('tokyo-night', 'launch:site'));
+      localStorage.setItem('opd-snapshot-legacy', JSON.stringify({
+        manifest: { version: '20241017T120000Z' },
+        top5: [pass({ target_id: 'launch:site' })],
+        top_24h: [],
+        track: { tle_age_hours: 1 },
+        status: { launches_last_successful_fetch: '2024-10-17T10:00:00Z' },
+        savedAt: NOW,
+      }));
+      takeLegacySnapshot('opd-snapshot-legacy', 'opd-snapshot:anil');
+      expect(localStorage.getItem('opd-snapshot-legacy')).toBeNull();
+      expect(localStorage.getItem('opd-snapshot:anil') ?? '').not.toContain('launches_last_successful_fetch');
     });
   });
 });

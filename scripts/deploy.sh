@@ -38,6 +38,8 @@ fi
 
 echo "==> Uploading new versioned artifacts (additive copy): $OUT_DIR/v/ -> $REMOTE/v/"
 rclone copy "$OUT_DIR/v/" "$REMOTE/v/" \
+  --exclude "ios_passes_*.json" \
+  --exclude "private/**" \
   --transfers 4 \
   --checkers 8 \
   --header-upload "Cache-Control: public, max-age=3600, immutable" \

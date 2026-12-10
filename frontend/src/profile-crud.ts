@@ -459,7 +459,7 @@ function buildAddForm(profileName: string): HTMLElement {
   attribution.textContent = 'General place search: © OpenStreetMap contributors via Nominatim. Tuvalu / Funafuti point: Geoscience Australia TUVA station.';
   searchPanel.appendChild(attribution);
 
-  wrap.appendChild(searchPanel);
+  if (hostKind() !== 'ios') wrap.appendChild(searchPanel);
 
   const latRow = document.createElement('div');
   latRow.className = 'profile-row';
@@ -529,7 +529,7 @@ function buildAddForm(profileName: string): HTMLElement {
     }
   };
   modeManualBtn.addEventListener('click', () => setMode('manual'));
-  modeSearchBtn.addEventListener('click', () => setMode('search'));
+  if (hostKind() !== 'ios') modeSearchBtn.addEventListener('click', () => setMode('search'));
 
   // Debounced search trigger — both the Search button click and pressing
   // Enter in the search input route through here. Debounce 1000ms (one
@@ -592,13 +592,15 @@ function buildAddForm(profileName: string): HTMLElement {
     });
   };
 
-  searchBtn.addEventListener('click', runGeocodeSearch);
-  searchInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      runGeocodeSearch();
-    }
-  });
+  if (hostKind() !== 'ios') {
+    searchBtn.addEventListener('click', runGeocodeSearch);
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runGeocodeSearch();
+      }
+    });
+  }
 
   addBtn.addEventListener('click', () => {
     errorEl.textContent = '';

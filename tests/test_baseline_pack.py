@@ -3,6 +3,8 @@
 import hashlib
 import json
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 from app.tiles.lockcheck import check_lock
@@ -254,3 +256,58 @@ def test_lock_pins_are_independent_of_the_lock(tmp_path: Path) -> None:
     declared.symlink_to(out / "blue-marble.source")
     assert "symlink" in _check(lock_path)
     assert "hash-mismatch" not in _check(lock_path)
+
+
+def test_cli_keeps_independent_pins_and_rejects_a_symlinked_ancestor(tmp_path: Path) -> None:
+    source = b"reviewed-source-bytes"
+    authored = {
+        "sources": {
+            "blue-marble": {"path": "blue-marble.source", "sha256": hashlib.sha256(source).hexdigest()},
+        },
+    }
+    pins_path = tmp_path / "reviewed-pins.json"
+    pins_text = json.dumps(authored)
+    pins_path.write_text(pins_text, encoding="utf-8")
+    out = tmp_path / "pack"
+    out.mkdir()
+    tile = out / "blue-marble.mbtiles"
+    _sqlite_license(tile, SENTINEL)
+    output = tile.read_bytes()
+    (out / "blue-marble.source").write_bytes(source)
+    document = _document(output, source)
+    lock_path = out / "pack.lock.json"
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    catalogue = _catalogue(tmp_path)
+    command = [
+        sys.executable,
+        "-m",
+        "app.tiles.lockcheck",
+        "--lock",
+        str(lock_path),
+        "--pins",
+        str(pins_path),
+        "--catalogue",
+        str(catalogue),
+    ]
+    clean = subprocess.run(command, check=False, capture_output=True, text=True)  # noqa: S603
+    assert clean.returncode == 0
+    assert clean.stderr == ""
+    assert pins_path.read_text(encoding="utf-8") == pins_text
+    (out / "blue-marble.source").write_bytes(b"changed-source-bytes")
+    assert pins_path.read_text(encoding="utf-8") == pins_text
+    drifted = subprocess.run(command, check=False, capture_output=True, text=True)  # noqa: S603
+    assert drifted.returncode == 1
+    assert "source-mismatch" in drifted.stderr
+    real = tmp_path / "real-pack"
+    real.mkdir()
+    (real / "pack.lock.json").write_text("not-json", encoding="utf-8")
+    linked = tmp_path / "linked-pack"
+    linked.symlink_to(real, target_is_directory=True)
+    ancestor = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "app.tiles.lockcheck", "--lock", str(linked / "pack.lock.json"), "--pins", str(pins_path), "--catalogue", str(catalogue)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert ancestor.returncode == 1
+    assert ancestor.stderr.strip() == "symlink"

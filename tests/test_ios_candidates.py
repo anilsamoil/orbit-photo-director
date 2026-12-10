@@ -1,6 +1,8 @@
 """iOS candidate membership is time order, not score rank."""
 
-from generator.main import ios_candidate_passes
+from pathlib import Path
+
+from generator.main import authorize_profile_plan, ios_candidate_passes, profile_plan_path
 
 
 def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
@@ -10,3 +12,12 @@ def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
         {"target_id": "early", "closest_approach": "2024-10-17T12:20:00Z", "score": 1},
     ]
     assert [row["target_id"] for row in ios_candidate_passes(passes)] == ["early", "late"]
+
+
+def test_profile_plans_stay_off_the_public_artifact_path() -> None:
+    path = profile_plan_path(Path("out"), "jack")
+    assert path.as_posix() == "out/private/jack/ios_passes.json"
+    assert "v/" not in path.as_posix()
+    assert authorize_profile_plan("jack", "chris") is False
+    assert authorize_profile_plan("jack", "jack") is True
+    assert authorize_profile_plan(None, "jack") is False

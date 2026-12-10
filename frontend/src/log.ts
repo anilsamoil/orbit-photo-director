@@ -27,13 +27,22 @@ export interface LogEntry {
 const PERMITTED_PROVENANCE = new Set(['gibs', 'satcorps', 'gfs-forecast', 'open-meteo', 'goes']);
 
 export function permittedScoreProvenance(value: string | undefined): boolean {
-  if (!value) return false;
-  const token = value.toLowerCase();
-  if (token.includes('nict') || token.includes('eumetsat') || token.includes('blitzortung') || token.includes('himawari')) {
-    return false;
+  if (!value?.startsWith('verified ')) return false;
+  const fields = new Map<string, string>();
+  for (const part of value.slice('verified '.length).split(' ')) {
+    const splitAt = part.indexOf('=');
+    if (splitAt <= 0) return false;
+    fields.set(part.slice(0, splitAt), part.slice(splitAt + 1));
   }
-  if (PERMITTED_PROVENANCE.has(token)) return true;
-  return token.startsWith('geo-ir-') && !token.endsWith('-nodata') && !token.endsWith('-no-coverage');
+  if ([...fields.keys()].sort().join() !== 'cloud,lightning') return false;
+  const cloud = fields.get('cloud') ?? '';
+  const lightning = fields.get('lightning') ?? '';
+  if (cloud.includes('nict') || cloud.includes('eumetsat') || cloud.includes('himawari') || cloud.includes('blitzortung')) return false;
+  if (lightning.includes('blitzortung') || lightning.includes('nict') || lightning.includes('eumetsat')) return false;
+  const cloudOk = PERMITTED_PROVENANCE.has(cloud)
+    || (cloud.startsWith('geo-ir-') && !cloud.endsWith('-nodata') && !cloud.endsWith('-no-coverage'));
+  const lightningOk = lightning === 'none' || lightning === 'glm' || lightning === 'gfs-cape' || lightning === 'placeholder';
+  return cloudOk && lightningOk;
 }
 
 function historicalScoreVisible(row: { score_at_time?: number; score_provenance?: string }): boolean {
@@ -276,9 +285,13 @@ function span(text: string): HTMLElement {
 /** Open the rating modal. Returns a promise that resolves when the user
  *  submits OR cancels. On submit, posts a Rate event and resolves true.
  */
-export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
+export function ratingPayload(row: MergedRow): CalibPayload {
   const ratedScore = historicalScoreVisible(row) ? row.score_at_time ?? 0 : undefined;
-  const initialPayload = buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name);
+  return buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name);
+}
+
+export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
+  const initialPayload = ratingPayload(row);
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -344,7 +357,7 @@ export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
     submit.type = 'button';
     submit.textContent = 'Save';
     submit.addEventListener('click', async () => {
-      if (initialPayload.profile !== buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name).profile) {
+      if (initialPayload.profile !== ratingPayload(row).profile) {
         submit.disabled = true;
         submit.textContent = 'Profile changed — close and reopen this rating';
         return;

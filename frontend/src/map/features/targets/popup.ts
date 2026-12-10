@@ -1,5 +1,5 @@
 import { isTleStale } from '../../../banner';
-import { hostKind, layerById, presentPass, restrictedCloudSource } from '../../../host/catalogue';
+import { appendCatalogueCredit, hostKind, presentPass, restrictedCloudSource } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -12,6 +12,7 @@ export interface TargetPopupProps {
   target_id?: string;
   target_name?: string;
   score?: number;
+  score_withheld?: boolean;
   closest_approach?: string;
   cloud_fraction?: number;
   cloud_source?: string;
@@ -103,8 +104,10 @@ export function buildTargetPopupContent(
   const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(props.cloud_source);
 
   if (hasPass) {
-    if (!hideRestrictedCloud) {
-      addRow('map-popup-score', `score ${Math.round(props.score ?? 0)}`, 'font-weight:700;margin-top:2px');
+    if (props.score_withheld === true || hideRestrictedCloud) {
+      addRow('map-popup-score', 'score withheld', 'font-weight:700;margin-top:2px');
+    } else if (typeof props.score === 'number') {
+      addRow('map-popup-score', `score ${Math.round(props.score)}`, 'font-weight:700;margin-top:2px');
     }
     if (props.closest_approach) {
       const passMs = Date.parse(props.closest_approach);
@@ -135,6 +138,17 @@ export function buildTargetPopupContent(
       ? 'Cloud: withheld'
       : atPass != null ? `Cloud: at pass ${atPass}%` : 'Cloud: checking now…';
     addRow('map-popup-weather', cloudText, 'margin-top:2px');
+    const weather = body.querySelector<HTMLElement>('.map-popup-weather');
+    if (hostKind() === 'ios' && weather && !hideRestrictedCloud && atPass != null) {
+      const gfs = props.cloud_source === 'gfs-forecast';
+      appendCatalogueCredit(
+        weather,
+        gfs ? 'snap-forecast-cloud' : 'open-meteo-observed',
+        gfs
+          ? 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.'
+          : 'Rounded to the nearest percent.',
+      );
+    }
   }
 
   if (typeof props.shot_count === 'number' && props.shot_count > 0) {
@@ -223,22 +237,16 @@ export function patchPopupWeather(
   }
   row.replaceChildren();
   row.append(document.createTextNode(`Cloud: ${parts.join(' · ')}`));
-  if (hostKind() === 'ios' && nowPct != null) {
-    const layer = layerById('open-meteo-observed');
-    const credit = document.createElement('p');
-    credit.className = 'weather-credit';
-    const home = document.createElement('a');
-    home.href = 'https://open-meteo.com/';
-    home.textContent = 'Weather data by Open-Meteo.com';
-    const licence = document.createElement('a');
-    licence.href = layer?.terms_url ?? 'https://open-meteo.com/en/licence';
-    licence.textContent = 'CC BY 4.0';
-    credit.append(
-      home,
-      document.createTextNode(' '),
-      licence,
-      document.createTextNode(' Rounded to the nearest percent.'),
+  if (hostKind() !== 'ios') return;
+  if (nowPct != null) appendCatalogueCredit(row, 'open-meteo-observed', 'Rounded to the nearest percent.');
+  if (atPass != null) {
+    const gfs = shown.cloud_source === 'gfs-forecast';
+    appendCatalogueCredit(
+      row,
+      gfs ? 'snap-forecast-cloud' : 'open-meteo-observed',
+      gfs
+        ? 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.'
+        : 'Rounded to the nearest percent.',
     );
-    row.append(credit);
   }
 }
