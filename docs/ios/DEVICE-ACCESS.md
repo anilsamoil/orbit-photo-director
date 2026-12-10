@@ -39,7 +39,7 @@ The enroll response is `{ token, revoke_proof, profile, device_id }`. The Worker
 
 Protected `/d/*` routes require the bearer token and a fresh assertion. `POST /d/challenge` takes the token and returns only a challenge id. It returns no account data. The assertion signs the challenge id, token hash, method, path and query, body hash, counter, and purpose. The purpose is `access` or `delete`, and it has to match the route. The counter is inside the signature, so changing it invalidates the proof. The challenge lasts 60 seconds, works once, and is issued for one purpose. A copied token without the enrolled key fails. An assertion replay, a reused challenge, or a changed path fails.
 
-`GET /d/session` for a live installation matches the `/api/browser/session` shape: `{ ok, profile, profiles }`. Profiles are the account's own profile plus current grants.
+`GET /d/session` for a live installation matches the `/api/browser/session` shape: `{ ok, profile, profiles }`. `profiles` contains that account's own profile.
 
 These paths do not take a device token. Each has its own proof, and each is still fail-closed:
 
@@ -50,7 +50,7 @@ These paths do not take a device token. Each has its own proof, and each is stil
 - `POST /d/installations/revoke` accepts the revoke proof, or the live token plus an assertion. The proof cannot read `/d/session`.
 - `POST /d/account/delete/challenge` returns a single-use delete challenge. `POST /d/account/delete` requires a fresh `delete` assertion for that challenge, the primary key, a receipt, and an attempt id. The receipt hash is claimed once. A different attempt does not fence the account. Acceptance writes the fence, then the retirement record, then runs the deletion job. The same receipt resumes that job. `GET /d/account/delete/status` returns only status and the acceptance time. The spare verifier is not accepted as the primary key.
 
-Website routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list, revoke, and grants require a verified owner subject in `ACCESS_OWNER_SUBJECTS` after the allowlist check, plus the same-origin write rule. An allowlisted person who is not an owner is refused. With the variable unset, every owner route is refused.
+Website routes keep `calibration-auth.ts`. The allowlist is not consulted on `/d/*` or `/api/device/enroll`. Owner list and revoke require a verified owner subject in `ACCESS_OWNER_SUBJECTS` after the allowlist check, plus the same-origin write rule. The grants route uses that same owner check and answers that sharing is not available yet. An allowlisted person who is not an owner is refused. With the variable unset, every owner route is refused.
 
 ## Lifetimes
 
@@ -70,7 +70,7 @@ A crash after the code is consumed and before the account write leaves no creden
 
 Ordinary owner revoke and sign-out mark that installation revoked. The next use of its token is `401` with an empty body on every route, including `/d/session`. The revoke proof remains able to repeat that revoke and remains unable to read data.
 
-Account deletion checks the primary key, marks the generation deleted, revokes its installations, and stores a deleted-token marker that carries no account id. `/d/session` with that token is the only route that answers, with `410` and `{ "code": "account_deleted" }`. Every other route stays an empty `401`. A later enrollment of the same subject gets a new generation and a new profile. Grants of the deleted profile are removed from the device projection immediately. This does not purge published R2 objects. That purge is part of deployment.
+Account deletion checks the primary key, marks the generation deleted inside the account object, and revokes its installations in that same transaction. There is no separate deleted-token marker. `/d/session` for that installation is the only route that answers, with `410` and `{ "code": "account_deleted" }`. Every other route stays an empty `401`. The subject row is cleared only when its account id and generation are the retired binding, and a provider-deletion fence already on that row stays set. If that write is interrupted, the next enrollment finishes it from the retired account and can then open the next generation. This does not purge published R2 objects. That purge is part of deployment.
 
 A fixture-mode Apple notification is a signed envelope whose `events` claim is the JSON event, including `type`, `sub`, and `event_time`. A flat event claim is rejected. `consent-revoked` applies only to installations issued at or before `event_time`, so a newer installation stays authorized. A bearer alone then gets an empty `401`. `/d/session` returns `{ "code": "provider_revoked" }` only after a fresh assertion. Other routes stay an empty `401`. Account data is kept. A later verified enrollment gets a new installation. An `account-deleted` notification fences that Apple subject. Further enrollment is rejected. Cancellation of that fence is not implemented, because Apple's notifications do not prove cancellation. The production handler does not accept notifications.
 
@@ -84,7 +84,7 @@ Limits fail closed. A storage error is `503`, not a bypass. Counters can oversho
 - Installations: 8 per account.
 - Personal targets on the device route: 200.
 - Log admission count: 500. `POST /d/api/log` increments the counter for an admitted batch and then returns `log_settlement_closed` without storing the body. The monthly log writer is not this route.
-- Personal target writes go to the account that owns the profile. The installation is checked again at commit, and a withdrawn installation does not keep the write.
+- Personal target writes go to the account that owns the profile. The installation check and the target revision are one transition. A stale revision is rejected and does not roll back a newer write.
 - Device bodies are read with a streaming cap of 64 KiB. A larger body is rejected without buffering the rest.
 
 ## Fail closed
@@ -93,11 +93,19 @@ Every `/d` path is handled by the device router. An unknown path or an unknown t
 
 Fixture enrollment is a test-only entry. It uses the `_fx/` prefix and fixture audiences that are not the website audience. The production handler forces its own realm, returns `enrollment_closed` for enrollment and notifications, and rejects a record whose realm is fixture even if the bytes were copied onto the production prefix. A production read does not look at fixture keys.
 
-An artifact read checks authorization again after the storage read, before the headers, and before each chunk. Account retirement is written down before installations are revoked and before grants are stripped, so a grantee cannot read the profile during that sweep.
+This change is one account. A device reads its own profile from its own Durable Object. A foreign artifact path and an unlisted path both return an empty `404`. The grants route and a target route for another profile return `403` with the body `sharing not available yet` and `private, no-store`. There is no grant record and no grant removal. Cross-account sharing is W-20(c).
+
+Authorization takes effect at admission on the device routes. The Durable Object checks the account epoch, the revision, and retirement when it admits the request. A response admitted before a revoke may send its headers, and every later chunk pull rechecks and cancels. Manifest, artifact, and personal API reads on the device route use that check. The object's private response is returned unchanged. A denial is `private, no-store` and carries no object metadata.
+
+Retirement, ordinary revoke, and provider withdrawal are each one transaction in that object. There is no begin, commit, abort, or pending flag. A provider deletion notice is recorded only after the deletion and the subject fence commit, so a notice that arrives during a withdrawal stays retryable. Enrollment issues an installation only after the R2 profile route for that subject and generation is present, and it resumes that route instead of creating another account. Issuance does not count or return an installation for a retired account.
+
+A path is classified before any manifest or existence lookup. A directory under `/profiles/<name>/` is that profile. A flat file is private when its stem is `passes`, `top5`, `top_24h`, or `status` and it has a `_<profile>` suffix. `top_24h.json` is common. `top_24h_<profile>.json` is that profile. Allowed artifacts come from the caller's own projection plus the common entries. An unlisted path and a foreign path return the same empty `404` and do not open a candidate object.
+
+The object reads an artifact from the same R2 object that supplies its metadata, in 64 KiB chunks, and does not read the body for `HEAD`. No device client sends `Range`, so a `Range` header is ignored and the response is `200` with the full body. The R2 body is canceled when the response has no body, including both `304` results, and when a later chunk is revoked. `ETag` is that object's `httpEtag`. `If-None-Match` is a list of quoted tags, weak or strong, and a comma inside quotes stays inside that tag. `*` matches only when it is the whole field. An empty `If-None-Match` stays present and does not match. `Last-Modified` is sent on a `200`. `If-Modified-Since` accepts IMF-fixdate, asctime, and RFC 850. An RFC 850 year that would fall more than 50 years ahead rolls back a century. An impossible calendar date does not match. Comparison is at one-second resolution. A target replacement requires exactly one strong quoted `If-Match` equal to the current revision. A missing condition is `428`. A present but empty `If-Match`, a star, a list, or a weak tag is `412`. Private `OPTIONS` is handled by the device router before the public CORS handler. The public element response sets `Vary: Origin` and is the only device response that adds the allowlisted CORS header.
 
 The website same-origin rule still applies to website writes. Device routes do not use it, because the native client has no website origin. They also do not accept a cookie or an Access JWT as a device session.
 
-App Attest's certificate chain, receipt, and environment are not checked. The fixture proof is only a P-256 signature. WebAuthn recovery credentials are not accepted. The Sign in with Apple private key is not in the repository and is not read. Apple's nested notification payload is not parsed. Browser migration, calendar handoff, place search, the smoke app, and deployment are not in this change. W-21 needs the owner's explicit approval and is not part of this work.
+App Attest's certificate chain, receipt, and environment are not checked. The fixture proof is only a P-256 signature. WebAuthn recovery credentials are not accepted. The Sign in with Apple private key is not in the repository. The Worker reads it only from the owner-held configuration, and it does not call Apple when that configuration is missing. Browser migration, calendar handoff, place search, the smoke app, and deployment are not in this change. W-21 needs the owner's explicit approval and is not part of this work.
 
 ## Review
 

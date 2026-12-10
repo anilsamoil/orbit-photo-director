@@ -24,6 +24,7 @@ import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
 import { handleDeviceRequest, handleOwnerDeviceRequest, isOwnerDevicePath, isUngatedDevicePath } from './device-auth';
+export { DeviceAccount } from './device-account';
 
 export interface Env {
   SITE: R2Bucket;
@@ -39,6 +40,7 @@ export interface Env {
   APPLE_CLIENT_SECRET_JWK?: string;
   APPLE_CLIENT_SECRET_KID?: string;
   APPLE_TEAM_ID?: string;
+  DEVICE_ACCOUNTS?: DurableObjectNamespace;
   DEVICE_ENROLL_AUD?: string;
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
@@ -612,12 +614,12 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    if (isUngatedDevicePath(url.pathname)) {
+      return handleDeviceRequest(request, env);
     }
 
-    if (isUngatedDevicePath(url.pathname)) {
-      return withCors(await handleDeviceRequest(request, env), origin);
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
     if (!isMachineProfilePath(url.pathname)) {
