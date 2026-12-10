@@ -114,6 +114,11 @@ async function imagery(page) {
   return page.evaluate(() => document.querySelector('.map-imagery-date')?.textContent?.trim() || '');
 }
 
+function irRow(text, label) {
+  const row = text.split(/IR · /).find((part) => part.startsWith(`${label} ·`));
+  return row ? `IR · ${row.trim()}` : '';
+}
+
 async function openLegend(page) {
   const expanded = await page.locator('#map-legend-toggle').getAttribute('aria-expanded');
   if (expanded !== 'true') await page.locator('#map-legend-toggle').click();
@@ -135,11 +140,13 @@ async function centerOn(page, lng) {
 }
 
 async function waitImagery(page, expected, label) {
+  const satellite = typeof expected === 'string' && expected.startsWith('IR · ') ? expected.slice('IR · '.length).split(' · ')[0] : '';
   const started = Date.now();
   let last = '';
   while (Date.now() - started < 20000) {
     last = await imagery(page);
-    if (typeof expected === 'string' ? last === expected : expected.test(last)) return last;
+    const subject = satellite ? irRow(last, satellite) : last;
+    if (typeof expected === 'string' ? subject === expected : expected.test(subject)) return subject;
     await page.waitForTimeout(100);
   }
   fail(`${label} timed out. Last imagery: ${JSON.stringify(last)}`);
@@ -195,7 +202,8 @@ async function runLegend(page) {
     await centerOn(page, lng);
     await page.waitForFunction((needle) => {
       const text = document.querySelector('.map-imagery-date')?.textContent || '';
-      return text.startsWith(`IR · ${needle} · frame 14:50 UTC`);
+      const row = text.split(/IR · /).find((part) => part.startsWith(`${needle} ·`));
+      return row?.startsWith(`${needle} · frame 14:50 UTC`) === true;
     }, label);
     const seen = control.probes.slice(before).some((url) => url.includes(tile) && url.includes('opdProbe=1'));
     if (!seen) fail(`${label} probe ${tile} missing`);

@@ -1,4 +1,4 @@
-GEO IR r9 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/.
+GEO IR r10 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/.
 
 final ir.ts clean blob: 2464bcd305cf0ba78e050d305992394e981d9b4d
 final geo-ir-tiles.ts clean blob: 45025a071ffc056f194103ce4d7209d9f01e4142
@@ -24,7 +24,7 @@ diff --git a/frontend/src/map/features/basemap/ir.ts b/frontend/src/map/features
      if (run.frameIso) {
        lines.push(gibsIrLegendLine(source.label, run.frameIso, nowMs, scrubbed));
        continue;
-failing assertion: src/map/features/basemap/basemap.test.ts:195 expected 'IR · GOES-West · feed unavailable' but got ''
+failing assertion: hides the IR layer once the last good frame is past the 3 hour hold at src/map/features/basemap/basemap.test.ts:195 expected 'IR · GOES-West · feed unavailable' but got ''
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 18 skipped (19)
@@ -50,7 +50,7 @@ diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/m
    const upstream = new URLSearchParams(query ?? '').get('u');
    if (!upstream) return null;
    let upstreamUrl: URL;
-failing assertion: test/geo-ir-tiles.test.ts rejects a y past the z3 row before ownership: expected 'missing its source or upstream' but got 'geo-ir tile is outside the disk'
+failing assertion: test/geo-ir-tiles.test.ts:138 rejects a y past the z3 row before ownership: expected 'missing its source or upstream' but got 'geo-ir tile is outside the disk'
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 14 skipped (15)

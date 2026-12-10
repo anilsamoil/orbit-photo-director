@@ -13,7 +13,28 @@ const REAL_EARTH_STAMP = realEarthHourStamp(new Date(FIXTURE_MS));
 const PINNED_MET11 = `Met11-SEVIRI-FD-BAND09-enh_${REAL_EARTH_STAMP.slice(0, 8)}_${REAL_EARTH_STAMP.slice(9)}`;
 
 function pinnedImage(url) {
-  return url.includes('/api/image') && url.includes(`products=${PINNED_MET11}`);
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname.startsWith('/api/image') && parsed.searchParams.get('products') === PINNED_MET11;
+  } catch {
+    return false;
+  }
+}
+
+function clockSource(fixed) {
+  return `(() => {
+    const fixed = ${fixed};
+    const NativeDate = Date;
+    function FrozenDate(...args) {
+      const called = args.length === 0 ? [fixed] : args;
+      return Reflect.construct(NativeDate, called, new.target ?? NativeDate);
+    }
+    FrozenDate.now = () => fixed;
+    FrozenDate.parse = NativeDate.parse;
+    FrozenDate.UTC = NativeDate.UTC;
+    FrozenDate.prototype = NativeDate.prototype;
+    window.Date = FrozenDate;
+  })();`;
 }
 
 function fulfillLatest(url) {
@@ -23,7 +44,7 @@ function fulfillLatest(url) {
 
 const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'));
 const { webkit } = require('playwright');
-const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], requests: [] };
+const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], contexts: [], pinnedProduct: PINNED_MET11, requests: [] };
 const pending = new Set();
 const save = () => {
   if (process.env.OPD_VERIFY_HANG_EVIDENCE) writeFileSync(process.env.OPD_VERIFY_HANG_EVIDENCE, JSON.stringify(evidence, null, 2));
@@ -41,6 +62,8 @@ webkit.launch = async (...args) => {
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (...contextArgs) => {
     const context = await newContext(...contextArgs);
+    const bucket = new Set();
+    evidence.contexts.push(bucket);
     const newPage = context.newPage.bind(context);
     context.newPage = async (...pageArgs) => {
       const page = await newPage(...pageArgs);
@@ -56,8 +79,8 @@ webkit.launch = async (...args) => {
         FrozenDate.prototype = NativeDate.prototype;
         window.Date = FrozenDate;
       }, FIXTURE_MS);
-      page.on('requestfinished', (request) => pending.delete(request));
-      page.on('requestfailed', (request) => pending.delete(request));
+      page.on('requestfinished', (request) => { pending.delete(request); bucket.delete(request); });
+      page.on('requestfailed', (request) => { pending.delete(request); bucket.delete(request); });
       await page.route(/^https:\/\/realearth\.ssec\.wisc\.edu\//, (route) => {
         const url = route.request().url();
         if (url.includes('/api/latest')) {
@@ -70,6 +93,7 @@ webkit.launch = async (...args) => {
           });
         }
         if (!pinnedImage(url)) return route.continue();
+        bucket.add(route.request());
         hold(route.request());
         return new Promise(() => {});
       });
@@ -77,7 +101,8 @@ webkit.launch = async (...args) => {
     };
     const close = context.close.bind(context);
     context.close = async (...closeArgs) => {
-      evidence.pendingAtClose.push(pending.size);
+      const products = [...bucket].map((request) => new URL(request.url()).searchParams.get('products')).filter((product) => product);
+      evidence.pendingAtClose.push({ count: bucket.size, products });
       save();
       return close(...closeArgs);
     };
@@ -91,6 +116,7 @@ globalThis.WebSocket = class extends NativeWebSocket {
   constructor(...args) {
     super(...args);
     this.hangEnabled = false;
+    this.clockSessions = new Set();
     this.heldRequests = new Map();
     this.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
@@ -128,14 +154,35 @@ globalThis.WebSocket = class extends NativeWebSocket {
   }
   send(data) {
     const command = JSON.parse(data);
+    const sessionKey = command.sessionId ?? '';
+    if (!this.clockSessions.has(sessionKey) && (command.method === 'Page.enable' || command.method === 'Page.navigate')) {
+      this.clockSessions.add(sessionKey);
+      const session = command.sessionId ? { sessionId: command.sessionId } : {};
+      super.send(JSON.stringify({
+        id: -4,
+        method: 'Page.addScriptToEvaluateOnNewDocument',
+        params: { source: clockSource(FIXTURE_MS) },
+        ...session,
+      }));
+    }
     if (!this.hangEnabled && ['Network.enable', 'Page.enable'].includes(command.method)) {
       this.hangEnabled = true;
-      super.send(JSON.stringify({ id: -1, method: 'Fetch.enable', params: { patterns: [{ urlPattern: 'https://realearth.ssec.wisc.edu/*', requestStage: 'Request' }] } }));
+      const session = command.sessionId ? { sessionId: command.sessionId } : {};
+      super.send(JSON.stringify({
+        id: -1,
+        method: 'Fetch.enable',
+        params: { patterns: [{ urlPattern: 'https://realearth.ssec.wisc.edu/*', requestStage: 'Request' }] },
+        ...session,
+      }));
     }
     return super.send(data);
   }
   close(...args) {
-    evidence.pendingAtClose.push(pending.size);
+    const products = [...this.heldRequests.values()]
+      .filter((request) => pending.has(request))
+      .map((request) => new URL(request.url()).searchParams.get('products'))
+      .filter((product) => product);
+    if (products.length > 0) evidence.pendingAtClose.push({ count: products.length, products });
     save();
     return super.close(...args);
   }

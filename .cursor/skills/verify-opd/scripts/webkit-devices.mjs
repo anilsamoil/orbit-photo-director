@@ -525,8 +525,13 @@ async function renderedFrame(page, view) {
       }
       if (!hasPaint) return;
       if (settled) {
-        cleanup();
-        requestAnimationFrame(() => done());
+        map.off('render', painted);
+        map.off('idle', idle);
+        clearTimeout(idleTimer);
+        setTimeout(() => {
+          clearTimeout(timer);
+          done();
+        }, 0);
       } else if (!idleTimer) {
         map.on('idle', idle);
         idleTimer = setTimeout(idle, 1200);

@@ -21,6 +21,14 @@ function pinnedImage(url) {
   return url.includes('/api/image') && url.includes(`products=${PINNED_MET11}`);
 }
 
+async function untilPinned(bucket) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    if ([...bucket.pending].some((request) => pinnedImage(request.url()))) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 const scripts = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scripts, '../../../..');
 
@@ -114,12 +122,13 @@ test('painted replacement completes with its own RealEarth source still pending'
       const ir = document.getElementById('toggle-ir');
       if (ir.getAttribute('aria-pressed') !== 'true') ir.click();
     });
-    const hasPendingPaint = () => {
+    const hasPendingPaint = (product) => {
       const frame = window.__hangingFrame;
       return frame?.painted && frame.visible && !frame.loaded && !frame.sourceLoaded
-        && frame.tiles.some((url) => decodeURIComponent(url).includes(`products=${PINNED_MET11}`));
+        && frame.tiles.some((url) => decodeURIComponent(url).includes(`products=${product}`));
     };
-    await session.page.waitForFunction(hasPendingPaint);
+    await session.page.waitForFunction(hasPendingPaint, PINNED_MET11);
+    await untilPinned(contexts[0]);
     assert.ok([...contexts[0].pending].some((request) => pinnedImage(request.url())), 'predecessor owns the pinned Meteosat-11 image');
     const predecessor = session.page;
     changing = replaceDeviceContext(session, { width: 874, height: 402 }, controller.signal).then(
@@ -127,7 +136,8 @@ test('painted replacement completes with its own RealEarth source still pending'
       (error) => ({ status: 'rejected', message: error.message }),
     );
     const candidate = await candidateCreated;
-    await candidate.waitForFunction(hasPendingPaint);
+    await candidate.waitForFunction(hasPendingPaint, PINNED_MET11);
+    await untilPinned(contexts[1]);
     assert.ok([...contexts[1].pending].some((request) => pinnedImage(request.url())), 'candidate owns the pinned Meteosat-11 image');
     const ready = await candidate.evaluate(() => window.__hangingFrame);
     // Both 1.2s bounded-idle gates fit here. The mutant stays blocked; fail an
@@ -141,7 +151,7 @@ test('painted replacement completes with its own RealEarth source still pending'
     assert.equal(session.page, candidate);
     assert.equal(predecessor.isClosed(), true);
     assert.ok(contexts[1].pending.size > 0, 'candidate requests remain held at handoff');
-    assert.equal(await candidate.evaluate(hasPendingPaint), true, 'handoff frame is painted while the active RealEarth source remains unloaded');
+    assert.equal(await candidate.evaluate(hasPendingPaint, PINNED_MET11), true, 'handoff frame is painted while the active RealEarth source remains unloaded');
   } finally {
     clearTimeout(observationTimer);
     controller.abort();
@@ -183,7 +193,9 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     const requests = JSON.parse(await readFile(evidencePath, 'utf8'));
     t.diagnostic(JSON.stringify({ home, ...requests, requests: requests.requests.length }));
     assert.ok(requests.intercepted > 0 && requests.peakPending > 0, 'RealEarth requests must be intercepted and held');
-    assert.ok(requests.pendingAtClose.some((count) => count > 0), 'requests must still be pending before context teardown');
+    assert.ok(requests.pendingAtClose.some((entry) => entry.count > 0), 'requests must still be pending before context teardown');
+    const replacement = requests.pendingAtClose.at(-1);
+    assert.ok(replacement?.products.includes(requests.pinnedProduct), `replacement context pending ${JSON.stringify(replacement)}`);
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
   } finally {
