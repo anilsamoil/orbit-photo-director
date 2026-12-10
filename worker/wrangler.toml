@@ -27,6 +27,14 @@ bucket_name = "map-astroanil-dev"
 binding = "CALIB"
 bucket_name = "orbit-calib"
 
+[[durable_objects.bindings]]
+name = "DEVICE_ACCOUNTS"
+class_name = "DeviceAccount"
+
+[[migrations]]
+tag = "v1-device-accounts"
+new_sqlite_classes = ["DeviceAccount"]
+
 # Set the calibration shared secret via:
 #   wrangler secret put CALIB_TOKEN
 #

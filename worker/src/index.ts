@@ -11,7 +11,8 @@
  *                        indicator. See worker/src/aurora.ts.
  *
  * Static assets (manifest.json, /v/.../*) are NOT served by this Worker — they're served
- * directly from the R2 bucket bound to the custom domain. The Worker only handles /api/*.
+ * directly from the R2 bucket bound to the custom domain. The Worker handles /api/* and
+ * the device routes under /d. See docs/ios/DEVICE-ACCESS.md.
  */
 
 import { handleKpRequest } from './aurora';
@@ -22,6 +23,8 @@ import { handleProfilesRequest } from './profiles';
 import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
+import { handleDeviceRequest, handleOwnerDeviceRequest, isOwnerDevicePath, isUngatedDevicePath } from './device-auth';
+export { DeviceAccount } from './device-account';
 
 export interface Env {
   SITE: R2Bucket;
@@ -33,6 +36,11 @@ export interface Env {
   ACCESS_PROFILE_GRANTS?: string; // private verified-email hash to explicit additional profiles
   ACCESS_SERVICE_TOKEN_CLIENT_IDS?: string;
   ACCESS_ALLOWED_EMAILS?: string;
+  ACCESS_OWNER_SUBJECTS?: string;
+  DEVICE_ACCOUNTS?: DurableObjectNamespace;
+  DEVICE_ENROLL_AUD?: string;
+  SNAP_APPLE_AUDIENCE?: string;
+  SNAP_APP_ID?: string;
   STALE_THRESHOLD_SECONDS: string;
 }
 
@@ -603,6 +611,10 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
 
+    if (isUngatedDevicePath(url.pathname)) {
+      return handleDeviceRequest(request, env);
+    }
+
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
@@ -702,6 +714,8 @@ export default {
       if (request.method === 'HEAD') {
         response = new Response(null, { status: response.status, headers: response.headers });
       }
+    } else if (isOwnerDevicePath(url.pathname)) {
+      response = await handleOwnerDeviceRequest(request, env);
     } else if (
       // Known /api/* paths returning 405 on unsupported verbs. PUT + DELETE
       // were added to ALLOWED_METHODS for /api/profiles in Slot 3; the
