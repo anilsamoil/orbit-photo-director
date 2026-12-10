@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 
-import { hostKind, layerById, tileMayPersist } from '../../../host/catalogue';
+import { hostKind, iosTileRequest, layerById } from '../../../host/catalogue';
 
 import {
   asLayerId,
@@ -450,9 +450,11 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
     container: options.container,
     style: maplibreStyle(options.style),
     ...maplibreMapOptions(options.camera),
-    transformRequest: (url: string) => (
-      tileMayPersist(url) ? { url } : { url, headers: { 'Cache-Control': 'no-store' } }
-    ),
+    transformRequest: (url: string) => {
+      const request = iosTileRequest(url);
+      if (!request) return { url: '' };
+      return request;
+    },
   });
   if (hostKind() === 'ios') {
     const credit = document.createElement('p');

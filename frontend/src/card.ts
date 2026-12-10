@@ -231,7 +231,7 @@ export function renderCard(
       'forecast-tag',
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
-    if (hostKind() === 'ios') {
+    if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
       const credit = document.createElement('p');
       credit.className = 'weather-credit';
       const home = document.createElement('a');
@@ -240,12 +240,23 @@ export function renderCard(
       const licence = document.createElement('a');
       licence.href = 'https://open-meteo.com/en/licence';
       licence.textContent = 'CC BY 4.0';
-      credit.append(home, document.createTextNode(' '), licence, document.createTextNode(' Unmodified GFS field.'));
+      credit.append(
+        home,
+        document.createTextNode(' '),
+        licence,
+        document.createTextNode(' Hour sample on the forecast grid, rounded to the nearest percent.'),
+      );
       meta.appendChild(credit);
     }
   }
 
-  const score = hideRestrictedCloud
+  const scoreWithheld = hostKind() === 'ios' && (
+    p.score_withheld === true
+    || hideRestrictedCloud
+    || p.lightning_source === 'blitzortung'
+    || p.score_components == null
+  );
+  const score = scoreWithheld
     ? makeTag('obs-noobs', 'score withheld')
     : renderScoreWithBreakdown(p);
 

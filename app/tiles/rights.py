@@ -5,7 +5,6 @@ from pathlib import Path
 
 from app.tiles.errors import PackError
 
-FIXTURE_SENTINEL = "FIXTURE-NOT-A-LICENCE"
 POLICIES = frozenset({"baseline", "earth-pack", "detail", "durable", "session", "online"})
 PERSISTED = frozenset({"durable", "detail", "earth-pack"})
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -34,9 +33,6 @@ class LayerRecord:
     bundling_allowed: bool
     enabled_on_ios: bool
     bulk_url: str | None = None
-
-    def texts(self) -> tuple[str, ...]:
-        return (self.attribution, self.license, self.terms_url, self.retrieved)
 
 
 def load_catalogue(path: Path) -> list[LayerRecord]:
@@ -81,10 +77,6 @@ def baseline_members(layers: list[LayerRecord]) -> list[LayerRecord]:
 
 def is_raster(layer: LayerRecord) -> bool:
     return layer.url is not None and "{z}" in layer.url
-
-
-def contains_fixture(layers: list[LayerRecord]) -> bool:
-    return any(FIXTURE_SENTINEL in text for layer in layers for text in layer.texts())
 
 
 def ios_request_allowed(url: str, layers: list[LayerRecord], sources_text: str) -> bool:

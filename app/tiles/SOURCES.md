@@ -89,10 +89,17 @@ Storage policy `detail`. Zoom 9 to 12, 20 GB budget by default, verified public 
 
 ### SNAP forecast cloud frames
 
-- Role: derived frames stored under the `durable` policy.
-- Upstream sources that may feed the generator today include GIBS MODIS cloud fraction, NICT Himawari tiles, EUMETSAT WMS `msg_fes:ir108`, and Open-Meteo GFS.
-- Rights: a derived frame may be shown only when every contributing upstream source is OK for user-facing use. NICT Himawari and near-real-time EUMETSAT Level 1 data are not cleared. Build user-facing frames from NASA GIBS MODIS (and Open-Meteo where weather fields are shown) until those rows are cleared.
-- Attribution: NASA GIBS acknowledgement for MODIS-derived frames. "Weather data by Open-Meteo.com" with a licence link and a change disclosure when Open-Meteo data are shown, including offline.
+- Role: display frames of the Open-Meteo GFS cloud field, stored under the `durable` policy at `/clouds-fcst/{run}/{frame}/{z}/{x}/{y}.png`, zoom cap 3.
+- Source: Open-Meteo GFS. The raster is a display transformation of that field. It is not a NASA MODIS product.
+- Licence: CC BY 4.0. https://open-meteo.com/en/licence
+- Attribution: "Weather data by Open-Meteo.com", with the licence link. The frame is an hour sample on the forecast grid, rounded for display.
+- Bundling: not allowed.
+
+### At-pass cloud samplers
+
+- These samplers feed the generator score. They are not the forecast raster.
+- GIBS MODIS cloud fraction, NICT Himawari tiles, and EUMETSAT WMS `msg_fes:ir108` can still be sampled at a pass.
+- NICT Himawari and near-real-time EUMETSAT Level 1 data are not cleared for the iOS score. W-12 owns replacing those samples. The iOS app withholds their scores, fractions, and classifications before a card, pin, or log can read them.
 
 ## Session layers
 

@@ -155,6 +155,7 @@ export interface PassEntry {
    *  include this field. */
   sample_time?: string;
   score: number;
+  score_withheld?: boolean;
   score_components: {
     p_unobstructed: number;
     regime_fit: number;

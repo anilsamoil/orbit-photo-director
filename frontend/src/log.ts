@@ -24,10 +24,29 @@ export interface LogEntry {
   received_at?: string;
 }
 
+const PERMITTED_PROVENANCE = new Set(['gibs', 'satcorps', 'gfs-forecast', 'open-meteo', 'goes']);
+
+export function permittedScoreProvenance(value: string | undefined): boolean {
+  if (!value) return false;
+  const token = value.toLowerCase();
+  if (token.includes('nict') || token.includes('eumetsat') || token.includes('blitzortung') || token.includes('himawari')) {
+    return false;
+  }
+  if (PERMITTED_PROVENANCE.has(token)) return true;
+  return token.startsWith('geo-ir-') && !token.endsWith('-nodata') && !token.endsWith('-no-coverage');
+}
+
 function historicalScoreVisible(row: { score_at_time?: number; score_provenance?: string }): boolean {
   if (row.score_at_time === undefined) return false;
   if (hostKind() !== 'ios') return true;
-  return typeof row.score_provenance === 'string' && row.score_provenance.length > 0;
+  return permittedScoreProvenance(row.score_provenance);
+}
+
+function withoutUnverifiedScore<T extends { score_at_time?: number; score_provenance?: string }>(row: T): T {
+  if (hostKind() !== 'ios' || permittedScoreProvenance(row.score_provenance)) return row;
+  const next = { ...row };
+  delete next.score_at_time;
+  return next;
 }
 
 export interface MergedRow {
@@ -105,7 +124,7 @@ export async function fetchLogResult(
       if (!Array.isArray(body?.entries) || !body.entries.every((entry) => entry
         && typeof entry.target_id === 'string' && typeof entry.pass_time === 'string'
         && ['shoot', 'skip', 'rate'].includes(entry.action))) return { ok: false, reason: 'unavailable' };
-      return { ok: true, entries: body.entries };
+      return { ok: true, entries: body.entries.map((entry) => withoutUnverifiedScore(entry)) };
     } catch {
       return { ok: false, reason: 'unavailable' };
     }
@@ -131,7 +150,7 @@ export function mergeLogEntries(entries: LogEntry[], names: ReadonlyMap<string, 
           target_name: logTargetName(e, names),
           pass_time: e.pass_time,
           action: e.action,
-          score_at_time: e.score_at_time,
+          score_at_time: withoutUnverifiedScore(e).score_at_time,
           score_provenance: e.score_provenance,
           received_at: e.received_at,
         });
@@ -258,7 +277,8 @@ function span(text: string): HTMLElement {
  *  submits OR cancels. On submit, posts a Rate event and resolves true.
  */
 export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
-  const initialPayload = buildPayload('rate', row.target_id, row.pass_time, row.score_at_time ?? 0, row.target_name);
+  const ratedScore = historicalScoreVisible(row) ? row.score_at_time ?? 0 : undefined;
+  const initialPayload = buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name);
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -324,7 +344,7 @@ export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
     submit.type = 'button';
     submit.textContent = 'Save';
     submit.addEventListener('click', async () => {
-      if (initialPayload.profile !== buildPayload('rate', row.target_id, row.pass_time, row.score_at_time ?? 0, row.target_name).profile) {
+      if (initialPayload.profile !== buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name).profile) {
         submit.disabled = true;
         submit.textContent = 'Profile changed — close and reopen this rating';
         return;

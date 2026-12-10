@@ -34,6 +34,7 @@ import {
   type PersonalTarget,
   type Profile,
 } from './profile';
+import { hostKind } from './host/catalogue';
 import {
   deleteProfileTarget,
   getProfileTargets,
@@ -392,7 +393,8 @@ function buildAddForm(profileName: string): HTMLElement {
   modeSearchBtn.type = 'button';
   modeSearchBtn.id = 'profile-add-mode-search';
   modeSearchBtn.textContent = 'Search by name';
-  modeToggle.append(modeManualBtn, modeSearchBtn);
+  modeToggle.append(modeManualBtn);
+  if (hostKind() !== 'ios') modeToggle.append(modeSearchBtn);
   wrap.appendChild(modeToggle);
 
   const nameRow = document.createElement('div');

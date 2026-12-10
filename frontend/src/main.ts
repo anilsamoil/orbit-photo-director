@@ -7,7 +7,7 @@
  */
 
 import { renderCards, type CardAction } from './card';
-import { hostKind, ingestPasses, queueCandidates, showLaunchRows } from './host/catalogue';
+import { hostKind, ingestPasses, presentStatus, selectIosPool, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
 import { bindMapChrome, syncMapChrome } from './map-chrome';
@@ -54,7 +54,7 @@ import { clearSnapshot, readSnapshot, saveSnapshot, type Snapshot } from './snap
 import { getSortOrder, setSortOrder, sortPassesByOrder, type SortOrder } from './sort-pref';
 import { applyTargetFilter, getQueueFilter, getTargetFilter, setQueueFilter, setTargetFilter, type TargetFilter } from './target-filter-pref';
 import type { Manifest, PassEntry, Status, Track } from './types';
-import { fetchCupolaWindows, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
+import { fetchCupolaWindows, fetchIosPasses, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
 import { setupCupolaPane } from './cupola-pane';
 import { gibsTrueColorUrl, precacheTilesForTargets, precacheWorldBaseTiles, yesterdayIso } from './tile-precache';
 import { fetchLog, fetchLogResult, mergeLogEntries, openRateModal, renderLog } from './log';
@@ -90,6 +90,7 @@ const COUNTDOWN_TICK_MS = 1_000;
 let currentManifest: Manifest | null = null;
 let currentTop5: PassEntry[] = [];
 let currentTop24h: PassEntry[] = [];
+let currentIosPasses: PassEntry[] | null = null;
 let currentTrack: Track | null = null;
 // V3.0: status drives the launches-stale banner overlay (per ARCH-1, the
 // `launches_last_successful_fetch` field on status.json is the source of
@@ -325,7 +326,7 @@ async function doRefresh(): Promise<void> {
     // Track is profile-agnostic (ISS orbit is universal) and stays
     // canonical-only.
     const profileName = currentProfile?.name;
-    const [top5, top24h, track, status] = await Promise.all([
+    const [top5, top24h, track, status, iosPasses] = await Promise.all([
       fetchTop5(manifest, '', profileName),
       fetchTop24h(manifest, '', profileName),
       fetchTrack(manifest),
@@ -334,15 +335,17 @@ async function doRefresh(): Promise<void> {
       // .catch() then handles the actual fetch-rejection case for older
       // manifests that don't have status.json in the artifacts map.
       Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
+      hostKind() === 'ios' ? fetchIosPasses(manifest, '', profileName) : Promise.resolve(null),
     ]);
     currentManifest = manifest;
     currentTop5 = ingestPasses(top5);
     currentTop24h = ingestPasses(top24h);
+    currentIosPasses = iosPasses === null ? null : ingestPasses(iosPasses);
     currentTrack = track;
     rememberPublishedIssTle(track);
     publishIssSnapshot();
     insetHost?.sync();
-    currentStatus = status ?? null;
+    currentStatus = presentStatus(status ?? null);
     renderPendingMapPane();
 
     // Disambiguate "stale data" → offline (LOS) vs genuine generator lag.
@@ -379,6 +382,7 @@ async function doRefresh(): Promise<void> {
         manifest,
         top5: ingestPasses(top5),
         top_24h: ingestPasses(top24h),
+        ios_passes: currentIosPasses ?? undefined,
         track,
         // Status now fetched alongside the others (V3.0). Tolerates null
         // for older snapshots that predate this field.
@@ -596,7 +600,7 @@ function renderQueue(): void {
   const queueFilter = getQueueFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
   const pool = hostKind() === 'ios'
-    ? queueCandidates(currentTop5, currentTop24h, 'ios')
+    ? selectIosPool(currentIosPasses ?? [...currentTop5, ...currentTop24h], now).queue
     : currentTop5;
   const ground = queueFilter === 'launches' ? [] : applyTargetFilter(
     filterPassesByDistance(
@@ -655,9 +659,10 @@ function bootFromSnapshot(): boolean {
   currentManifest = snap.manifest;
   currentTop5 = ingestPasses(snap.top5);
   currentTop24h = ingestPasses(snap.top_24h);
+  currentIosPasses = snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
-  currentStatus = snap.status;
+  currentStatus = presentStatus(snap.status);
   // Init the version-skip cache from the loaded snapshot so the first
   // refresh doesn't write a redundant identical-version snapshot.
   lastSavedManifestVersion = snap.manifest.version;
@@ -734,12 +739,15 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   if (!cards || !empty) return;
   const filter = getTargetFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
+  const upcomingPool = hostKind() === 'ios'
+    ? selectIosPool(currentIosPasses ?? currentTop24h, nowMs).upcoming
+    : currentTop24h;
   const tiers = showLaunchRows(hostKind()) ? launchCatalog.read(nowMs) : null;
   if (tiers) {
     const launchCards = tiers.upcoming.map((launch) => renderTierCard(launch, showLaunchOnMap, isLaunchShownOnMap));
     const visible = applyTargetFilter(
       filterPassesByDistance(
-        upcomingPasses(filterRemovedCurated(currentTop24h.filter((p) => !isLaunchPass(p)), hidden), nowMs),
+        upcomingPasses(filterRemovedCurated(upcomingPool.filter((p) => !isLaunchPass(p)), hidden), nowMs),
         queueDistanceThresholdKm(),
       ),
       filter,
@@ -765,7 +773,7 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   const launchSelections = selectLaunches(launches, nowMs, 'upcoming');
   const visible = applyTargetFilter(
     filterPassesByDistance(
-      upcomingPasses(filterRemovedCurated(currentTop24h.filter((p) => !isLaunchPass(p)), hidden), nowMs),
+      upcomingPasses(filterRemovedCurated(upcomingPool.filter((p) => !isLaunchPass(p)), hidden), nowMs),
       queueDistanceThresholdKm(),
     ),
     filter,
@@ -2167,6 +2175,7 @@ async function init(): Promise<void> {
     currentManifest = null;
     currentTop5 = [];
     currentTop24h = [];
+    currentIosPasses = null;
     currentTrack = null;
     lastSavedManifestVersion = null;
   }

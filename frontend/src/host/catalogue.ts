@@ -10,6 +10,8 @@ export interface TileLayer {
   storage_policy: StoragePolicy;
   bundling_allowed: boolean;
   enabled_on_ios: boolean;
+  license?: string;
+  terms_url?: string;
   minzoom?: number | null;
   maxzoom?: number | null;
   notes?: string;
@@ -73,6 +75,25 @@ export function tileMayPersist(url: string, host: HostKind = hostKind()): boolea
   const layer = layerForUrl(url);
   if (!layer || !layer.enabled_on_ios) return false;
   return mayPersist(layer) && layer.storage_policy !== 'online' && layer.storage_policy !== 'session';
+}
+
+export interface IosTileRequest {
+  url: string;
+  cache?: RequestCache;
+  headers?: Record<string, string>;
+}
+
+export function iosTileRequest(url: string, host: HostKind = hostKind()): IosTileRequest | null {
+  if (host !== 'ios') return { url };
+  const layer = layerForUrl(url);
+  if (!layer || !layer.enabled_on_ios || !layer.url || filledTile(url, layer.url) === undefined) return null;
+  if (layer.storage_policy === 'online') {
+    return { url, cache: 'no-store', headers: { 'Cache-Control': 'no-store' } };
+  }
+  if (layer.storage_policy === 'session') {
+    return { url, cache: 'reload', headers: { 'Cache-Control': 'no-store' } };
+  }
+  return { url };
 }
 
 export function catalogueTileTemplate(id: string): string {
@@ -145,6 +166,14 @@ export function showLightningSource(source: string, host: HostKind): boolean {
   return !(host === 'ios' && source === 'blitzortung');
 }
 
+const BLITZ_FIELDS = [
+  'lightning_source',
+  'lightning_potential',
+  'flash_rate_per_min',
+  'lightning_bonus',
+  'lightning_observed_at',
+] as const;
+
 export function presentPass<T extends {
   cloud_source?: string;
   cloud_fraction?: number;
@@ -155,6 +184,9 @@ export function presentPass<T extends {
   lightning_source?: string;
   lightning_potential?: number;
   flash_rate_per_min?: number;
+  lightning_bonus?: number;
+  lightning_observed_at?: string;
+  score_withheld?: boolean;
 }>(pass: T, host: HostKind): T {
   if (host !== 'ios') return pass;
   const next: T = { ...pass };
@@ -162,19 +194,15 @@ export function presentPass<T extends {
     delete next.score;
     delete next.cloud_fraction;
     delete next.p_unobstructed;
-    if (next.obstruction_class === 'cloudy' || next.obstruction_class === 'sun-glint risk') {
-      delete next.obstruction_class;
-    }
-    if (next.score_components) {
-      next.score_components = { ...next.score_components, p_unobstructed: Number.NaN };
-    }
+    delete next.obstruction_class;
+    delete next.score_components;
+    next.score_withheld = true;
   }
   if (pass.lightning_source === 'blitzortung') {
-    delete next.lightning_source;
-    delete next.lightning_potential;
-    delete next.flash_rate_per_min;
+    for (const field of BLITZ_FIELDS) delete next[field];
     delete next.score;
     delete next.score_components;
+    next.score_withheld = true;
   }
   return next;
 }
@@ -186,6 +214,40 @@ export function ingestPasses<T extends Parameters<typeof presentPass>[0] & { tar
   const presented = passes.map((pass) => presentPass(pass, host));
   if (host !== 'ios') return presented;
   return presented.filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'));
+}
+
+export const QUEUE_WINDOW_MS = 90 * 60 * 1000;
+
+const LAUNCH_STATUS_FIELDS = [
+  'launches_last_successful_fetch',
+  'launches_count_upcoming',
+  'launches_count_ascent_eligible',
+  'launches_count_pass_opportunities',
+  'launches_schema_hash',
+] as const;
+
+export function presentStatus<T extends object>(status: T | null, host: HostKind = hostKind()): T | null {
+  if (!status || host !== 'ios') return status;
+  const next: T = { ...status };
+  for (const field of LAUNCH_STATUS_FIELDS) delete (next as Record<string, unknown>)[field];
+  return next;
+}
+
+export function selectIosPool<T extends { target_id?: string; closest_approach: string; launch?: unknown }>(
+  passes: readonly T[],
+  nowMs: number,
+): { queue: T[]; upcoming: T[]; map: T[] } {
+  const ordered = passes
+    .filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'))
+    .slice()
+    .sort((a, b) => Date.parse(a.closest_approach) - Date.parse(b.closest_approach));
+  const queue = ordered.filter((pass) => {
+    const at = Date.parse(pass.closest_approach);
+    return at > nowMs && at <= nowMs + QUEUE_WINDOW_MS;
+  });
+  const upcoming = ordered.filter((pass) => Date.parse(pass.closest_approach) > nowMs + QUEUE_WINDOW_MS);
+  const map = ordered.filter((pass) => Date.parse(pass.closest_approach) > nowMs);
+  return { queue, upcoming, map };
 }
 
 export function queueCandidates<T extends { target_id: string; closest_approach: string }>(

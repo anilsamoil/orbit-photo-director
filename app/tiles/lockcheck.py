@@ -16,9 +16,18 @@ _ESRI = ("esri", "arcgis", "arcgisonline")
 _METADATA_ALLOW = frozenset({"pack.lock.json"})
 
 
-def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]:
+def check_lock(
+    lock_path: Path,
+    catalogue_path: Path | None = None,
+    pins_path: Path | None = None,
+) -> list[str]:
+    if lock_path.is_symlink() or (pins_path is not None and pins_path.is_symlink()):
+        return ["symlink"]
     if not lock_path.is_file():
         return ["missing-lock"]
+    reviewed = _reviewed_pins(pins_path)
+    if reviewed is None:
+        return ["unpinned-source"]
     try:
         document = json.loads(lock_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
@@ -34,10 +43,11 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
     found: list[str] = []
     catalogue = load_catalogue(catalogue_path) if catalogue_path is not None else []
     by_id = {layer.id: layer for layer in catalogue}
-    pins = document.get("source_pins")
-    if not isinstance(pins, dict):
-        found.append("unpinned-source")
-        pins = {}
+    outputs = {
+        asset.get("path")
+        for asset in assets
+        if isinstance(asset.get("path"), str)
+    }
     declared: set[str] = set()
     for asset in assets:
         if asset.get("sha256") is None or asset.get("source_sha256") is None:
@@ -64,11 +74,16 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
         if isinstance(source, str):
             found.extend(_path_errors(source, source=True))
             declared.add(source)
-            if source == output:
+            if source in outputs:
                 found.append("source-is-output")
         elif asset.get("source_sha256") is not None:
             found.append("missing-source")
-        if isinstance(layer_id, str) and pins.get(layer_id) != asset.get("source_sha256"):
+        record = reviewed.get(layer_id) if isinstance(layer_id, str) else None
+        if (
+            not isinstance(record, dict)
+            or record.get("path") != source
+            or record.get("sha256") != asset.get("source_sha256")
+        ):
             found.append("unpinned-source")
     if "unset-hash" in found or any(code in {"unsafe-path", "bad-extension"} for code in found):
         return found
@@ -93,6 +108,9 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
         if any(marker in label for marker in _ESRI):
             found.append("esri-forbidden")
             continue
+        if path.is_symlink():
+            found.append("symlink")
+            continue
         if not path.is_file():
             found.append("missing-file")
             continue
@@ -101,14 +119,17 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
             found.append("hash-mismatch")
             continue
         source_name = asset.get("source_path")
+        record = reviewed.get(asset["id"])
+        expected = record.get("sha256") if isinstance(record, dict) else None
         if isinstance(source_name, str) and not _unsafe(source_name):
             source_path = pack_dir / source_name
-            if not source_path.is_file():
+            if source_path.is_symlink():
+                found.append("symlink")
+            elif not source_path.is_file():
                 found.append("missing-source")
             else:
                 digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
-                pinned = pins.get(asset["id"]) if isinstance(pins, dict) else None
-                if digest != pinned or digest != asset["source_sha256"]:
+                if digest != expected:
                     found.append("source-mismatch")
         layer = by_id.get(asset["id"])
         if layer is not None and path.suffix.casefold() == ".mbtiles":
@@ -130,6 +151,19 @@ def main(argv: list[str] | None = None) -> int:
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0
+
+
+def _reviewed_pins(pins_path: Path | None) -> dict[str, object] | None:
+    if pins_path is None or pins_path.is_symlink() or not pins_path.is_file():
+        return None
+    try:
+        document = json.loads(pins_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    sources = document.get("sources") if isinstance(document, dict) else None
+    if not isinstance(sources, dict):
+        return None
+    return sources
 
 
 def _shape_errors(document: object) -> list[str]:

@@ -1,3 +1,4 @@
+import { hostKind, ingestPasses, presentStatus } from './host/catalogue';
 import type { Manifest, PassEntry, Status, Track } from './types';
 import { getAccountProfile } from './profile-session';
 
@@ -18,6 +19,7 @@ export interface Snapshot {
   top_24h: PassEntry[];
   track: Track;
   status: Status | null;
+  ios_passes?: PassEntry[];
   /** Wall-clock ms when this snapshot was written. Drives the offline-age
    *  banner escalation (yellow >1h, orange >3h, red >12h). Never used to
    *  invalidate the snapshot — staleness is a UX signal, not a discard rule. */
@@ -63,7 +65,16 @@ export function readSnapshot(): Snapshot | null {
     if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return null;
     if (!parsed.track || typeof parsed.track !== 'object') return null;
     if (!Array.isArray(parsed.top5) || !Array.isArray(parsed.top_24h)) return null;
-    return parsed;
+    if (hostKind() !== 'ios') return parsed;
+    const sanitized: Snapshot = {
+      ...parsed,
+      top5: ingestPasses(parsed.top5),
+      top_24h: ingestPasses(parsed.top_24h),
+      status: presentStatus(parsed.status),
+      ios_passes: parsed.ios_passes ? ingestPasses(parsed.ios_passes) : parsed.ios_passes,
+    };
+    if (JSON.stringify(sanitized) !== JSON.stringify(parsed)) saveSnapshot(sanitized);
+    return sanitized;
   } catch {
     return null;
   }

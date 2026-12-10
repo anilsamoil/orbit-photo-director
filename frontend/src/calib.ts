@@ -182,7 +182,7 @@ export function buildPayload(
   action: CalibAction,
   targetId: string,
   passTimeIso: string,
-  scoreAtTime: number,
+  scoreAtTime?: number,
   targetName?: string,
 ): CalibPayload {
   // Stamp the active profile so the Worker can route reads per astronaut.
@@ -196,7 +196,7 @@ export function buildPayload(
     ...(targetName ? { target_name: targetName } : {}),
     pass_time: passTimeIso,
     action,
-    score_at_time: scoreAtTime,
+    ...(typeof scoreAtTime === 'number' ? { score_at_time: scoreAtTime } : {}),
     profile,
   };
 }

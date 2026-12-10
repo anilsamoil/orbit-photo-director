@@ -38,16 +38,35 @@ def _document(output: bytes, source: bytes, **overrides: object) -> dict:
     }
 
 
+def _pins_for(lock_path: Path) -> Path:
+    return lock_path.parent.parent / f"{lock_path.parent.name}.pins.json"
+
+
+def _write_pins(lock_path: Path, document: dict) -> Path:
+    sources = {
+        asset["id"]: {"path": asset["source_path"], "sha256": asset["source_sha256"]}
+        for asset in document["assets"]
+    }
+    path = _pins_for(lock_path)
+    path.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+    return path
+
+
+def _check(lock_path: Path, catalogue: Path | None = None, pins: Path | None = None) -> list[str]:
+    return check_lock(lock_path, catalogue, pins if pins is not None else _pins_for(lock_path))
+
+
 def _write(out: Path, document: dict, output: bytes, source: bytes) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     path = document["assets"][0]["path"]
     source_path = document["assets"][0]["source_path"]
     if isinstance(path, str) and not path.startswith("/") and ".." not in Path(path).parts:
         (out / path).write_bytes(output)
-    if isinstance(source_path, str):
+    if isinstance(source_path, str) and not source_path.startswith("/") and ".." not in Path(source_path).parts:
         (out / source_path).write_bytes(source)
     lock_path = out / "pack.lock.json"
     lock_path.write_text(json.dumps(document), encoding="utf-8")
+    _write_pins(lock_path, document)
     return lock_path
 
 
@@ -91,7 +110,7 @@ def test_a_fixture_lock_passes(tmp_path: Path) -> None:
     source = b"source-bytes"
     out = tmp_path / "pack"
     lock_path = _write(out, _document(output, source), output, source)
-    assert check_lock(lock_path) == []
+    assert _check(lock_path) == []
 
 
 def test_lock_rejects_a_missing_output_and_a_bad_source(tmp_path: Path) -> None:
@@ -100,12 +119,12 @@ def test_lock_rejects_a_missing_output_and_a_bad_source(tmp_path: Path) -> None:
     out = tmp_path / "pack"
     lock_path = _write(out, _document(output, source), output, source)
     (out / "blue-marble.mbtiles").unlink()
-    assert check_lock(lock_path) == ["missing-file"]
+    assert _check(lock_path) == ["missing-file"]
     (out / "blue-marble.mbtiles").write_bytes(output)
     blob = bytearray(source)
     blob[-1] ^= 0x01
     (out / "blue-marble.source").write_bytes(blob)
-    assert "source-mismatch" in check_lock(lock_path)
+    assert "source-mismatch" in _check(lock_path)
 
 
 def test_lock_rejects_nested_and_alternate_extension_files(tmp_path: Path) -> None:
@@ -117,7 +136,7 @@ def test_lock_rejects_nested_and_alternate_extension_files(tmp_path: Path) -> No
     nested.mkdir()
     (nested / "himawari.mbtiles").write_bytes(b"extra")
     (out / "himawari.png").write_bytes(b"png")
-    assert "unlisted-file" in check_lock(lock_path)
+    assert "unlisted-file" in _check(lock_path)
 
 
 def test_lock_rejects_a_role_mismatch_and_an_unsafe_path(tmp_path: Path) -> None:
@@ -126,14 +145,14 @@ def test_lock_rejects_a_role_mismatch_and_an_unsafe_path(tmp_path: Path) -> None
     out = tmp_path / "pack"
     document = _document(output, source, role="vector")
     lock_path = _write(out, document, output, source)
-    assert "role-mismatch" in check_lock(lock_path)
+    assert "role-mismatch" in _check(lock_path)
     document["assets"][0]["role"] = "raster"
     document["assets"][0]["path"] = "../blue-marble.mbtiles"
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert "unsafe-path" in check_lock(lock_path)
+    assert "unsafe-path" in _check(lock_path)
     document["assets"][0]["path"] = "/tmp/blue-marble.mbtiles"
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert "unsafe-path" in check_lock(lock_path)
+    assert "unsafe-path" in _check(lock_path)
 
 
 def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:
@@ -144,16 +163,16 @@ def test_lock_check_catches_a_bad_pin(tmp_path: Path) -> None:
     lock_path = _write(out, document, bytes(output), source)
     output[-1] ^= 0x01
     (out / "blue-marble.mbtiles").write_bytes(output)
-    assert check_lock(lock_path) == ["hash-mismatch"]
+    assert _check(lock_path) == ["hash-mismatch"]
     document["assets"][0]["sha256"] = None
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert check_lock(lock_path) == ["unset-hash"]
+    assert _check(lock_path) == ["unset-hash"]
     (out / "gibs-himawari-ir.mbtiles").write_bytes(b"not-a-pack")
     document["assets"][0]["sha256"] = "a" * 64
     document["assets"][0]["source_sha256"] = "b" * 64
     document["assets"][0]["bytes"] = 1
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert "unlisted-file" in check_lock(lock_path)
+    assert "unlisted-file" in _check(lock_path)
 
 
 def test_wrong_licence_under_an_approved_id(tmp_path: Path) -> None:
@@ -170,10 +189,10 @@ def test_wrong_licence_under_an_approved_id(tmp_path: Path) -> None:
     document["assets"][0]["sha256"] = _sha(fresh)
     lock_path.write_text(json.dumps(document), encoding="utf-8")
     catalogue = _catalogue(tmp_path)
-    assert check_lock(lock_path, catalogue) == []
+    assert _check(lock_path, catalogue) == []
     document["assets"][0]["license"] = "not-the-catalogue-licence"
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert "licence-mismatch" in check_lock(lock_path, catalogue)
+    assert "licence-mismatch" in _check(lock_path, catalogue)
 
 
 def test_lock_binds_the_id_and_rejects_unapproved_payloads(tmp_path: Path) -> None:
@@ -184,7 +203,7 @@ def test_lock_binds_the_id_and_rejects_unapproved_payloads(tmp_path: Path) -> No
     lock_path = _write(out, document, output, source)
     (out / "blue-marble.geojson").write_bytes(output)
     catalogue = _catalogue(tmp_path)
-    assert "canonical-path" in check_lock(lock_path, catalogue)
+    assert "canonical-path" in _check(lock_path, catalogue)
     upper = out / "blue-marble.MBTILES"
     _sqlite_license(upper, "wrong-licence")
     fresh = upper.read_bytes()
@@ -193,13 +212,45 @@ def test_lock_binds_the_id_and_rejects_unapproved_payloads(tmp_path: Path) -> No
     document["assets"][0]["bytes"] = len(fresh)
     document["assets"][0]["sha256"] = _sha(fresh)
     lock_path.write_text(json.dumps(document), encoding="utf-8")
-    assert "licence-mismatch" in check_lock(lock_path, catalogue)
+    assert "licence-mismatch" in _check(lock_path, catalogue)
     same = _document(output, output, source_path="blue-marble.mbtiles")
     same["source_pins"] = {"blue-marble": _sha(output)}
     same_path = _write(tmp_path / "same", same, output, output)
-    assert "source-is-output" in check_lock(same_path)
+    assert "source-is-output" in _check(same_path)
     (out / "notes.json").write_bytes(b"{}")
-    assert "unlisted-file" in check_lock(lock_path)
+    assert "unlisted-file" in _check(lock_path)
     link = out / "linked.mbtiles"
     link.symlink_to(out / "blue-marble.mbtiles")
-    assert "symlink" in check_lock(lock_path)
+    assert "symlink" in _check(lock_path)
+
+
+def test_lock_pins_are_independent_of_the_lock(tmp_path: Path) -> None:
+    output = b"tile-bytes"
+    source = b"source-bytes"
+    other = b"other-output"
+    out = tmp_path / "pack"
+    document = _document(output, source)
+    lock_path = _write(out, document, output, source)
+    pins = json.loads(_pins_for(lock_path).read_text(encoding="utf-8"))
+    pins["sources"]["blue-marble"]["sha256"] = "c" * 64
+    disagreed = tmp_path / "disagreed.pins.json"
+    disagreed.write_text(json.dumps(pins), encoding="utf-8")
+    assert "unpinned-source" in _check(lock_path, pins=disagreed)
+    second = _document(other, source, id="black-marble", path="black-marble.mbtiles")
+    second["assets"][0]["source_path"] = "blue-marble.mbtiles"
+    second["assets"][0]["source_sha256"] = _sha(output)
+    combined = _document(output, source)
+    combined["assets"].append(second["assets"][0])
+    combined["source_pins"]["black-marble"] = _sha(output)
+    overlap = tmp_path / "overlap"
+    overlap_lock = _write(overlap, combined, output, source)
+    (overlap / "black-marble.mbtiles").write_bytes(other)
+    assert "source-is-output" in _check(overlap_lock)
+    linked_lock = tmp_path / "linked-lock.json"
+    linked_lock.symlink_to(lock_path)
+    assert _check(linked_lock) == ["symlink"]
+    declared = out / "blue-marble.mbtiles"
+    declared.unlink()
+    declared.symlink_to(out / "blue-marble.source")
+    assert "symlink" in _check(lock_path)
+    assert "hash-mismatch" not in _check(lock_path)

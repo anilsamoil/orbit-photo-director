@@ -1,5 +1,5 @@
 import { isTleStale } from '../../../banner';
-import { hostKind, presentPass, restrictedCloudSource } from '../../../host/catalogue';
+import { hostKind, layerById, presentPass, restrictedCloudSource } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -221,5 +221,24 @@ export function patchPopupWeather(
     row.remove();
     return;
   }
-  row.textContent = `Cloud: ${parts.join(' · ')}`;
+  row.replaceChildren();
+  row.append(document.createTextNode(`Cloud: ${parts.join(' · ')}`));
+  if (hostKind() === 'ios' && nowPct != null) {
+    const layer = layerById('open-meteo-observed');
+    const credit = document.createElement('p');
+    credit.className = 'weather-credit';
+    const home = document.createElement('a');
+    home.href = 'https://open-meteo.com/';
+    home.textContent = 'Weather data by Open-Meteo.com';
+    const licence = document.createElement('a');
+    licence.href = layer?.terms_url ?? 'https://open-meteo.com/en/licence';
+    licence.textContent = 'CC BY 4.0';
+    credit.append(
+      home,
+      document.createTextNode(' '),
+      licence,
+      document.createTextNode(' Rounded to the nearest percent.'),
+    );
+    row.append(credit);
+  }
 }

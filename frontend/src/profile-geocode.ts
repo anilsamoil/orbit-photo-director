@@ -94,6 +94,7 @@ export async function geocode(query: string): Promise<GeocodeApiResult> {
   if (trimmed.length === 0) {
     return { ok: false, reason: 'empty_query' };
   }
+  if (hostKind() === 'ios') return { ok: false, reason: 'network' };
   const cacheKey = trimmed.toLowerCase();
 
   if (TUVALU_ALIASES.has(cacheKey.replace(/[,\s]+/g, ' '))) {

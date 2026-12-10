@@ -1372,6 +1372,7 @@ def _run_tick_body(settings: Settings, n: datetime) -> dict[str, Any]:
         "passes": canonical_artifacts["passes"],
         "top5": canonical_artifacts["top5"],
         "top_24h": canonical_artifacts["top_24h"],
+        "ios_passes": canonical_artifacts["ios_passes"],
         "track": v_dir / "track.json",
         "status": canonical_artifacts["status"],
         "targets": v_dir / "targets.json",
@@ -1399,6 +1400,15 @@ def _run_tick_body(settings: Settings, n: datetime) -> dict[str, Any]:
     log.info("tick complete: version=%s passes=%d profiles=%d", version,
              len(all_passes), len(profile_artifacts))
     return json.loads(manifest_path.read_text())
+
+
+def ios_candidate_passes(passes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Time-ordered ground passes. Score does not decide membership."""
+    ground = [
+        p for p in passes
+        if not p.get("launch") and not str(p.get("target_id", "")).startswith("launch:")
+    ]
+    return sorted(ground, key=lambda p: p.get("closest_approach", ""))
 
 
 def _write_view_artifacts(
@@ -1448,6 +1458,7 @@ def _write_view_artifacts(
     next_90 = _reserve_launch_slot_in_queue(
         next_90, launch_pass_entries, n, queue_horizon_minutes=90,
     )
+    ios_passes = ios_candidate_passes(all_passes)
 
     top25 = top_n(all_passes, DEFAULT_TOP_MAP)
 
@@ -1516,12 +1527,15 @@ def _write_view_artifacts(
     top5_path.write_text(json.dumps(next_90, indent=2))
     top_24h_path.write_text(json.dumps(upcoming, indent=2))
     status_path.write_text(json.dumps(status_data, indent=2))
+    ios_path = v_dir / f"ios_passes{suffix}.json"
+    ios_path.write_text(json.dumps(ios_passes, indent=2))
 
     return {
         "passes": passes_path,
         "top5": top5_path,
         "top_24h": top_24h_path,
         "status": status_path,
+        "ios_passes": ios_path,
     }
 
 

@@ -29,7 +29,7 @@
  */
 
 import type { PassEntry, Track } from './types';
-import { fillCatalogueTile, hostKind, layerById, surfaceCredit, tileMayPersist } from './host/catalogue';
+import { fillCatalogueTile, hostKind, iosTileRequest, layerById, surfaceCredit } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -221,16 +221,20 @@ function appendCenteredTileLayer(
       img.style.top = `${Math.round(ty * 256 - originY)}px`;
       if (removeOnError) img.addEventListener('error', () => img.remove());
       const tileUrl = urlFor(z, ((tx % n) + n) % n, ty);
-      if (tileMayPersist(tileUrl)) img.src = tileUrl;
-      else {
-        img.dataset.tileCache = 'no-store';
-        void fetch(tileUrl, { cache: 'no-store' }).then(async (response) => {
+      const request = iosTileRequest(tileUrl);
+      if (!request) {
+        img.dataset.tileCache = 'denied';
+      } else if (request.cache === 'no-store' || request.cache === 'reload') {
+        img.dataset.tileCache = request.cache;
+        void fetch(tileUrl, { cache: request.cache }).then(async (response) => {
           if (!response.ok) {
             img.dispatchEvent(new Event('error'));
             return;
           }
           img.src = URL.createObjectURL(await response.blob());
         }).catch(() => img.dispatchEvent(new Event('error')));
+      } else {
+        img.src = request.url;
       }
       wrap.appendChild(img);
       if (tx === centerTileX && ty === centerTileY) centerImg = img;

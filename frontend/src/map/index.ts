@@ -1,7 +1,7 @@
 import type { InsetHandle } from '../insets/host';
-import { catalogueTileTemplate, layerById, shownAttribution } from '../host/catalogue';
+import { catalogueTileTemplate, hostKind, ingestPasses, layerById, selectIosPool, shownAttribution } from '../host/catalogue';
 import type { Manifest, PassEntry, Track } from '../types';
-import { fetchArtifact } from '../manifest';
+import { fetchArtifact, fetchIosPasses } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
 import { createVendorMap } from './adapters/maplibre';
 import { createIssRenderer } from './adapters/maplibre/iss-view';
@@ -383,7 +383,11 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   if (!container) return;
 
   const profileName = parseProfileFromURL(window.location.href);
-  const passes = await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
+  const published = await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
+  const iosPasses = hostKind() === 'ios' ? await fetchIosPasses(manifest, '', profileName) : null;
+  const passes = hostKind() === 'ios'
+    ? selectIosPool(ingestPasses(iosPasses ?? published), clock.now()).map
+    : published;
   const track = await fetchArtifact<Track>(manifest, 'track');
   const trackedRecords = await loadTrackedRecords(manifest);
   setBasemapManifest(manifest);

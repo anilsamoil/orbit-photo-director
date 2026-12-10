@@ -1,3 +1,4 @@
+import { hostKind } from './host/catalogue';
 import { NetworkTransportError } from './network-probe';
 import type {
   ArtifactEntry,
@@ -138,7 +139,9 @@ export async function fetchArtifact<T>(
     throw new Error(`manifest has no artifact "${name}"`);
   }
   const url = `${baseUrl}/${entry.path}`;
-  const resp = await withNetworkTransport(() => fetch(url, { cache: 'force-cache' })); // versioned path → safe to cache long
+  const mixed = name === 'passes' || name === 'top5' || name === 'top_24h' || name === 'status' || name === 'ios_passes';
+  const cache = hostKind() === 'ios' && mixed ? 'no-store' : 'force-cache';
+  const resp = await withNetworkTransport(() => fetch(url, { cache })); // versioned path → safe to cache long
   if (!resp.ok) {
     throw new Error(`artifact ${name} fetch failed: ${resp.status}`);
   }
@@ -195,6 +198,15 @@ export async function fetchTop24h(
 ): Promise<PassEntry[]> {
   if (!resolveArtifactEntry(manifest, 'top_24h', profileName)) return [];
   return fetchArtifact<PassEntry[]>(manifest, 'top_24h', baseUrl, profileName);
+}
+
+export async function fetchIosPasses(
+  manifest: Manifest,
+  baseUrl = '',
+  profileName?: string,
+): Promise<PassEntry[] | null> {
+  if (!resolveArtifactEntry(manifest, 'ios_passes', profileName)) return null;
+  return fetchArtifact<PassEntry[]>(manifest, 'ios_passes', baseUrl, profileName);
 }
 
 /** Cupola keepsake windows — daylit + low-cloud + land/ocean-mix moments for

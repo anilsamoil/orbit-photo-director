@@ -66,10 +66,10 @@ Wave 0   W-00 ─┬─ W-01 ── W-02 (G1)
                ├─ W-10
                ├─ W-20(a) (design note, review, code; no deploy) ── W-20(c) (after W-20(a); protocol reviewed before code)
                ├─ W-30 ── W-31
-               └─ W-40
+               └─ W-40(a) ── W-40(b)
 G0       W-03 (needs W-02, G0, and ground setup): TestFlight or W-74 → signed ground host proof (G1)
          W-74 (ad hoc route only, needs W-02, G0, and both ground devices ready) feeds W-03
-Wave 1   W-11 (needs W-10, W-02)   W-12 (needs W-10)   W-32 (needs W-30, W-31, W-02)   W-41 (needs W-40, W-11)
+Wave 1   W-11 (needs W-10, W-02)   W-12 (needs W-10)   W-32 (needs W-30, W-31, W-02)   W-41 (needs W-40(b), W-11)
          W-21 (needs W-20(a), and W-20(c) for grantee and shared-profile proofs, W-03 for the signed smoke run, owner)   W-63 (needs W-30, W-10, W-20(a))
          W-32 also needs W-11 and the approved W-20(a) transport contract. W-32 rows about grantees or shared profiles also need W-20(c).
          W-71 policy preparation publishes the URL before W-21 enables deletion or W-72 builds the candidate
@@ -321,11 +321,11 @@ W-20 is done when the [a], [b] and [c] PRs have all merged.
 ### W-40(a) Rights catalogue, lock, and iOS gates (M)
 - **Change.** `frontend/src/host/tile-layers.json` is the per-product rights catalogue. `app/tiles/lockcheck.py` checks a pack lock. Its tests build fixture locks. On iOS, LL2 is withheld at the launch store, and NICT, EUMETSAT, and Blitzortung values are withheld before a score, pin, log, or card can read them. Credits for data shown on iOS come from the catalogue and are visible text.
 - **Done when.** Lockcheck fails a missing declared output, a bad source digest, a nested or alternate-extension file, a role mismatch, and an absolute or `../` path. An iOS host test shows no LL2 fetch and no LL2 storage. Restricted cloud and Blitzortung values are absent from the pass handed to the popup, pin, order, log, and card. iOS credits for the map, the thumbnail reference layer, Black Marble, SDO, SWPC, and Open-Meteo are visible text.
-- **Traps:** do not publish real rasters, offline vectors, glyphs, or measured pack sizes here. Those belong to W-40(b). Nothing in `generator/` changes. W-12 owns the iOS cloud score.
+- **Traps:** do not publish real rasters, offline vectors, glyphs, or measured pack sizes here. Those belong to W-40(b). The website score-ranked `passes`, `top5`, and `top_24h` artifacts stay as they are. `ios_passes` is the time-ordered complete ground set this package selects from before any score limit. The cloud score itself is unchanged. W-12 owns replacing NICT and EUMETSAT in that score. TMS row conversion, the payload estimator, the old baseline asset ids, and the fixture-text helper belong to W-40(b).
 
 ### W-40(b) Baseline map pack build (M)
 - **Needs:** W-40(a).
-- **Change.** This package owns `app/tiles/build.py`, the MBTiles writer, the vector writer, and the single-fetch helper. It owns the equirectangular latitude test and the paired TMS row test. It owns `app/tiles/pack.lock.json` and the workflow step that runs `python -m app.tiles.lockcheck` against that lock. The builder produces separate raster MBTiles files for Blue Marble and Black Marble 2016 at zoom 0 to 5. Both packs cover the same XYZ grid with 256-pixel square tiles. Bundle Natural Earth lines and labels in a separate GeoJSON asset with the resources required to render them offline. Include attribution in each raster database and in metadata for the Natural Earth asset. Record each source, licence or credit line, and retrieval date in `app/tiles/SOURCES.md`. Each release asset has a SHA-256 pinned in `app/tiles/pack.lock.json` and checked by the workflow.
+- **Change.** This package owns `app/tiles/build.py`, the MBTiles writer, the vector writer, and the single-fetch helper. It owns the equirectangular latitude test and the paired TMS row test. It owns the TMS row conversion, the payload estimator, the old baseline asset ids, and the fixture-text helper that W-40(a) does not use. It owns `app/tiles/pack.lock.json` and the workflow step that runs `python -m app.tiles.lockcheck` against that lock. The builder produces separate raster MBTiles files for Blue Marble and Black Marble 2016 at zoom 0 to 5. Both packs cover the same XYZ grid with 256-pixel square tiles. Bundle Natural Earth lines and labels in a separate GeoJSON asset with the resources required to render them offline. Include attribution in each raster database and in metadata for the Natural Earth asset. Record each source, licence or credit line, and retrieval date in `app/tiles/SOURCES.md`. Each release asset has a SHA-256 pinned in `app/tiles/pack.lock.json` and checked by the workflow.
 - **Done when.** A pack-level test reads the distinct Blue Marble and Black Marble 2016 tiles at the same coordinate and verifies attribution metadata for both rasters and the Natural Earth asset. Report the pack's measured bytes and its contribution to the app download. W-70 records device-size estimates and channel-specific measurements when available. W-42 checks visible attribution offline. Record the single, throttled GIBS source fetch.
 - **Traps:** no Esri tile goes in the pack. If a source's terms are unclear, leave it out and write it in `FOLLOWUPS.md`.
 
