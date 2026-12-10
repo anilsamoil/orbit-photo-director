@@ -528,10 +528,10 @@ async function renderedFrame(page, view) {
         map.off('render', painted);
         map.off('idle', idle);
         clearTimeout(idleTimer);
-        setTimeout(() => {
+        requestAnimationFrame(() => {
           clearTimeout(timer);
           done();
-        }, 0);
+        });
       } else if (!idleTimer) {
         map.on('idle', idle);
         idleTimer = setTimeout(idle, 1200);
@@ -877,6 +877,8 @@ export async function replaceDeviceContext(session, params, signal) {
     await settleFocusedPose(opened.page, snapshot.pose);
     if (removeClockSeed && !opened.page.isClosed()) await removeClockSeed();
     signal?.throwIfAborted();
+    const capture = globalThis.__opdCaptureHangHandoff;
+    if (typeof capture === 'function') await capture(opened.page);
   } catch (error) {
     await closeCandidate();
     throw error;

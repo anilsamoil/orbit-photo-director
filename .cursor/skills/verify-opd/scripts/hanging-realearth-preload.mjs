@@ -44,8 +44,56 @@ function fulfillLatest(url) {
 
 const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'));
 const { webkit } = require('playwright');
-const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], contexts: [], pinnedProduct: PINNED_MET11, requests: [] };
+const evidence = { intercepted: 0, peakPending: 0, pendingAtClose: [], contexts: [], pinnedProduct: PINNED_MET11, requests: [], replacement: null };
 const pending = new Set();
+const buckets = new WeakMap();
+let replacementBucket = null;
+
+async function activeRealEarthProducts(page) {
+  return page.evaluate(() => {
+    const map = window.__opdMap;
+    if (!map || typeof map.getStyle !== 'function') return [];
+    const sources = map.getStyle().sources || {};
+    const products = [];
+    for (const id of Object.keys(sources)) {
+      if (!id.startsWith('geo-ir-')) continue;
+      if (map.getLayoutProperty(`${id}-layer`, 'visibility') === 'none') continue;
+      for (const tile of sources[id].tiles || []) {
+        const upstream = new URLSearchParams(String(tile).split('?')[1] || '').get('u');
+        if (!upstream) continue;
+        try {
+          const value = new URL(upstream).searchParams.get('products');
+          if (value) products.push(value);
+        } catch {
+          /* the tile template is not a RealEarth url */
+        }
+      }
+    }
+    return products;
+  });
+}
+
+function productsOf(bucket) {
+  return [...bucket].map((request) => {
+    try { return new URL(request.url()).searchParams.get('products'); }
+    catch { return null; }
+  }).filter((product) => product);
+}
+
+async function noteReplacement(page, bucket) {
+  const pendingProducts = productsOf(bucket);
+  const products = (await activeRealEarthProducts(page)).filter((product) => pendingProducts.includes(product));
+  if (products.length === 0) return;
+  evidence.replacement = { products, pendingProducts };
+  save();
+}
+
+globalThis.__opdCaptureHangHandoff = async (page) => {
+  const bucket = buckets.get(page.context());
+  if (!bucket) return;
+  replacementBucket = bucket;
+  await noteReplacement(page, bucket);
+};
 const save = () => {
   if (process.env.OPD_VERIFY_HANG_EVIDENCE) writeFileSync(process.env.OPD_VERIFY_HANG_EVIDENCE, JSON.stringify(evidence, null, 2));
 };
@@ -63,10 +111,13 @@ webkit.launch = async (...args) => {
   browser.newContext = async (...contextArgs) => {
     const context = await newContext(...contextArgs);
     const bucket = new Set();
+    const record = { page: null };
+    buckets.set(context, bucket);
     evidence.contexts.push(bucket);
     const newPage = context.newPage.bind(context);
     context.newPage = async (...pageArgs) => {
       const page = await newPage(...pageArgs);
+      record.page = page;
       await page.addInitScript((fixed) => {
         const NativeDate = Date;
         function FrozenDate(...args) {
@@ -95,6 +146,7 @@ webkit.launch = async (...args) => {
         if (!pinnedImage(url)) return route.continue();
         bucket.add(route.request());
         hold(route.request());
+        if (bucket === replacementBucket && record.page) void noteReplacement(record.page, bucket);
         return new Promise(() => {});
       });
       return page;

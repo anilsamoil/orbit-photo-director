@@ -114,9 +114,12 @@ async function imagery(page) {
   return page.evaluate(() => document.querySelector('.map-imagery-date')?.textContent?.trim() || '');
 }
 
+function irRows(text) {
+  return text.split(/IR · /).slice(1).map((part) => `IR · ${part.trim()}`).filter((row) => row.length > 'IR · '.length);
+}
+
 function irRow(text, label) {
-  const row = text.split(/IR · /).find((part) => part.startsWith(`${label} ·`));
-  return row ? `IR · ${row.trim()}` : '';
+  return irRows(text).find((row) => row.startsWith(`IR · ${label} ·`)) ?? '';
 }
 
 async function openLegend(page) {
@@ -146,7 +149,9 @@ async function waitImagery(page, expected, label) {
   while (Date.now() - started < 20000) {
     last = await imagery(page);
     const subject = satellite ? irRow(last, satellite) : last;
-    if (typeof expected === 'string' ? subject === expected : expected.test(subject)) return subject;
+    const matched = typeof expected === 'string' ? subject === expected : expected.test(subject);
+    const first = !satellite || satellite !== 'GOES-West' || irRows(last)[0] === subject;
+    if (matched && first) return subject;
     await page.waitForTimeout(100);
   }
   fail(`${label} timed out. Last imagery: ${JSON.stringify(last)}`);
@@ -198,15 +203,19 @@ async function runLegend(page) {
   console.log(`shot ${resolvedShot}`);
 
   for (const [label, lng, tile] of [['GOES-East', -75, NADIR['GOES-East']], ['Himawari', 140, NADIR['Himawari']]]) {
-    const before = control.probes.length;
+    const line = `IR · ${label} · frame 14:50 UTC · ~29m old · misses low cloud`;
     await centerOn(page, lng);
-    await page.waitForFunction((needle) => {
+    await page.locator('#toggle-ir').click();
+    await page.waitForFunction(() => document.getElementById('toggle-ir')?.getAttribute('aria-pressed') !== 'true');
+    const before = control.probes.length;
+    await page.locator('#toggle-ir').click();
+    await page.waitForFunction((expected) => {
       const text = document.querySelector('.map-imagery-date')?.textContent || '';
-      const row = text.split(/IR · /).find((part) => part.startsWith(`${needle} ·`));
-      return row?.startsWith(`${needle} · frame 14:50 UTC`) === true;
-    }, label);
-    const seen = control.probes.slice(before).some((url) => url.includes(tile) && url.includes('opdProbe=1'));
-    if (!seen) fail(`${label} probe ${tile} missing`);
+      const row = text.split(/IR · /).slice(1).map((part) => `IR · ${part.trim()}`).find((entry) => entry.startsWith(`IR · ${expected.label} ·`));
+      return row === expected.line;
+    }, { label, line });
+    const seen = control.probes.slice(before).some((url) => url.includes(tile) && url.includes(NEWEST) && url.includes('opdProbe=1'));
+    if (!seen) fail(`${label} probe ${tile} missing after the fresh scan`);
     console.log(`nadir ${label} ${tile}`);
   }
   await centerOn(page, -137);

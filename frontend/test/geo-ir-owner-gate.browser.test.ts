@@ -9,6 +9,7 @@ import { chromium, type Page, type Route } from 'playwright';
 
 import { gibsIRProbeTimes } from '../src/tile-precache';
 import { chromiumExecutablePath } from './chromium-executable';
+import { viteBoundPort } from './geo-ir-owner-gate-port';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PNG = Buffer.from(
@@ -102,38 +103,44 @@ async function reapDevServer(child: ChildProcess): Promise<void> {
   if (groupAlive(pid)) throw new Error(`dev server process group ${pid} is still alive`);
 }
 
-function reportedPort(child: ChildProcess): Promise<number> {
+const START_BUDGET_MS = 32_000;
+
+function reportedPort(child: ChildProcess, deadline: number): Promise<number> {
   return new Promise((resolvePort, reject) => {
     let buffer = '';
-    const timer = setTimeout(() => reject(new Error('vite did not report a port')), 30_000);
+    let settled = false;
+    const finish = (settle: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      settle();
+    };
+    const timer = setTimeout(
+      () => finish(() => reject(new Error('vite did not report a port'))),
+      Math.max(0, deadline - Date.now()),
+    );
     const take = (chunk: Buffer) => {
       buffer += chunk.toString();
-      const match = /Local:\s+http:\/\/(?:127\.0\.0\.1|localhost):(\d+)\//.exec(buffer);
-      if (!match?.[1]) return;
-      clearTimeout(timer);
-      resolvePort(Number(match[1]));
+      const port = viteBoundPort(buffer);
+      if (port === null) return;
+      finish(() => resolvePort(port));
     };
     child.stdout?.on('data', take);
     child.stderr?.on('data', take);
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      reject(new Error(`vite exited ${code} before reporting a port`));
-    });
+    child.once('error', (error) => finish(() => reject(error)));
+    child.once('exit', (code) => finish(() => reject(new Error(`vite exited ${code} before reporting a port`))));
   });
 }
 
-async function startFrontend(): Promise<{ origin: string; stop: () => Promise<void> }> {
+async function startFrontend(registerStop: (stop: () => Promise<void>) => void): Promise<string> {
+  const deadline = Date.now() + START_BUDGET_MS;
   const marker = `opd-gate-${randomUUID()}`;
   const markerPath = resolve(frontendRoot, 'public', marker);
   await writeFile(markerPath, marker);
   const child: ChildProcess = spawn(
     'bun',
     [resolve(frontendRoot, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '0'],
-    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
+    { cwd: frontendRoot, env: { ...process.env, BROWSER: 'none', FORCE_COLOR: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true },
   );
   const stop = async () => {
     try {
@@ -142,10 +149,10 @@ async function startFrontend(): Promise<{ origin: string; stop: () => Promise<vo
       await rm(markerPath, { force: true });
     }
   };
+  registerStop(stop);
   try {
-    const port = await reportedPort(child);
+    const port = await reportedPort(child, deadline);
     const origin = `http://127.0.0.1:${port}`;
-    const deadline = Date.now() + 30_000;
     let marked = false;
     while (Date.now() < deadline) {
       if (!childAlive(child)) throw new Error('frontend dev server exited before the marker responded');
@@ -159,7 +166,7 @@ async function startFrontend(): Promise<{ origin: string; stop: () => Promise<vo
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
     if (!marked || !childAlive(child)) throw new Error('frontend dev server did not serve its marker');
-    return { origin, stop };
+    return origin;
   } catch (error) {
     await stop();
     throw error;
@@ -231,14 +238,14 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
   }
   const eastTile = gibsTile(url);
   const met8 = realEarthTile(url);
-  const fail = (gibs && url.includes('GOES-East_ABI') && !url.includes('opdProbe=1')
-      && eastTile?.z === '4' && (eastTile.x === '3' || eastTile.x === '4'))
-    || (realearthImage && met8.product === iodcProduct && met8.z === '4');
+  const fail = (gibs && url.includes('GOES-East_ABI') && url.includes(westFrame) && !url.includes('opdProbe=1')
+      && eastTile?.z === '4' && eastTile.y === '8' && eastTile.x === '4')
+    || (realearthImage && met8.product === iodcProduct && met8.z === '4' && met8.x === '10' && met8.y === '8');
   const status = fail ? 404 : 200;
-  requests.push({ url, status });
   await route.fulfill(fail
     ? { status: 404, body: '' }
     : { status: 200, contentType: 'image/png', body: PNG });
+  requests.push({ url, status });
 }
 
 function freezeDate(fixed: number): void {
@@ -285,39 +292,23 @@ async function openIr(page: Page, origin: string, center: [number, number], zoom
   if (!armed) throw new Error('IR toggle did not arm');
 }
 
-function watchResponse(page: Page, matches: (response: { url: () => string; status: () => number }) => boolean): Promise<{ ok: true } | { ok: false; error: unknown }> {
-  return page.waitForResponse((response) => matches(response), { timeout: 40_000 }).then(
-    () => ({ ok: true as const }),
-    (error: unknown) => ({ ok: false as const, error }),
-  );
+function watchResponse(page: Page, matches: (response: { url: () => string; status: () => number }) => boolean, mark: (place: number) => void, place: { next: number }): Promise<void> {
+  return page.waitForResponse((response) => {
+    if (!matches({ url: () => response.url(), status: () => response.status() })) return false;
+    place.next += 1;
+    mark(place.next);
+    return true;
+  }, { timeout: 20_000 }).then(() => undefined);
 }
 
-async function openThen(
-  page: Page,
-  origin: string,
-  center: [number, number],
-  watched: Promise<{ ok: true } | { ok: false; error: unknown }>,
-  requests: Fulfilled[],
-  recorded: (item: Fulfilled) => boolean,
-  zoom = 3,
-): Promise<void> {
+async function openThen(page: Page, origin: string, center: [number, number], watches: Promise<void>[], zoom = 3): Promise<void> {
+  const watched = Promise.all(watches);
   try {
     await openIr(page, origin, center, zoom);
-  } catch (error) {
     await watched;
+  } catch (error) {
+    await watched.catch(() => undefined);
     throw error;
-  }
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline && !requests.some(recorded)) {
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
-  }
-  const result = await watched;
-  if (!requests.some(recorded)) {
-    const sample = requests.map((item) => item.url).filter((url) => url.includes('GOES') || url.includes('Met8') || url.includes('Met11'));
-    const legend = await page.locator('.map-imagery-date').textContent().catch(() => '');
-    const now = await page.evaluate(() => Date.now()).catch(() => 0);
-    const reason = result.ok ? 'owned parent response was not recorded' : String(result.error);
-    throw new Error(`${reason}\nnow ${now}\nlegend ${JSON.stringify(legend)}\n${sample.join('\n')}`);
   }
 }
 
@@ -356,9 +347,7 @@ describe('GEO IR ownership gate in Chrome', () => {
   let stop = async (): Promise<void> => undefined;
 
   beforeAll(async () => {
-    const server = await startFrontend();
-    origin = server.origin;
-    stop = server.stop;
+    origin = await startFrontend((next) => { stop = next; });
   }, 40_000);
 
   afterAll(async () => {
@@ -373,18 +362,26 @@ describe('GEO IR ownership gate in Chrome', () => {
       args: ['--no-sandbox', '--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle', '--use-angle=swiftshader'],
     });
     try {
-      const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+      const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
       await page.route('**/*', (route) => fulfillIr(route, requests));
-      const ownedParentSeen = (item: Fulfilled) => {
-        const tile = realEarthTile(item.url);
-        return item.status === 200 && tile.product === iodcProduct && tile.z === '3' && tile.x === '5' && tile.y === '4';
-      };
-      const ownedParent = watchResponse(page, (response) => ownedParentSeen({ url: response.url(), status: response.status() }));
-      await openThen(page, origin, [50, -8], ownedParent, requests, ownedParentSeen);
+      const place = { next: 0 };
+      let childAt = 0;
+      let parentAt = 0;
+      const child = watchResponse(page, (response) => {
+        const tile = realEarthTile(response.url());
+        return response.status() === 404 && tile.product === iodcProduct && tile.z === '4' && tile.x === '10' && tile.y === '8';
+      }, (at) => { childAt = at; }, place);
+      const ownedParent = watchResponse(page, (response) => {
+        const tile = realEarthTile(response.url());
+        return response.status() === 200 && tile.product === iodcProduct && tile.z === '3' && tile.x === '5' && tile.y === '4';
+      }, (at) => { parentAt = at; }, place);
+      await openThen(page, origin, [56.25, -11], [child, ownedParent]);
+      expect(childAt).toBeGreaterThan(0);
+      expect(parentAt).toBeGreaterThan(childAt);
       await settle(page);
       const ideal = requests.filter((item) => {
         const tile = realEarthTile(item.url);
-        return tile.product === iodcProduct && tile.z === '4' && tile.x === '9' && tile.y === '8';
+        return tile.product === iodcProduct && tile.z === '4' && tile.x === '10' && tile.y === '8';
       });
       expect(ideal.length).toBeGreaterThan(0);
       expect(ideal.every((item) => item.status === 404)).toBe(true);
@@ -413,12 +410,20 @@ describe('GEO IR ownership gate in Chrome', () => {
     try {
       const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
       await page.route('**/*', (route) => fulfillIr(route, requests));
-      const ownedParentSeen = (item: Fulfilled) => {
-        const tile = gibsTile(item.url);
-        return item.status === 200 && item.url.includes('GOES-East_ABI') && item.url.includes(westFrame) && tile?.z === '3' && tile.y === '4' && tile.x === '2';
-      };
-      const ownedParent = watchResponse(page, (response) => ownedParentSeen({ url: response.url(), status: response.status() }));
-      await openThen(page, origin, [-101.25, 0], ownedParent, requests, ownedParentSeen);
+      const place = { next: 0 };
+      let childAt = 0;
+      let parentAt = 0;
+      const childWatch = watchResponse(page, (response) => {
+        const tile = gibsTile(response.url());
+        return response.status() === 404 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && !response.url().includes('opdProbe=1') && tile?.z === '4' && tile.y === '8' && tile.x === '4';
+      }, (at) => { childAt = at; }, place);
+      const ownedParent = watchResponse(page, (response) => {
+        const tile = gibsTile(response.url());
+        return response.status() === 200 && response.url().includes('GOES-East_ABI') && response.url().includes(westFrame) && tile?.z === '3' && tile.y === '4' && tile.x === '2';
+      }, (at) => { parentAt = at; }, place);
+      await openThen(page, origin, [-78.75, -11], [childWatch, ownedParent]);
+      expect(childAt).toBeGreaterThan(0);
+      expect(parentAt).toBeGreaterThan(childAt);
       await page.waitForFunction((stamp) => {
         const text = document.querySelector('.map-imagery-date')?.textContent ?? '';
         return text.split(/IR · /).some((row) => row.startsWith('GOES-West') && row.includes(stamp));
@@ -429,7 +434,7 @@ describe('GEO IR ownership gate in Chrome', () => {
       await settle(page);
       const child = requests.filter((item) => {
         const tile = gibsTile(item.url);
-        return item.url.includes('GOES-East_ABI') && item.url.includes(westFrame) && tile?.z === '4' && tile.y === '8' && tile.x === '3';
+        return item.url.includes('GOES-East_ABI') && item.url.includes(westFrame) && tile?.z === '4' && tile.y === '8' && tile.x === '4';
       });
       expect(child.length).toBeGreaterThan(0);
       expect(child.every((item) => item.status === 404)).toBe(true);

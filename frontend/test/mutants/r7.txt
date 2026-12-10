@@ -1,4 +1,4 @@
-GEO IR r10 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/.
+GEO IR r11 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. Product sources are unchanged, so the r10 blobs still identify this head. The gate mutant covers the colored Vite port parser.
 
 final ir.ts clean blob: 2464bcd305cf0ba78e050d305992394e981d9b4d
 final geo-ir-tiles.ts clean blob: 45025a071ffc056f194103ce4d7209d9f01e4142
@@ -57,3 +57,27 @@ Tests  1 failed | 14 skipped (15)
 green: exit 0
 Test Files  1 passed (1)
 Tests  1 passed | 14 skipped (15)
+
+## colored Local line is parsed as plain text
+file: frontend/test/geo-ir-owner-gate-port.ts
+clean: 731e5937bc6ef13b8368c0981c1adda4468423a2
+mutated: a150febd64aa68410b5f3fb341db0373e34006fe
+command: bunx vitest run test/geo-ir-owner-gate-port.test.ts -t 'colored vite' --reporter=verbose
+patch:
+diff --git a/frontend/test/geo-ir-owner-gate-port.ts b/frontend/test/geo-ir-owner-gate-port.ts
+--- a/frontend/test/geo-ir-owner-gate-port.ts
++++ b/frontend/test/geo-ir-owner-gate-port.ts
+@@ -1,5 +1,4 @@
+ export function viteBoundPort(text: string): number | null {
+-  const plain = text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '');
+-  const match = /Local:\s+http:\/\/(?:127\.0\.0\.1|localhost):(\d+)\//.exec(plain);
++  const match = /Local:\s+http:\/\/(?:127\.0\.0\.1|localhost):(\d+)\//.exec(text);
+   return match?.[1] ? Number(match[1]) : null;
+ }
+failing assertion: reads the port from colored vite Local output at test/geo-ir-owner-gate-port.test.ts:16 expected 41731 but got null
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)

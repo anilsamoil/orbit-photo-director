@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -194,12 +195,31 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     t.diagnostic(JSON.stringify({ home, ...requests, requests: requests.requests.length }));
     assert.ok(requests.intercepted > 0 && requests.peakPending > 0, 'RealEarth requests must be intercepted and held');
     assert.ok(requests.pendingAtClose.some((entry) => entry.count > 0), 'requests must still be pending before context teardown');
-    const replacement = requests.pendingAtClose.at(-1);
-    assert.ok(replacement?.products.includes(requests.pinnedProduct), `replacement context pending ${JSON.stringify(replacement)}`);
+    const replacement = requests.replacement;
+    assert.ok(replacement?.products?.length > 0, `replacement context products ${JSON.stringify(replacement)}`);
+    for (const product of replacement.products) {
+      assert.ok(replacement.pendingProducts.includes(product), `replacement context missing ${product} in ${JSON.stringify(replacement.pendingProducts)}`);
+    }
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
   } finally {
     const stopped = await run([cli, 'down'], env);
     assert.equal(stopped.code, 0, stopped.output);
   }
+});
+
+test('desktop chrome observes the pinned RealEarth image request', { timeout: 120_000 }, async () => {
+  const home = await mkdtemp(resolve(tmpdir(), 'opd-realearth-desktop-evidence-'));
+  const evidencePath = resolve(home, 'hanging-requests.json');
+  const chrome = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].find((path) => existsSync(path));
+  assert.ok(chrome, 'desktop chrome binary is missing');
+  const env = { ...process.env, OPD_VERIFY_HANG_EVIDENCE: evidencePath, OPD_VERIFY_CHROME: chrome };
+  const result = await run([
+    '--import', resolve(scripts, 'hanging-realearth-preload.mjs'),
+    resolve(scripts, 'hanging-realearth-desktop.mjs'),
+  ], env);
+  assert.equal(result.code, 0, result.output);
+  const evidence = JSON.parse(await readFile(evidencePath, 'utf8'));
+  const products = evidence.requests.map((url) => new URL(url).searchParams.get('products'));
+  assert.ok(products.includes(evidence.pinnedProduct), `desktop /api/image products ${JSON.stringify(products)} expected ${evidence.pinnedProduct}`);
 });
