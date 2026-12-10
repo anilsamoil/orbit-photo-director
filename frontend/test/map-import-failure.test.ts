@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"http://127.0.0.1:42700"}
+import { currentAdapterTransport, installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bannerAuthExpired } from '../src/banner';
 import {
@@ -414,7 +415,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.resetModules();
   resetCachedMapModule();
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/assets/index-ENTRY.js')) {
       if (net.entryGate) await net.entryGate;
@@ -474,7 +475,7 @@ describe('map pane when the chunk fails', () => {
     expect(String(replace.mock.calls[0]?.[0])).toContain('map-chunk=1');
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
     expect(document.getElementById('status-banner')?.textContent ?? '').not.toContain("Map couldn't load");
-    const fetchMock = vi.mocked(globalThis.fetch);
+    const fetchMock = vi.mocked(currentAdapterTransport());
     const probeCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('map-probe='));
     expect(probeCall).toBeTruthy();
     expect(probeCall?.[1]).toMatchObject({ cache: 'no-store' });
@@ -649,7 +650,7 @@ describe('map pane when the chunk fails', () => {
     expect(sessionStorage.getItem(MAP_IMPORT_URL_KEY)).toContain('index-MAP.js');
     expect(sessionStorage.getItem(MAP_IMPORT_URL_KEY)).not.toContain('maplibre-vendor');
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
+    expect(vi.mocked(currentAdapterTransport()).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
   });
 
   it('probes the failed dependency even when the reported entry URL is healthy', async () => {
@@ -677,7 +678,7 @@ describe('map pane when the chunk fails', () => {
     await init();
     await vi.waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
+    expect(vi.mocked(currentAdapterTransport()).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
   });
 
   it('loads the build map entry when the stylesheet error is dispatched during insertion', async () => {
@@ -898,7 +899,7 @@ describe('map error footer stays on the map', () => {
     const { init, setAuthBanner } = await import('../src/main');
     await init();
     await vi.waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('map-probe='))).toBe(true);
+      expect(vi.mocked(currentAdapterTransport()).mock.calls.some(([url]) => String(url).includes('map-probe='))).toBe(true);
     });
     if (destination === 'auth') setAuthBanner(bannerAuthExpired(200));
     else document.getElementById(destination === 'Queue' ? 'tab-queue' : 'tab-iss')?.click();

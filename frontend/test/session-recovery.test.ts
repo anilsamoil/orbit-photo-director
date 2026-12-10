@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
 
@@ -25,7 +26,7 @@ afterEach(() => {
 });
 
 async function bootDenied(status: number) {
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status })));
+  installAdapterTransport(vi.fn(async () => new Response('', { status })));
   const { init } = await import('../src/main');
   await init();
 }
@@ -63,7 +64,7 @@ it('a later status paint leaves Sign in and Reload on the footer', async () => {
 });
 
 it('an opaque Access redirect uses the same footer controls', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => ({ type: 'opaqueredirect', status: 0, ok: false, redirected: false })));
+  installAdapterTransport(vi.fn(async () => ({ type: 'opaqueredirect', status: 0, ok: false, redirected: false })));
   const { init } = await import('../src/main');
   await init();
   expect(document.querySelector('#status-banner a')?.textContent).toBe('Sign in');
@@ -72,7 +73,7 @@ it('an opaque Access redirect uses the same footer controls', async () => {
 });
 
 it('a local app shell is not a sign-in wall and keeps the saved profile', async () => {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  installAdapterTransport(vi.fn(async (url: string) => {
     if (String(url).includes('/api/browser/session')) {
       return new Response('<footer id="status-banner"></footer>', {
         status: 200,
@@ -96,14 +97,14 @@ it('a local app shell is not a sign-in wall and keeps the saved profile', async 
 
 it('a missing session route is local, and a JSON 404 still requires sign-in', async () => {
   const session = await import('../src/profile-session');
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('not here', {
+  installAdapterTransport(vi.fn(async () => new Response('not here', {
     status: 404,
     headers: { 'content-type': 'text/html' },
   })));
   expect(await session.resolveAccountProfile('http://192.168.87.60:43147/?u=jessica')).toMatchObject({
     name: 'jessica', localOnly: true,
   });
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"not_found"}', {
+  installAdapterTransport(vi.fn(async () => new Response('{"error":"not_found"}', {
     status: 404,
     headers: { 'content-type': 'application/json' },
   })));

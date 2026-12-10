@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalibPayload, PassEntry } from '../src/types';
 import type { Snapshot } from '../src/snapshot';
@@ -94,7 +95,7 @@ describe('account-owned calibration queue', () => {
     signIn('anil');
     expect(queuedCalibCount()).toBe(1);
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response('{"ok":true}'));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect(await drainQueue()).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string).profile).toBe('anil');
@@ -111,7 +112,7 @@ describe('account-owned calibration queue', () => {
     const payload = buildPayload('shoot', 'test', '2026-09-12T12:00:00Z', 50);
     expect(payload.profile).toBe('acct-new');
     const fetchMock = vi.fn(async () => new Response('{"ok":true}'));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect(await postCalib(payload)).toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledWith('/api/log', expect.objectContaining({ headers: { 'content-type': 'application/json' } }));
   });
@@ -119,7 +120,7 @@ describe('account-owned calibration queue', () => {
   it('blocks a stale foreign-profile action without sending or retagging it', async () => {
     signIn('acct-new');
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect(await postCalib(rating('anil'))).toEqual({ ok: false, reason: 'profile_mismatch' });
     expect(readQueue()[0]?.profile).toBe('anil');
     expect(await drainQueue()).toBe(0);
@@ -130,7 +131,7 @@ describe('account-owned calibration queue', () => {
     signIn('acct-one', false);
     saveSnapshot(snapshot('one'));
     const fetchMock = vi.fn(async () => new Response('{"ok":true}'));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect(readSnapshot()?.top5[0]?.target_id).toBe('one');
     expect(await postCalib(rating('acct-one'))).toEqual({ ok: false, reason: 'sign_in_required' });
     expect(queuedCalibCount()).toBe(1);
@@ -153,7 +154,7 @@ describe('account-owned calibration queue', () => {
       await gate;
       return new Response('{"ok":true}');
     });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const first = drainQueue('https://base.example');
     const second = drainQueue('https://base.example');
     expect(started).toBe(1);
@@ -168,7 +169,7 @@ describe('account-owned calibration queue', () => {
     enqueue(rating('acct-one', 'second'));
     let finish!: (response: Response) => void;
     const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const draining = drainQueue();
     signIn('acct-two');
     enqueue(rating('acct-two', 'other'));
@@ -183,7 +184,7 @@ describe('account-owned calibration queue', () => {
   it('queues a failed in-flight save under its original account after switching', async () => {
     signIn('acct-one');
     let finish!: (response: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    installAdapterTransport(vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
     const saving = postCalib(rating('acct-one'));
     signIn('acct-two');
     enqueue(rating('acct-two', 'other'));

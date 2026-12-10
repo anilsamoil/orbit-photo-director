@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { launchCatalog } from '../src/launch-catalog';
@@ -67,7 +68,7 @@ async function hold(body: LaunchCatalog): Promise<void> {
     path: `launch/catalog/v/${body.revision}.json`,
     sha256,
   };
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
     const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
     if (path === '/launch/catalog/latest.json') {
       return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -214,7 +215,7 @@ describe('tier details follow the catalog', () => {
       path: `launch/catalog/v/${next.revision}.json`,
       sha256,
     };
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
       if (path === '/launch/catalog/latest.json') {
         return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -293,7 +294,7 @@ describe('tier details follow the catalog', () => {
     let release: (response: Response) => void = () => {};
     const gate = new Promise<Response>((resolve) => { release = resolve; });
     let bodySeen = false;
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
       if (path === '/launch/catalog/latest.json') {
         return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });

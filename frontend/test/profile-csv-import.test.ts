@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 /** Slot 9 — CSV import UI integration tests.
  *
  *  Covers the bulk-import flow end-to-end:
@@ -198,7 +199,7 @@ describe('handleCsvImport (bulk POST)', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const valid = [
       { line: 2, name: 'Boston', lat: 42.36, lon: -71.06, priority: 8 },
@@ -223,7 +224,7 @@ describe('handleCsvImport (bulk POST)', () => {
       }
       return new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const valid = [
       { line: 2, name: 'GoodOne', lat: 1, lon: 1, priority: 5 },
@@ -241,7 +242,7 @@ describe('handleCsvImport (bulk POST)', () => {
   });
 
   it('rolls back all rows when every POST fails', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     const valid = [
@@ -258,7 +259,7 @@ describe('handleCsvImport (bulk POST)', () => {
     const pending = new Promise<Response>((resolve) => { resolveFirstFetch = resolve; });
     // First call blocks; subsequent calls succeed immediately.
     let callIndex = 0;
-    vi.stubGlobal('fetch', vi.fn(() => {
+    installAdapterTransport(vi.fn(() => {
       const idx = callIndex++;
       if (idx === 0) return pending;
       return Promise.resolve(new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }));
@@ -281,7 +282,7 @@ describe('handleCsvImport (bulk POST)', () => {
 
   it('records partial success on mixed network + ok responses', async () => {
     let callIndex = 0;
-    vi.stubGlobal('fetch', vi.fn(async () => {
+    installAdapterTransport(vi.fn(async () => {
       const idx = callIndex++;
       if (idx === 0) throw new TypeError('offline');
       return new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 });
@@ -297,7 +298,7 @@ describe('handleCsvImport (bulk POST)', () => {
   });
 
   it('handles a single-row import (no batching edge cases)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }),
     ));
     await _test.handleCsvImport(PROFILE, [

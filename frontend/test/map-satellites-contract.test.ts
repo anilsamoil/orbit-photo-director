@@ -1,3 +1,4 @@
+import { currentAdapterTransport, installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveIssPositionSGP4 } from '../src/iss-sgp4';
@@ -38,8 +39,8 @@ const CELESTRAK = 'https://celestrak.org/NORAD/elements/gp.php';
 let celestrak: Record<string, string | null>;
 
 function celestrakStub(): void {
-  const artifacts = vi.mocked(fetch);
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+  const artifacts = currentAdapterTransport();
+  installAdapterTransport(vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(CELESTRAK)) return artifacts(input as string, init);
     const query = url.slice(CELESTRAK.length + 1).replace('&FORMAT=TLE', '');
@@ -199,7 +200,7 @@ describe('tracking a satellite', () => {
   it('checking Tiangong fetches its TLE and paints a dashed track in its colour, above the labels', async () => {
     await check('Tiangong');
 
-    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?CATNR=48274&FORMAT=TLE`);
+    expect(vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?CATNR=48274&FORMAT=TLE`);
     expect(renderedMap().getLayer('sat-track-layer-48274')).toEqual({
       id: 'sat-track-layer-48274',
       type: 'line',
@@ -276,7 +277,7 @@ describe('tracking a satellite', () => {
   it('a curated name search that matches several objects tracks the first and says so', async () => {
     await check('X-37B');
 
-    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?NAME=USA&FORMAT=TLE`);
+    expect(vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url))).toContain(`${CELESTRAK}?NAME=USA&FORMAT=TLE`);
     expect(rowFor('X-37B').querySelector('.sat-multi-match')?.textContent).toBe('1 of 3');
     expect(trackStart('name:USA')).toEqual(subPointAt({ line1: USA_SEARCH[0]![1]!, line2: USA_SEARCH[0]![2]! }, NOW));
     expect(persisted()).toBe('["name:USA"]');
@@ -353,7 +354,7 @@ describe('the published Starship orbit', () => {
     expect(trackStart('tracked:starship')).toEqual(subPointAt(SHIP, NOW));
     expect(markerFor('Starship: STARSHIP S41')?.lngLat).toEqual(subPointAt(SHIP, NOW));
     expect(mapModule.getSatelliteTopbarReadouts().map((readout) => readout.label)).toEqual(['SS']);
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('https://celestrak.org'))).toBe(false);
+    expect(vi.mocked(currentAdapterTransport()).mock.calls.some(([url]) => String(url).startsWith('https://celestrak.org'))).toBe(false);
   });
 });
 

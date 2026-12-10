@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
@@ -119,7 +120,7 @@ beforeEach(() => {
   gate.reset();
   vi.resetModules();
   vi.doMock('../src/iss-view', () => gate.promise());
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"targets":[]}')));
+  installAdapterTransport(vi.fn(async () => new Response('{"targets":[]}')));
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 

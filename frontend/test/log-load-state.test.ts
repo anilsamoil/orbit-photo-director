@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
@@ -39,7 +40,7 @@ describe('Log session recovery', () => {
   });
 
   it('shows an honest empty history with no sign-in control after an authenticated read', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"entries":[]}')));
+    installAdapterTransport(vi.fn(async () => new Response('{"entries":[]}')));
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(document.querySelector<HTMLElement>('#log-empty')?.hidden).toBe(false);
@@ -48,7 +49,7 @@ describe('Log session recovery', () => {
   });
 
   it.each([401, 403, 302])('offers working profile-preserving recovery only after HTTP %s', async (status) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status })));
+    installAdapterTransport(vi.fn(async () => new Response('', { status })));
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     const link = document.querySelector<HTMLAnchorElement>('#log-notice a')!;
@@ -61,14 +62,14 @@ describe('Log session recovery', () => {
   });
 
   it('recognizes an opaque Access redirect as an authentication failure', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({ type: 'opaqueredirect', status: 0, ok: false })));
+    installAdapterTransport(vi.fn(async () => ({ type: 'opaqueredirect', status: 0, ok: false })));
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(document.querySelector('#log-notice a')?.textContent).toBe('Sign in and reload');
   });
 
   it('does not ask for sign-in or claim empty history on a lost connection', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(document.querySelector('#log-pane a')).toBeNull();
@@ -77,7 +78,7 @@ describe('Log session recovery', () => {
   });
 
   it.each(['<html>Unexpected response</html>', '{"entries":null}', '{"entries":[null]}'])('handles an invalid read without a false sign-in prompt: %s', async (body) => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    installAdapterTransport(vi.fn(async () => new Response(body)));
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(document.querySelector('#log-pane a')).toBeNull();
@@ -88,7 +89,7 @@ describe('Log session recovery', () => {
   it('does not read or reauthenticate a tab whose cached profile is offline', async () => {
     identity.account.isVerified = false;
     const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
+    installAdapterTransport(fetch);
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(fetch).not.toHaveBeenCalled();
@@ -99,7 +100,7 @@ describe('Log session recovery', () => {
   it('tells a crew roster profile it has no log, with no read and no sign-in prompt', async () => {
     Object.assign(identity.account, { name: 'kutryk', displayName: 'Josh Kutryk', isVerified: false });
     const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
+    installAdapterTransport(fetch);
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(fetch).not.toHaveBeenCalled();
@@ -112,7 +113,7 @@ describe('Log session recovery', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ entries: [{
         target_id: 'caribou', target_name: 'Caribou, Maine', pass_time: '2026-09-12T12:00:00Z', action: 'shoot',
       }] })));
-    vi.stubGlobal('fetch', fetch);
+    installAdapterTransport(fetch);
     const { loadLogPane } = await import('../src/main');
     await loadLogPane();
     expect(document.querySelector('#log-notice a')).not.toBeNull();
@@ -126,7 +127,7 @@ describe('Log session recovery', () => {
 
   it('ignores a late auth denial from an older load after a newer successful read', async () => {
     let finishOld!: (response: Response) => void;
-    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { finishOld = resolve; }))
+    installAdapterTransport(vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { finishOld = resolve; }))
       .mockResolvedValueOnce(new Response('{"entries":[]}')));
     const { loadLogPane } = await import('../src/main');
     const oldLoad = loadLogPane();
@@ -140,7 +141,7 @@ describe('Log session recovery', () => {
 
   it('ignores an outstanding log read after the active profile changes', async () => {
     let finish!: (response: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    installAdapterTransport(vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
     const { loadLogPane } = await import('../src/main');
     const loading = loadLogPane();
     identity.account.name = 'anil';
@@ -151,7 +152,7 @@ describe('Log session recovery', () => {
   });
 
   it('does not open an old log row for rating under a different profile', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ entries: [{
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({ entries: [{
       target_id: 'caribou', target_name: 'Caribou', pass_time: '2026-09-12T12:00:00Z', action: 'shoot',
     }] }))));
     const { loadLogPane } = await import('../src/main');
@@ -163,7 +164,7 @@ describe('Log session recovery', () => {
 
   it('does not post an already-open rating when the active profile changes', async () => {
     const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
+    installAdapterTransport(fetch);
     const { openRateModal } = await import('../src/log');
     const modal = openRateModal({
       target_id: 'caribou', target_name: 'Caribou', pass_time: '2026-09-12T12:00:00Z', action: 'shoot',

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 /** Slot 10 — JSON IO UI integration tests.
  *
  *  Covers:
@@ -409,7 +410,7 @@ describe('handleJsonImportReplace', () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
       new Response(JSON.stringify({ ok: true, count: 2 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const importedProfile = profileWithTargets(PROFILE);
     await _test.handleJsonImportReplace(PROFILE, {
@@ -445,9 +446,7 @@ describe('handleJsonImportReplace', () => {
 
   it('rolls back local state when the PUT fails (5xx)', async () => {
     saveProfile(createDefaultProfile(PROFILE)); // empty additions
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
         new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
       ),
     );
@@ -468,9 +467,7 @@ describe('handleJsonImportReplace', () => {
   });
 
   it('preserves the current profile name even when importing a cross-profile file', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ ok: true, count: 2 }), { status: 200 })),
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({ ok: true, count: 2 }), { status: 200 })),
     );
     const importedFromChris = profileWithTargets('chris');
     await _test.handleJsonImportReplace(PROFILE, {
@@ -490,7 +487,7 @@ describe('handleJsonImportReplace', () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
       new Response(JSON.stringify({ ok: true, count: 0 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const imported = createDefaultProfile(PROFILE);
     imported.additions = [];
     imported.distanceThresholdKm = 800;

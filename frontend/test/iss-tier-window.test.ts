@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIssScene } from '../src/iss-view';
@@ -60,7 +61,7 @@ async function selectedWindow(item: LaunchCatalogItem): Promise<string> {
     path: `launch/catalog/v/${body.revision}.json`,
     sha256,
   };
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
     const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
     if (path === '/launch/catalog/latest.json') {
       return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -121,7 +122,7 @@ async function restingLabel(item: LaunchCatalogItem): Promise<string> {
     path: `launch/catalog/v/${body.revision}.json`,
     sha256,
   };
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
     const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
     if (path === '/launch/catalog/latest.json') {
       return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });

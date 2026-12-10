@@ -1,3 +1,4 @@
+import { currentAdapterTransport, installAdapterTransport } from '../../../host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVendorDouble, type VendorDouble } from '../../../../test/vendor-map-double';
@@ -127,7 +128,7 @@ function release(body: string): void {
 }
 
 function askedCelestrak(): string[] {
-  return vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+  return vi.mocked(currentAdapterTransport()).mock.calls.map(([url]) => String(url));
 }
 
 function lookedUp(): string[] {
@@ -190,7 +191,7 @@ beforeEach(() => {
   pickerDom();
   feed.answer = 'unreachable';
   feed.held = [];
-  vi.stubGlobal('fetch', vi.fn(async () => {
+  installAdapterTransport(vi.fn(async () => {
     if (feed.answer === 'held') await new Promise<void>((go) => feed.held.push(go));
     if (feed.answer === 'unreachable') throw new TypeError('Failed to fetch');
     return new Response(feed.answer, { status: 200 });

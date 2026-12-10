@@ -21,6 +21,7 @@ const FETCH_SITES = new Set([
   'map/adapters/maplibre/iss-g1.ts#fetchRgba',
   'map/adapters/maplibre/iss-view.ts#fetchNasa',
   'map/adapters/maplibre/viirs-alpha.ts#createViirsAlphaHandler',
+  'sw-navigation.ts#createAppShellHandler',
 ]);
 
 const DESTINATIONS = [
@@ -93,10 +94,14 @@ describe('host boundary', () => {
     expect(classifyRequest('/api/log?limit=100', 'GET')?.class).toBe('api');
     expect(classifyRequest('/sw.js', 'GET')?.class).toBe('absent');
     expect(classifyRequest('/registerSW.js', 'GET')?.class).toBe('absent');
-    expect(classifyRequest('/sw-shell.js', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('/sw-shell.js', 'GET')?.class).toBe('absent');
+    expect(classifyRequest('/sw.js?map-retry=1', 'GET')).toBeNull();
     expect(classifyRequest('/anil', 'GET')?.id).toBe('profile-shell');
-    expect(classifyRequest('/anil?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('/anil?map-retry=11', 'GET')?.id).toBe('profile-shell');
+    expect(classifyRequest('/anil?map-chunk=1', 'GET')?.id).toBe('profile-shell');
     expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
+    expect(classifyRequest('HTTP://evil.example/manifest.json', 'GET')).toBeNull();
+    expect(classifyRequest('/assets/%2e%2e/secret.js', 'GET')).toBeNull();
     expect(classifyRequest('/app.css', 'GET')?.class).toBe('bundled');
     expect(classifyRequest('//evil.example/manifest.json', 'GET')).toBeNull();
     expect(classifyRequest('/assets/../secret.js', 'GET')).toBeNull();

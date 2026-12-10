@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
@@ -165,7 +166,7 @@ beforeEach(() => {
     liveIntervals.add(id);
     return id;
   });
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
+  installAdapterTransport(vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 

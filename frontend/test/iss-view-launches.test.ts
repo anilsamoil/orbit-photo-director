@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIssScene } from '../src/iss-view';
@@ -510,7 +511,7 @@ describe('selected launch in the ISS view', () => {
     const returned = await envelope(artifact([crewAt(iso(0)), otherAt(iso(0))], { revision: 'r3', generated_at: iso(0) }));
     let phase: 'first' | 'hold' | 'back' = 'first';
     let releaseBody: (response: Response) => void = () => {};
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       const latest = path.includes('launch/latest.json');
       if (phase === 'first') return new Response(latest ? JSON.stringify(first.pointer) : first.body);
@@ -741,7 +742,7 @@ describe('selected launch in the ISS view', () => {
       launch_window: { net: iso(20), start: iso(20), end: iso(80), precision: 'Hour' },
     });
     const body = await envelope(artifact([chance, schedule], { revision: 'r-stale', generated_at: iso(1) }));
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       return new Response(path.includes('launch/latest.json') ? JSON.stringify(body.pointer) : body.body);
     }));
@@ -809,7 +810,7 @@ describe('selected launch in the ISS view', () => {
     const current = await envelope(artifact([chance], { revision: 'r-v2-chance', generated_at: iso(2) }));
     const empty = await envelope(catalog([], { revision: 'r-v3-empty', generated_at: iso(3) }));
     let phase: 'v2' | 'v3' = 'v2';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       const body = phase === 'v2' ? current : empty;
       return new Response(path.includes('launch/latest.json') ? JSON.stringify(body.pointer) : body.body);
@@ -878,7 +879,7 @@ describe('selected launch in the ISS view', () => {
     const broken = await envelope(catalog([], { revision: 'r-v3-bad', generated_at: iso(5) }));
     broken.body += ' ';
     let phase: 'v2' | 'bad' = 'v2';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       const body = phase === 'v2' ? current : broken;
       return new Response(path.includes('launch/latest.json') ? JSON.stringify(body.pointer) : body.body);

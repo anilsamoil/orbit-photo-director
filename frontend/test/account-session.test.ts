@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 
 beforeEach(() => {
@@ -10,7 +11,7 @@ async function login(name = 'u-jessica') {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
     ok: true, profile: { name, displayName: 'Jessica' },
   })));
-  vi.stubGlobal('fetch', fetch);
+  installAdapterTransport(fetch);
   const session = await import('../src/profile-session');
   await session.resolveAccountProfile();
   return { ...session, fetch };
@@ -46,7 +47,7 @@ it('an expired session cannot fall back to a previous profile, even after going 
 it('rejects a session fetch that ignores abort once the deadline passes', async () => {
   vi.useFakeTimers();
   try {
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
+    installAdapterTransport(vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
       init?.signal?.addEventListener('abort', () => {});
     })));
     const session = await import('../src/profile-session');
@@ -68,7 +69,7 @@ it('resumes the cached session when the session fetch ignores abort', async () =
   const session = await login();
   vi.useFakeTimers();
   try {
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
+    installAdapterTransport(vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
       init?.signal?.addEventListener('abort', () => {});
     })));
     let outcome: unknown = 'pending';
@@ -86,7 +87,7 @@ it('resumes the cached session when the session fetch ignores abort', async () =
 it('rejects a session body that never finishes once the deadline passes', async () => {
   vi.useFakeTimers();
   try {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+    installAdapterTransport(vi.fn(async () => new Response(
       new ReadableStream({ pull() {}, cancel() {} }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )));
@@ -155,7 +156,7 @@ it('a denied session keeps Queue and does not render or enable Profile', async (
     guest: localStorage.getItem('opd-profile-guest'),
     names: localStorage.getItem('opd-profile-names'),
   };
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('', { status: 401 }))));
+  installAdapterTransport(vi.fn(() => Promise.resolve(new Response('', { status: 401 }))));
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   try {
     const { init } = await import('../src/main');
@@ -213,7 +214,7 @@ it('a later sign-in enables Profile after a denied session', async () => {
   const previousUrl = window.location.href;
   window.history.replaceState({}, '', '/?u=anil');
   let sessionCalls = 0;
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo) => {
     const url = String(input);
     if (url.includes('/api/browser/session')) {
       sessionCalls += 1;
@@ -263,7 +264,7 @@ it('a cold session failure still switches to Queue', async () => {
     '<main id="view" class="view-map"><div id="cards"></div></main>',
     '<footer id="status-banner">Loading…</footer>',
   ].join('');
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Load failed'))));
+  installAdapterTransport(vi.fn(() => Promise.reject(new TypeError('Load failed'))));
   const { init } = await import('../src/main');
   await init();
   (document.getElementById('tab-queue') as HTMLButtonElement).click();
@@ -274,7 +275,7 @@ it('a cold session failure still switches to Queue', async () => {
 
 it('a cold network error offers Sign in and Reload without opening the shell', async () => {
   document.body.innerHTML = '<footer id="status-banner">Loading…</footer><main id="view"><div id="cards"></div></main>';
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Load failed'))));
+  installAdapterTransport(vi.fn(() => Promise.reject(new TypeError('Load failed'))));
   const { init } = await import('../src/main');
   const started = performance.now();
   await init();
@@ -291,7 +292,7 @@ it('a cold session that ignores abort offers Sign in and Reload at the deadline'
   vi.useFakeTimers();
   try {
     document.body.innerHTML = '<footer id="status-banner">Loading…</footer><main id="view"><div id="cards"></div></main>';
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
+    installAdapterTransport(vi.fn((_url: string, init?: RequestInit) => new Promise<Response>(() => {
       init?.signal?.addEventListener('abort', () => {});
     })));
     const { init } = await import('../src/main');
@@ -316,7 +317,7 @@ it('boot waits for identity and never renders or deletes previous personal data 
   localStorage.setItem('opd-calib-queue', '[{"private":"unsent"}]');
   const before = localStorage.getItem('opd-profile-anil');
   let deny!: (response: Response) => void;
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { deny = resolve; })));
+  installAdapterTransport(vi.fn(() => new Promise<Response>((resolve) => { deny = resolve; })));
   const { init } = await import('../src/main');
   const boot = init();
   expect(document.querySelector('#cards')?.childElementCount).toBe(0);

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { readFileSync } from 'node:fs';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,7 +167,7 @@ function celestrak(answers: Record<string, Answer>, fallback: Answer = 404) {
     if (typeof answer === 'number') return new Response('', { status: answer });
     return new Response(answer, { status: 200 });
   });
-  vi.stubGlobal('fetch', mock);
+  installAdapterTransport(mock);
   return mock;
 }
 

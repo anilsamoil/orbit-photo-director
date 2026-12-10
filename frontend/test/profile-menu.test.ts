@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +18,7 @@ afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubA
 
 async function mountOn(url: string) {
   window.history.replaceState({}, '', url);
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, profile: own, profiles: [own, crew] }))));
+  installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({ ok: true, profile: own, profiles: [own, crew] }))));
   const session = await import('../src/profile-session');
   await session.resolveAccountProfile();
   const { mountProfileMenu } = await import('../src/profile-menu');
@@ -147,7 +148,7 @@ describe('top-bar profile menu', () => {
 
   it('names a local copy without the offline mark', async () => {
     window.history.replaceState({}, '', '/?u=chris');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
+    installAdapterTransport(vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
     const session = await import('../src/profile-session');
     await session.resolveAccountProfile();
     const { mountProfileMenu } = await import('../src/profile-menu');

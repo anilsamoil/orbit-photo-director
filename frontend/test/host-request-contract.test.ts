@@ -1,3 +1,5 @@
+import { installAdapterTransport } from '../src/host/browser';
+import { nearCatalogUrl, townCatalogUrl } from '../src/map/adapters/maplibre/iss-view';
 /**
  * Pins every same-origin request the website makes today: URL, method,
  * headers, cache mode, body, credentials and redirect. W-10 moves those
@@ -49,7 +51,7 @@ import { lightning } from '../src/map/features/lightning';
 import { createClock } from '../src/map/map-core/clock';
 import { createMapCore } from '../src/map/map-core/core';
 import { createTrackInset } from '../src/map/adapters/maplibre/track-inset';
-import { loadFreshMapModule, readChunkStatus, readModuleSource } from '../src/map-import';
+import { loadFreshMapModule, mapModuleUrl, readChunkStatus, readModuleSource } from '../src/map-import';
 import { fetchArtifact, fetchManifest } from '../src/manifest';
 import { probeConnectivity } from '../src/network-probe';
 import {
@@ -90,7 +92,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 function installFetch(): void {
   seen.length = 0;
   signals.length = 0;
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const request = typeof input === 'string' || input instanceof URL ? null : input;
     const headerSource = init?.headers ?? request?.headers;
@@ -442,9 +444,11 @@ describe('same-origin request contract', () => {
     const catalogRecord = (url: string): Seen => ({
       url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: false,
     });
+    expect(nearCatalogUrl.includes('/src/')).toBe(false);
+    expect(townCatalogUrl.includes('/src/')).toBe(false);
     expect(catalogs).toEqual([
-      catalogRecord(`${location.origin}/src/iss-view/label-catalog.json`),
-      catalogRecord(`${location.origin}/src/iss-view/label-catalog-towns.json`),
+      catalogRecord(nearCatalogUrl),
+      catalogRecord(townCatalogUrl),
     ]);
     const beforeRecovery = seen.length;
     const chunk = new URL('/assets/map-chunk.js', location.origin).href;
@@ -465,8 +469,8 @@ describe('same-origin request contract', () => {
     expect([...probe.searchParams.keys()]).toEqual(['map-retry', 'map-probe']);
     expectTrace([
       'GET /glyphs/Open%20Sans%20Regular/0-255.pbf cache=null signal=false',
-      `GET ${location.origin}/src/iss-view/label-catalog.json cache=no-store signal=false`,
-      `GET ${location.origin}/src/iss-view/label-catalog-towns.json cache=no-store signal=false`,
+      `GET ${nearCatalogUrl} cache=no-store signal=false`,
+      `GET ${townCatalogUrl} cache=no-store signal=false`,
       `GET ${probe.href} cache=no-store signal=true`,
       `GET ${chunk} cache=no-store signal=true`,
     ]);
@@ -474,25 +478,51 @@ describe('same-origin request contract', () => {
     renderer.destroy();
   });
 
-  it('records the shell graph and the retry read in order', async () => {
-    installFetch();
-    const shell = new URL('/assets/shell.js', location.origin).href;
-    const mapModule = new URL('/assets/map.js', location.origin).href;
-    const entry = new URL('/assets/fresh.js', location.origin).href;
-    const before = signals.length;
-    await loadFreshMapModule(entry, '11', shell).catch((error: unknown) => {
+  it('recovers the map through the shell entry and a fresh map-only dependency', async () => {
+    const shell = new URL('../src/main.ts', import.meta.url).href;
+    const entry = mapModuleUrl("() => import('./map')", shell);
+    expect(entry).toBeTruthy();
+    seen.length = 0;
+    signals.length = 0;
+    installAdapterTransport(async (input: string, init?: RequestInit) => {
+      seen.push({
+        url: input,
+        method: 'GET',
+        headers: [],
+        cache: init?.cache ?? null,
+        body: null,
+        credentials: init?.credentials ?? null,
+        redirect: init?.redirect ?? null,
+        signal: Boolean(init?.signal),
+      });
+      if (init?.signal) signals.push(init.signal);
+      const path = input.split('?')[0];
+      if (path === shell) return new Response('export {}\n', { status: 200 });
+      if (path === entry) return new Response('export const MAP_ONLY = true;\n', { status: 200 });
+      return new Response('', { status: 404 });
+    });
+    await loadFreshMapModule(entry!, '11', shell).catch((error: unknown) => {
       expect(String(error)).toContain('blob:');
     });
-    const retry = new URL(entry);
+    const retry = new URL(entry!);
     retry.searchParams.set('map-retry', '11');
     const record = (url: string): Seen => ({
       url, method: 'GET', headers: [], cache: 'no-store', body: null, credentials: null, redirect: null, signal: true,
     });
-    expect(seen).toEqual([
-      record(shell),
-      record(mapModule),
-      record(retry.href),
-    ]);
-    expect(signals.slice(before).map((signal) => signal.aborted)).toEqual([true, true, true]);
+    expect(seen).toEqual([record(shell), record(retry.href)]);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+  });
+
+  it('aborts a map read while the response is still pending', async () => {
+    let abortedWhilePending = false;
+    installAdapterTransport((_input: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        abortedWhilePending = true;
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    }));
+    const pending = readChunkStatus(new URL('/assets/map-only.js', location.origin).href, 30, '5');
+    await vi.waitFor(() => expect(abortedWhilePending).toBe(true));
+    expect(await pending).toBeNull();
   });
 });

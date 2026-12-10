@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../../../host/browser';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createVendorDouble } from '../../../../test/vendor-map-double';
 import { createClock } from '../../map-core/clock';
@@ -21,7 +22,7 @@ function mountFeed(at = now) {
   vi.useFakeTimers();
   vi.setSystemTime(at);
   const fetcher = vi.fn().mockResolvedValue(Response.json(raw));
-  vi.stubGlobal('fetch', fetcher);
+  installAdapterTransport(fetcher);
   document.body.innerHTML = '<button id="toggle-lightning"></button><div id="lightning-status" hidden></div>';
   const vendor = createVendorDouble({});
   const clock = createClock();
@@ -56,7 +57,7 @@ it('rejects an over-cap, future, repeated-sector or malformed artifact', () => {
 it('paints lightning above night lights and the terminator, and below the ISS and labels', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(raw)));
+  installAdapterTransport(vi.fn().mockResolvedValue(Response.json(raw)));
   document.body.innerHTML = '<button id="toggle-lightning"></button><div id="lightning-status" hidden></div>';
   const vendor = createVendorDouble({
     layers: [
@@ -81,7 +82,7 @@ it('fetches only on enable, paints below the ISS, hides on scrub and expires acr
   vi.useFakeTimers();
   vi.setSystemTime(now);
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json(raw)).mockRejectedValue(new Error('offline'));
-  vi.stubGlobal('fetch', fetcher);
+  installAdapterTransport(fetcher);
   document.body.innerHTML = '<button id="toggle-lightning"></button><div id="lightning-status" hidden></div>';
   const button = document.getElementById('toggle-lightning')!;
   const status = document.getElementById('lightning-status')!;
@@ -112,7 +113,7 @@ it('fetches only on enable, paints below the ISS, hides on scrub and expires acr
 
 it('shows an unavailable feed when the publisher has never run', async () => {
   vi.useFakeTimers();
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 404 })));
+  installAdapterTransport(vi.fn().mockResolvedValue(new Response('', { status: 404 })));
   document.body.innerHTML = '<button id="toggle-lightning"></button><div id="lightning-status" hidden></div>';
   lightning.mount(createMapCore(createVendorDouble({}), createClock()));
   document.getElementById('toggle-lightning')!.click();
@@ -242,7 +243,7 @@ it.each([404, 200])('ignores a prior loading request returning HTTP %s after off
 it('keeps the legend closed while lightning turns on, off, and on again', async () => {
   vi.useFakeTimers();
   vi.setSystemTime(now);
-  vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(Response.json(raw))));
+  installAdapterTransport(vi.fn().mockImplementation(() => Promise.resolve(Response.json(raw))));
   const style = document.createElement('style');
   style.textContent = '.map-legend-toggle:not([aria-expanded="true"]) + .map-legend-panel { display: none; }';
   document.head.appendChild(style);

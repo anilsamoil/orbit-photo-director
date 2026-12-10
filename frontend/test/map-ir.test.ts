@@ -1,3 +1,4 @@
+import { currentAdapterTransport, installAdapterTransport } from '../src/host/browser';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -56,11 +57,10 @@ function panTo(lng: number, lat: number): void {
 
 function stubMapFetches(): void {
   stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
-  const artifacts = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url);
-    if (url.includes('Band13_Clean_Infrared') && frame?.[1]) {
+  const artifacts = currentAdapterTransport();
+  installAdapterTransport(async (input: string, init?: RequestInit) => {
+    const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(input);
+    if (input.includes('Band13_Clean_Infrared') && frame?.[1]) {
       const published = Date.parse(frame[1]) <= Date.now() - 30 * 60_000;
       return new Response(null, { status: published ? 200 : 404 });
     }

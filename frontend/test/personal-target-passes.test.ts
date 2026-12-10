@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTargetPopupContent, type TargetPopupProps } from '../src/map';
 import type { Track } from '../src/types';
@@ -21,7 +22,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('saved-target pass lookup for accounts without generated artifacts', () => {
   it('offers real local next-pass predictions without claiming missing artifacts mean no passes', async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const body = buildTargetPopupContent(personal, NOW, undefined, track);
     expect(body.textContent).not.toContain('No upcoming pass');
     const button = body.querySelector<HTMLButtonElement>('.map-popup-next-passes');

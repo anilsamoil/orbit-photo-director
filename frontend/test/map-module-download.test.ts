@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAP_CHUNK_PROBE_TIMEOUT_MS,
@@ -33,7 +34,7 @@ afterEach(() => {
 describe('recovery module downloads', () => {
   it('accepts a 200 dependency whose final bytes arrive after the diagnostic 2s budget', async () => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url, init: RequestInit) => {
       const transfer = streamedResponse(init.signal);
       body = transfer.body;
       body.enqueue(encoder.encode('export const vendor = "'));
@@ -50,7 +51,7 @@ describe('recovery module downloads', () => {
 
   it('resets the idle budget on real byte progress and decodes split UTF-8', async () => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url, init: RequestInit) => {
       const transfer = streamedResponse(init.signal);
       body = transfer.body;
       return transfer.response;
@@ -71,7 +72,7 @@ describe('recovery module downloads', () => {
 
   it('aborts a hung 200 body within the idle budget without consuming reload/Retry state', async () => {
     let requestSignal: AbortSignal | null | undefined;
-    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url, init: RequestInit) => {
       requestSignal = init.signal;
       return streamedResponse(init.signal).response;
     }));
@@ -88,14 +89,14 @@ describe('recovery module downloads', () => {
       .toEqual({ action: 'show-error' });
     expect(store.setItem).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('export default "restored";')));
+    installAdapterTransport(vi.fn(async () => new Response('export default "restored";')));
     await expect(readModuleSource(dependency)).resolves.toBe('export default "restored";');
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('does not count empty body chunks as progress', async () => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url, init: RequestInit) => {
       const transfer = streamedResponse(init.signal);
       body = transfer.body;
       return transfer.response;
@@ -111,7 +112,7 @@ describe('recovery module downloads', () => {
 
   it('caps an endless progressing transfer overall', async () => {
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    vi.stubGlobal('fetch', vi.fn(async (_url, init: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url, init: RequestInit) => {
       const transfer = streamedResponse(init.signal);
       body = transfer.body;
       return transfer.response;
@@ -128,7 +129,7 @@ describe('recovery module downloads', () => {
   });
 
   it('keeps the short deadline for a server that never sends headers', async () => {
-    vi.stubGlobal('fetch', vi.fn((_url, init: RequestInit) => new Promise((_resolve, reject) => {
+    installAdapterTransport(vi.fn((_url, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
     })));
     const result = readModuleSource(dependency);
@@ -147,7 +148,7 @@ describe('recovery module downloads', () => {
       if (url.startsWith(entry)) return new Response('import "./maplibre-vendor.js";');
       return hung ? streamedResponse(init.signal).response : new Response('export const ready = true;');
     });
-    vi.stubGlobal('fetch', fetcher);
+    installAdapterTransport(fetcher);
     const first = loadFreshMapModule(entry, 'same-retry', shell);
     const failed = expect(first).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(MAP_MODULE_IDLE_TIMEOUT_MS);

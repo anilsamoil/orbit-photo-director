@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
@@ -449,7 +450,7 @@ export const TRACK_FIXTURE: Track = {
  *  fixture declares empty sha256 strings so fetchArtifact skips the digest
  *  check, which SubtleCrypto in happy-dom would otherwise have to satisfy. */
 export function stubArtifactFetch(bodies: Record<string, unknown>): void {
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+  installAdapterTransport(vi.fn(async (input: unknown) => {
     const url = String(input);
     const key = Object.keys(bodies).find((name) => url.endsWith(name));
     if (key === undefined) return { ok: false, status: 404 };

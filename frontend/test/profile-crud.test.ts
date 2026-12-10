@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 /** Slot 6 — Profile-tab CRUD tests.
  *
  *  Covers:
@@ -270,7 +271,7 @@ describe('profile-api', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const t = makeTarget();
     const r = await postProfileTarget(PROFILE, t);
     expect(r.ok).toBe(true);
@@ -287,7 +288,7 @@ describe('profile-api', () => {
   });
 
   it('postProfileTarget categorises 4xx validation errors', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'invalid_target', detail: 'lat_out_of_range' }), { status: 400 }),
     ));
     const r = await postProfileTarget(PROFILE, makeTarget());
@@ -299,7 +300,7 @@ describe('profile-api', () => {
   });
 
   it('postProfileTarget categorises 5xx as http', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     const r = await postProfileTarget(PROFILE, makeTarget());
@@ -311,7 +312,7 @@ describe('profile-api', () => {
   });
 
   it('postProfileTarget returns network on fetch throw', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no network'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('no network'); }));
     const r = await postProfileTarget(PROFILE, makeTarget());
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe('network');
@@ -321,7 +322,7 @@ describe('profile-api', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, removed: true, count: 0 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const id = 'personal:jack:abc-123_def';
     const r = await deleteProfileTarget(PROFILE, id);
     expect(r.ok).toBe(true);
@@ -335,7 +336,7 @@ describe('profile-api', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const t = makeTarget();
     await putProfileTargets(PROFILE, [t]);
     const calls = fetchMock.mock.calls as unknown[][];
@@ -358,7 +359,7 @@ describe('optimistic add flow', () => {
   it('persists the target locally BEFORE the API call resolves', async () => {
     let resolveFetch: (r: Response) => void = () => {};
     const pending = new Promise<Response>((resolve) => { resolveFetch = resolve; });
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => init?.method === 'POST'
+    installAdapterTransport(vi.fn((_url: string, init?: RequestInit) => init?.method === 'POST'
       ? pending
       : Promise.resolve(new Response('{"targets":[],"entries":[]}'))));
 
@@ -377,7 +378,7 @@ describe('optimistic add flow', () => {
   });
 
   it('rolls back local state when the API returns 5xx', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     const t = makeTarget({ name: 'Doomed' });
@@ -387,14 +388,14 @@ describe('optimistic add flow', () => {
   });
 
   it('rolls back local state when fetch throws (offline)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('offline'); }));
     const t = makeTarget({ name: 'Offline' });
     await _test.handleAdd(PROFILE, t);
     expect(loadProfile(PROFILE)!.additions).toHaveLength(0);
   });
 
   it('rolls back local state when the API returns 401 (token rejected)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 }),
     ));
     const t = makeTarget();
@@ -417,7 +418,7 @@ describe.each([
 ])('target success toasts for %s', (profileName, copy) => {
   it('shows the add confirmation', async () => {
     saveProfile(createDefaultProfile(profileName));
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true,"count":1}')));
+    installAdapterTransport(vi.fn(async () => new Response('{"ok":true,"count":1}')));
 
     await _test.handleAdd(profileName, makeTarget({ id: makePersonalTargetId(profileName) }));
 
@@ -427,7 +428,7 @@ describe.each([
   it('shows the edit confirmation', async () => {
     const target = makeTarget({ id: makePersonalTargetId(profileName) });
     saveProfile(addPersonalTarget(createDefaultProfile(profileName), target));
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) =>
+    installAdapterTransport(vi.fn(async (_url: string, init?: RequestInit) =>
       new Response(init?.method === 'PUT' ? '{"ok":true,"count":1}' : JSON.stringify({ targets: [target] })),
     ));
 
@@ -438,7 +439,7 @@ describe.each([
 
   it('shows the CSV import confirmation', async () => {
     saveProfile(createDefaultProfile(profileName));
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true,"count":1}')));
+    installAdapterTransport(vi.fn(async () => new Response('{"ok":true,"count":1}')));
 
     await _test.handleCsvImport(profileName, [
       { line: 2, name: 'One', lat: 1, lon: 1, priority: 5 },
@@ -463,7 +464,7 @@ describe('optimistic delete flow', () => {
       new Response(JSON.stringify(url.startsWith('/api/log?')
         ? { entries: [] } : { ok: true, removed: true, count: 0 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.handleDelete(PROFILE, existing);
     expect(loadProfile(PROFILE)!.additions).toHaveLength(0);
     const calls = fetchMock.mock.calls as unknown[][];
@@ -473,7 +474,7 @@ describe('optimistic delete flow', () => {
   });
 
   it('rolls back the deletion when API errors', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     await _test.handleDelete(PROFILE, existing);
@@ -493,7 +494,7 @@ describe('curated toggle flow', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, count: 1 }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.handleToggleCurated(PROFILE, 'aurora-scandinavia', true);
     expect(loadProfile(PROFILE)!.removedCuratedIds).toEqual(['aurora-scandinavia']);
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
@@ -511,7 +512,7 @@ describe('curated toggle flow', () => {
   });
 
   it('keeps the local hide when the profile PUT fails', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => {
+    installAdapterTransport(vi.fn(async () => {
       throw new TypeError('offline');
     }));
     await _test.handleToggleCurated(PROFILE, 'aurora-scandinavia', true);
@@ -537,7 +538,7 @@ describe('crew roster profile', () => {
 
   it('refuses an add without saving it or posting it', async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const result = await _test.handleAdd('kutryk', makeTarget({ id: makePersonalTargetId('kutryk'), name: 'Not a roster site' }));
     expect(result).toBe('Crew roster profiles are read-only. Add targets on your own profile.');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -547,7 +548,7 @@ describe('crew roster profile', () => {
 
   it('hides a curated target on this device with no PUT', async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     mountSection('kutryk');
     await _test.handleToggleCurated('kutryk', 'aurora-scandinavia', true);
     expect(loadProfile('kutryk')!.removedCuratedIds).toEqual(['aurora-scandinavia']);
@@ -845,7 +846,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('searching populates results when fetch resolves', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify([
       {
         lat: '32.7157', lon: '-117.1611',
         display_name: 'San Diego, California, USA',
@@ -865,7 +866,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('clicking a result autofills lat/lon + switches back to Manual', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify([
       {
         lat: '32.7157', lon: '-117.1611',
         display_name: 'San Diego, California, USA',
@@ -891,7 +892,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('renders no-matches message when Nominatim returns []', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify([]), { status: 200 }),
     ));
     const section = mountSection(PROFILE);
@@ -906,7 +907,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('renders an error message on geocode failure (HTTP)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response('Service Unavailable', { status: 503 }),
     ));
     const section = mountSection(PROFILE);
@@ -920,7 +921,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('renders an error message on network failure', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('offline'); }));
     const section = mountSection(PROFILE);
     section.querySelector<HTMLButtonElement>('#profile-add-mode-search')!.click();
     const input = section.querySelector<HTMLInputElement>('#profile-add-search-input')!;
@@ -932,7 +933,7 @@ describe('Add Target form — search by name (v3)', () => {
   });
 
   it('escapes geocode results via textContent (XSS)', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify([
       {
         lat: '0', lon: '0',
         display_name: '<script>alert(1)</script>',
@@ -955,7 +956,7 @@ describe('Add Target form — search by name (v3)', () => {
     const fetchMock = vi.fn(async (url: string) =>
       new Response(JSON.stringify(url.startsWith('/api/') ? { targets: [], entries: [] } : []), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const section = mountSection(PROFILE);
     section.querySelector<HTMLButtonElement>('#profile-add-mode-search')!.click();
     const input = section.querySelector<HTMLInputElement>('#profile-add-search-input')!;

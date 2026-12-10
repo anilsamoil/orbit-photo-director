@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IssAim } from '../src/iss-view/renderer';
@@ -95,7 +96,7 @@ describe('horizon inset labels', () => {
   });
 
   it('never fetches a label catalog when the inset turns labels off', async () => {
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const { createIssRenderer } = await import('../src/map/adapters/maplibre/iss-view');
     const frame = document.createElement('div');
     document.body.append(frame);
@@ -112,7 +113,7 @@ describe('horizon inset labels', () => {
   });
 
   it('still fetches the near catalog for the full scene', async () => {
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const { createIssRenderer } = await import('../src/map/adapters/maplibre/iss-view');
     const frame = document.createElement('div');
     document.body.append(frame);
@@ -130,7 +131,7 @@ describe('horizon inset labels', () => {
   it('confirms the applied field before map idle', async () => {
     (globalThis as { __holdIssIdle?: boolean }).__holdIssIdle = true;
     try {
-      vi.stubGlobal('fetch', fetchMock);
+      installAdapterTransport(fetchMock);
       const { createIssRenderer } = await import('../src/map/adapters/maplibre/iss-view');
       const frame = document.createElement('div');
       document.body.append(frame);
@@ -167,7 +168,7 @@ describe('horizon inset labels', () => {
   it('does not confirm the field before the camera roll is applied', async () => {
     (globalThis as { __issKeepRoll?: boolean }).__issKeepRoll = true;
     try {
-      vi.stubGlobal('fetch', fetchMock);
+      installAdapterTransport(fetchMock);
       const { createIssRenderer } = await import('../src/map/adapters/maplibre/iss-view');
       const frame = document.createElement('div');
       document.body.append(frame);

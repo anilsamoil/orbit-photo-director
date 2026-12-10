@@ -1,3 +1,5 @@
+import { browserHost, installAdapterTransport } from '../src/host/browser';
+import { installHost } from '../src/host/facade';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -68,9 +70,7 @@ describe('buildPayload', () => {
   it('sends profile field in the POST body', async () => {
     setToken('s');
     const captured: Array<{ profile?: string }> = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, opts: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url: string, opts: RequestInit) => {
         captured.push(JSON.parse(opts.body as string) as { profile?: string });
         return new Response('{"ok":true}', { status: 200 });
       }),
@@ -95,7 +95,7 @@ describe('postCalib', () => {
 
   it('sends with the signed-in session without a token', async () => {
     const fetchMock = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const r = await postCalib(
       { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' }
     );
@@ -108,7 +108,7 @@ describe('postCalib', () => {
 
   it('sends when token + network ok', async () => {
     setToken('s');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
     const r = await postCalib(
       { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' }
     );
@@ -118,9 +118,7 @@ describe('postCalib', () => {
 
   it('queues on 5xx', async () => {
     setToken('s');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('boom', { status: 500 }))
+    installAdapterTransport(vi.fn(async () => new Response('boom', { status: 500 }))
     );
     const r = await postCalib(
       { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' }
@@ -131,9 +129,7 @@ describe('postCalib', () => {
 
   it('queues on network error', async () => {
     setToken('s');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
+    installAdapterTransport(vi.fn(async () => {
         throw new Error('offline');
       })
     );
@@ -152,9 +148,7 @@ describe('postCalib', () => {
   describe('401 handling (v2 token-bug fix)', () => {
     it('does NOT call clearToken on 401', async () => {
       setToken('wrong-token');
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => new Response('Unauthorized', { status: 401 })),
+      installAdapterTransport(vi.fn(async () => new Response('Unauthorized', { status: 401 })),
       );
       const r = await postCalib(
         { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' },
@@ -166,9 +160,7 @@ describe('postCalib', () => {
 
     it('queues the payload on 401', async () => {
       setToken('wrong-token');
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => new Response('Unauthorized', { status: 401 })),
+      installAdapterTransport(vi.fn(async () => new Response('Unauthorized', { status: 401 })),
       );
       await postCalib(
         { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' },
@@ -178,9 +170,7 @@ describe('postCalib', () => {
 
     it('returns distinct reason "server_401" so the UI can show a unique toast', async () => {
       setToken('wrong-token');
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async () => new Response('Unauthorized', { status: 401 })),
+      installAdapterTransport(vi.fn(async () => new Response('Unauthorized', { status: 401 })),
       );
       const r = await postCalib(
         { target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' },
@@ -232,7 +222,7 @@ describe('drainQueue', () => {
   it('sends queued items when network ok', async () => {
     enqueue({ target_id: 't1', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' });
     enqueue({ target_id: 't2', pass_time: '2024-10-17T12:30:00Z', action: 'skip' });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
     const sent = await drainQueue();
     expect(sent).toBe(2);
     expect(readQueue()).toHaveLength(0);
@@ -240,9 +230,7 @@ describe('drainQueue', () => {
 
   it('keeps failed items in queue', async () => {
     enqueue({ target_id: 't1', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('err', { status: 502 }))
+    installAdapterTransport(vi.fn(async () => new Response('err', { status: 502 }))
     );
     const sent = await drainQueue();
     expect(sent).toBe(0);
@@ -267,5 +255,38 @@ describe('queuedCalibCount', () => {
   it('returns 0 on a corrupted queue (parse failure)', () => {
     localStorage.setItem('opd-calib-queue', '{not valid json');
     expect(queuedCalibCount()).toBe(0);
+  });
+});
+
+describe('host outbox submit', () => {
+  afterEach(() => installHost(browserHost));
+
+  it('queues shoot, skip, and rate once when the log answers 503, with no direct log request', async () => {
+    const direct: string[] = [];
+    const enqueued: string[] = [];
+    installAdapterTransport(async (input: string) => {
+      if (input.includes('/api/log')) return new Response('busy', { status: 503 });
+      return new Response('{}', { status: 200 });
+    });
+    installHost({
+      ...browserHost,
+      async request(path) {
+        direct.push(String(path));
+        return new Response('no', { status: 500 });
+      },
+      outbox: {
+        ...browserHost.outbox,
+        async enqueue(payload) {
+          enqueued.push(payload.action);
+        },
+      },
+    });
+    for (const action of ['shoot', 'skip', 'rate'] as const) {
+      const payload = buildPayload(action, 'tokyo', '2024-10-17T12:00:00Z', 50, 'Tokyo');
+      const result = await postCalib(action === 'rate' ? { ...payload, rating: 4 } : payload);
+      expect(result).toEqual({ ok: false, reason: 'server_503' });
+    }
+    expect(enqueued).toEqual(['shoot', 'skip', 'rate']);
+    expect(direct.filter((path) => path.includes('/api/log'))).toEqual([]);
   });
 });

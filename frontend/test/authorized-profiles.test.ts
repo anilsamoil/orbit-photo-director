@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const own = { name: 'anil', displayName: 'Anil' };
@@ -18,7 +19,7 @@ afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); vi.unstubA
 async function signIn(url = '/', body: unknown = sessionBody) {
   window.history.replaceState({}, '', url);
   const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify(body)));
-  vi.stubGlobal('fetch', fetch);
+  installAdapterTransport(fetch);
   const session = await import('../src/profile-session');
   await session.resolveAccountProfile();
   return { ...session, fetch };
@@ -137,7 +138,7 @@ describe('crew roster profiles from ?u=', () => {
 
   it('still requires sign-in, and offline still requires a cached session', async () => {
     window.history.replaceState({}, '', '/?u=watkins');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })));
+    installAdapterTransport(vi.fn(async () => new Response('', { status: 401 })));
     const session = await import('../src/profile-session');
     await expect(session.resolveAccountProfile()).rejects.toThrow('Please sign in again to open your own profile.');
     expect(session.getAccountProfile()).toBeNull();
@@ -157,7 +158,7 @@ describe('crew roster profiles from ?u=', () => {
   });
 
   it('keeps a local copy on its own profile under a roster profile', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
+    installAdapterTransport(vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
     const session = await import('../src/profile-session');
     await session.resolveAccountProfile('http://127.0.0.1:5173/?u=chris');
     expect(await session.resolveAccountProfile('http://127.0.0.1:5173/?u=watkins')).toEqual({
@@ -200,7 +201,7 @@ describe('Profile pane identity', () => {
   });
 
   it('a local copy with no Google account can create, select, and delete a profile', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
+    installAdapterTransport(vi.fn(async () => new Response('missing', { status: 404, headers: { 'content-type': 'text/plain' } })));
     const session = await import('../src/profile-session');
     await session.resolveAccountProfile('http://127.0.0.1:5173/?u=chris');
     const ui = await import('../src/profile-ui');

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fetchLog, mergeLogEntries, openRateModal, renderLog } from '../src/log';
@@ -84,7 +85,7 @@ describe('mergeLogEntries', () => {
 describe('fetchLog', () => {
   it('reads through the signed-in session without a token', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] })));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const entries = await fetchLog();
     expect(entries).toEqual([]);
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/log'), expect.objectContaining({
@@ -97,7 +98,7 @@ describe('fetchLog', () => {
     const fetchMock = vi.fn(
       async () => new Response(JSON.stringify({ entries: [{ target_id: 't', pass_time: '2024-10-17T12:00:00Z', action: 'shoot' }] }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const entries = await fetchLog();
     expect(entries).toHaveLength(1);
     const calls = fetchMock.mock.calls as unknown[][];
@@ -107,14 +108,14 @@ describe('fetchLog', () => {
 
   it('returns [] on non-2xx', async () => {
     setToken('abc');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('err', { status: 500 })));
+    installAdapterTransport(vi.fn(async () => new Response('err', { status: 500 })));
     const entries = await fetchLog();
     expect(entries).toEqual([]);
   });
 
   it('returns [] on network error', async () => {
     setToken('abc');
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new Error('offline'); }));
     const entries = await fetchLog();
     expect(entries).toEqual([]);
   });
@@ -122,7 +123,7 @@ describe('fetchLog', () => {
   it('appends &profile=<name> when profileName is supplied (slot 8)', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await fetchLog('', 100, 'jack');
     const calls = fetchMock.mock.calls as unknown[][];
     expect(calls[0]?.[0]).toBe('/api/log?limit=100&profile=jack');
@@ -131,7 +132,7 @@ describe('fetchLog', () => {
   it('omits &profile= when profileName is undefined (back-compat)', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await fetchLog('', 100);
     const calls = fetchMock.mock.calls as unknown[][];
     expect(calls[0]?.[0]).toBe('/api/log?limit=100');
@@ -140,7 +141,7 @@ describe('fetchLog', () => {
   it('URL-encodes the profile name defensively (worker re-validates shape)', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     // Pass a string that would break the query if not encoded. The worker
     // 400s on invalid shapes; this test just verifies the helper escapes
     // the value rather than splicing it raw into the URL.
@@ -154,7 +155,7 @@ describe('fetchLog', () => {
   it('honors baseUrl + custom limit alongside profileName', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ entries: [] }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await fetchLog('https://api.example.com', 25, 'jack');
     const calls = fetchMock.mock.calls as unknown[][];
     expect(calls[0]?.[0]).toBe('https://api.example.com/api/log?limit=25&profile=jack');
@@ -300,7 +301,7 @@ describe('openRateModal', () => {
   it('posts a rate event with the chosen rating + obstruction and resolves true on success', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const p = openRateModal(sampleRow());
 
     const stars = document.querySelectorAll<HTMLButtonElement>('.star-btn');
@@ -324,7 +325,7 @@ describe('openRateModal', () => {
   it('omits observed_obstruction when the user leaves the select blank', async () => {
     setToken('abc');
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const p = openRateModal(sampleRow());
 
     document.querySelectorAll<HTMLButtonElement>('.star-btn')[0]?.click();
@@ -338,7 +339,7 @@ describe('openRateModal', () => {
 
   it('resolves false when postCalib reports failure', async () => {
     setToken('abc');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('fail', { status: 500 })));
+    installAdapterTransport(vi.fn(async () => new Response('fail', { status: 500 })));
     const p = openRateModal(sampleRow());
     document.querySelectorAll<HTMLButtonElement>('.star-btn')[0]?.click();
     document.querySelector<HTMLButtonElement>('.modal-actions .btn-shoot')?.click();

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../src/host/browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CUPOLA_WINDOWS } from '../src/iss-view/cupola';
@@ -1059,7 +1060,7 @@ describe('ISS keyboard aim persistence', () => {
   });
 
   it('Escape while the profile menu is open closes the menu and keeps the saved aim', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({
       ok: true,
       profile: { name: 'anil', displayName: 'Anil' },
       profiles: [{ name: 'anil', displayName: 'Anil' }],

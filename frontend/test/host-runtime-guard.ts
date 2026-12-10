@@ -1,13 +1,14 @@
-import { callCapturedFetch, CapturedXMLHttpRequest } from '../src/host/transport';
+import { dispatchAdapterTransport } from '../src/host/browser';
 
-const PROVIDERS = [
+const PROVIDERS = new Set([
   'nominatim.openstreetmap.org',
   'celestrak.org',
-  'celestrak.com',
   'gibs.earthdata.nasa.gov',
   'server.arcgisonline.com',
   'realearth.ssec.wisc.edu',
-];
+]);
+
+const violations: string[] = [];
 
 function requestUrl(input: unknown): string {
   if (typeof input === 'string') return input;
@@ -16,42 +17,45 @@ function requestUrl(input: unknown): string {
   return '';
 }
 
-function providerDestination(input: unknown): boolean {
-  const url = requestUrl(input);
-  return PROVIDERS.some((host) => url.includes(host));
+function destinationHost(input: unknown): string | null {
+  const raw = requestUrl(input);
+  if (!raw) return null;
+  try {
+    const base = typeof location !== 'undefined' && location.origin && location.origin !== 'null'
+      ? location.origin
+      : 'http://localhost';
+    return new URL(raw, base).host.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
-function fromAdapter(): boolean {
-  const stack = new Error().stack ?? '';
-  return stack.includes('/host/browser.') || stack.includes('/host/outbox-replay.');
+function record(kind: string): never {
+  violations.push(kind);
+  throw new Error(kind);
 }
-
-export let adapterBypassCount = 0;
 
 function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  if (fromAdapter()) {
-    adapterBypassCount += 1;
-    return callCapturedFetch(input, init);
-  }
-  if (providerDestination(input)) return callCapturedFetch(input, init);
-  throw new Error('blocked fetch outside the host adapter');
+  const host = destinationHost(input);
+  if (host && PROVIDERS.has(host)) return dispatchAdapterTransport(input, init);
+  return record(`blocked fetch outside the host adapter: ${requestUrl(input) || 'unknown'}`);
 }
 
 class BlockedXMLHttpRequest {
   open(): void {
-    throw new Error('blocked XMLHttpRequest outside the host adapter');
+    record('blocked XMLHttpRequest outside the host adapter');
   }
 }
 
 class BlockedEventSource {
   constructor() {
-    throw new Error('blocked EventSource outside the host adapter');
+    record('blocked EventSource outside the host adapter');
   }
 }
 
 class BlockedWebSocket {
   constructor() {
-    throw new Error('blocked WebSocket outside the host adapter');
+    record('blocked WebSocket outside the host adapter');
   }
 }
 
@@ -62,14 +66,19 @@ export function installHostRuntimeGuard(): void {
   globalThis.WebSocket = BlockedWebSocket as unknown as typeof WebSocket;
   if (typeof navigator !== 'undefined') {
     navigator.sendBeacon = () => {
-      throw new Error('blocked sendBeacon outside the host adapter');
+      record('blocked sendBeacon outside the host adapter');
     };
   }
   (globalThis as typeof globalThis & { importScripts?: (...urls: string[]) => void }).importScripts = () => {
-    throw new Error('blocked importScripts outside the host adapter');
+    record('blocked importScripts outside the host adapter');
   };
 }
 
-export function runtimeGuardInstalled(): boolean {
-  return globalThis.fetch !== callCapturedFetch && globalThis.XMLHttpRequest !== CapturedXMLHttpRequest;
+export function drainHostViolations(): string[] {
+  return violations.splice(0);
+}
+
+export function failOnHostViolations(): void {
+  const found = drainHostViolations();
+  if (found.length > 0) throw new Error(`host guard violations:\n${found.join('\n')}`);
 }
