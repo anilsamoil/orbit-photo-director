@@ -805,6 +805,9 @@ func cachedSignOutDoesNotTrashANewDirectory() async throws {
     try await opened.store.clearActiveSession()
   }
   opened.root.probe.set(nil)
+  var journal = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.signOutRecord)) as? [String: Any])
+  journal["phase"] = "pending"
+  try opened.root.write(try JSONSerialization.data(withJSONObject: journal), to: AccountLayout.signOutRecord)
   let replacement = PlanStore(root: opened.root, clock: opened.clock)
   let replacementTransport = FixtureTransport()
   await replacementTransport.prepare(fixture, account: account, profile: profile)
