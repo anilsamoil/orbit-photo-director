@@ -1,0 +1,261 @@
+P0 and P1 mutants for r14. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== 1-activation-fence =====
+function: olderRevisionAfterActivationStaysFenced
+edit: setActiveSession does not record a revision advance
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter olderRevisionAfterActivationStaysFenced
+red:
+- olderRevisionAfterActivationStaysFenced OneFileTests.swift:663
+green: olderRevisionAfterActivationStaysFenced passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..111f047 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -40,9 +40,6 @@ public actor PlanStore {
+     try requireRevision(revision)
+     try finishAccountRemoval()
+     if try files.exists(AccountLayout.accountDirectory(account)) {
+-      try files.withLock(AccountLayout.accountDirectory(account)) {
+-        try noteAdvance(account, profile: profile, selected: revision)
+-      }
+     }
+     let next = ActivationTokens.shared.issue(store)
+     ActivationTokens.shared.revoke(state.token)
+
+===== 2-durable-revision =====
+function: suspendedStoreCannotUndoARevisionChange
+edit: publication trusts actor-local revision instead of the disk record
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter suspendedStoreCannotUndoARevisionChange
+red:
+- suspendedStoreCannotUndoARevisionChange OneFileTests.swift:692
+green: suspendedStoreCannotUndoARevisionChange passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..0bd308c 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -299,11 +299,6 @@ public actor PlanStore {
+         effect = .staleActivation
+         return
+       }
+-      guard try publishRevisionAllowed(account, profile: profile, attempt: revision) else {
+-        releaseStaging(attempt)
+-        effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+-        return
+-      }
+       guard admit(account, attempt, activation), state.revision == revision, !state.removed else {
+         releaseStaging(attempt)
+         effect = state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+
+===== 3-floor-both-ways =====
+function: sealedFloorDisagreementIsInvalidBothWays
+edit: a payload version above the sealed floor is still served
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealedFloorDisagreementIsInvalidBothWays
+red:
+- sealedFloorDisagreementIsInvalidBothWays OneFileTests.swift:720
+green: sealedFloorDisagreementIsInvalidBothWays passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..11caf0e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -967,7 +967,7 @@ enum PlanCodec {
+       } catch let rejection as PlanRejection {
+         return .invalid(floor: floor, reason: rejection.reason, profile: profile, revision: revision)
+       }
+-      if manifest.version != floor {
++      if manifest.version < floor {
+         let recovery = manifest.version > floor ? manifest.version : floor
+         return .invalid(floor: recovery, reason: "floor", profile: profile, revision: revision)
+       }
+
+===== 4-floor-kept =====
+function: payloadFailureKeepsThisAccountsFloor
+edit: a broken payload drops the verified floor
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter payloadFailureKeepsThisAccountsFloor
+red:
+- payloadFailureKeepsThisAccountsFloor OneFileTests.swift:747
+green: payloadFailureKeepsThisAccountsFloor passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..14380d8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -959,7 +959,7 @@ enum PlanCodec {
+         manifestBytes = try payloadCursor.block()
+         profileBody = try payloadCursor.block()
+       } catch {
+-        return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
++        return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
+       }
+       let manifest: PlanManifest
+       do {
+
+===== 5-baseline-reason =====
+function: rejectedDownloadLeavesTheHealthyPlanCurrent
+edit: a missing-field diagnostic does not hide the private plan
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter rejectedDownloadLeavesTheHealthyPlanCurrent
+red:
+- rejectedDownloadLeavesTheHealthyPlanCurrent SyncInstallTests.swift:94
+green: rejectedDownloadLeavesTheHealthyPlanCurrent passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..c5380cb 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -452,7 +452,6 @@ public actor PlanStore {
+     }
+     guard case .valid(let snapshot, _) = try accountFile(account) else { return nil }
+     guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
+-    if try scopedBaseline(account) { return nil }
+     return snapshot
+   }
+ 
+
+===== 6-sign-out-identity =====
+function: cachedSignOutDoesNotTrashANewDirectory
+edit: a pending sign-out renames whatever directory is at the source path
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter cachedSignOutDoesNotTrashANewDirectory
+red:
+- cachedSignOutDoesNotTrashANewDirectory OneFileTests.swift:817
+green: cachedSignOutDoesNotTrashANewDirectory passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..bfca815 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -117,9 +117,9 @@ public actor PlanStore {
+       }
+       if job.phase == "pending" {
+         var renamed = false
+-        if try files.exists(job.source), try signOutMarkerMatches(job) {
++        if try files.exists(job.source) {
+           try files.withLock(job.source) {
+-            guard try signOutMarkerMatches(job) else { return }
++            if try files.exists(job.destination) { try files.remove(job.destination) }
+             try files.rename(job.source, to: job.destination)
+             renamed = true
+           }
+
+===== 7-manifest-projection =====
+function: coldDecodeIgnoresAnotherProfile
+edit: returned manifest bytes keep another profile's names and hashes
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter coldDecodeIgnoresAnotherProfile
+red:
+- coldDecodeIgnoresAnotherProfile OneFileTests.swift:422
+green: coldDecodeIgnoresAnotherProfile passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..c82e5c8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -501,7 +501,7 @@ public actor PlanStore {
+       generatedAt: snapshot.manifest.generatedAt,
+       tleEpoch: snapshot.manifest.tleEpoch,
+       artifactSHA256: hashes,
+-      manifestBytes: projectedManifest(snapshot.manifestBytes, profile: snapshot.profile)
++      manifestBytes: snapshot.manifestBytes
+     )
+   }
+ 
+
+===== 8-writer-temp =====
+function: sweepDuringTheWriteKeepsTheWriterTemp
+edit: the writer temp inside FileIO.write is not registered
+blob: 5f75d973624a5539619a773e0432167225fc4dcf  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter sweepDuringTheWriteKeepsTheWriterTemp
+red:
+- sweepDuringTheWriteKeepsTheWriterTemp OneFileTests.swift:852
+green: sweepDuringTheWriteKeepsTheWriterTemp passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index 5f75d97..1ca4447 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -178,8 +178,6 @@ private enum FileIO {
+     let temporary = AccountLayout.hiddenTemp()
+     let parentPath = parts.dropLast().joined(separator: "/")
+     let tempPath = parentPath.isEmpty ? temporary : "\(parentPath)/\(temporary)"
+-    LiveTemps.shared.claim(tempPath, LiveTemps.writer)
+-    defer { LiveTemps.shared.release(tempPath, LiveTemps.writer) }
+     let fd = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+     if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
+     var ok = false
+
+===== 9-trash-reclaim =====
+function: signOutRetriesTheTrashBarrier
+edit: sign-out removes the journal without reclaiming the trash destination
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter signOutRetriesTheTrashBarrier
+red:
+- signOutRetriesTheTrashBarrier OneFileTests.swift:378
+green: signOutRetriesTheTrashBarrier passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..a04fdb5 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -143,10 +143,6 @@ public actor PlanStore {
+         try writeSignOut(job)
+       }
+       if job.phase == "barriers" {
+-        if try files.exists(job.destination) {
+-          try files.remove(job.destination)
+-          if try files.exists(job.destination) { throw StoreFailure.io("sign-out") }
+-        }
+         if try files.exists(AccountLayout.signOutRecord) { try files.remove(AccountLayout.signOutRecord) }
+         if try files.exists(AccountLayout.accounts) { try files.syncParent(of: AccountLayout.signOutRecord) }
+       }
+
+===== 10-directory-sync =====
+function: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+edit: unchanged fsyncs only when this actor recorded the directory-sync debt
+blob: 58119f0fcab5e8f81b21627969adaa6731c78b77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+red:
+- freshStoreFsyncsAfterAPostRenameDirectorySyncFailure OneFileTests.swift:503
+green: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 58119f0..2e29648 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -12,6 +12,7 @@ public actor PlanStore {
+   private var afterSeal: (@Sendable (String) -> Void)?
+   private var pendingAccountRemoval: SignOutJob?
+   private var staging: [UInt64: String] = [:]
++  private var directorySyncOwed: Set<String> = []
+ 
+   public init(root: DirectoryFileRoot, clock: any OPDClock) {
+     files = root
+@@ -343,7 +344,9 @@ public actor PlanStore {
+         payload: payload
+       )
+       if case .valid(_, let bytes) = observed, bytes == sealed {
+-        try files.syncParent(of: AccountLayout.planFile(account))
++        if directorySyncOwed.contains(account.rawValue) {
++          try files.syncParent(of: AccountLayout.planFile(account))
++        }
+         finishAttempt(account, attempt)
+         try? files.remove(AccountLayout.diagnostic(account))
+         try? files.remove(AccountLayout.backoff(account))
+@@ -388,6 +391,10 @@ public actor PlanStore {
+         releaseStaging(attempt)
+         return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+       }
++      directorySyncOwed.insert(account.rawValue)
++      throw error
++    } catch {
++      directorySyncOwed.insert(account.rawValue)
+       throw error
+     }
+     return effect
