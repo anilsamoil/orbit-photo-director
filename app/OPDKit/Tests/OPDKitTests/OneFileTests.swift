@@ -8,6 +8,21 @@ import Darwin
 @testable import OPDKit
 import Testing
 
+func plantPending(
+  _ root: DirectoryFileRoot,
+  _ account: AccountID,
+  generation: Int,
+  transition: Int,
+  installation: String,
+  json: Data
+) throws {
+  let digest = SHA256.hex(of: json)
+  try root.write(
+    Data("\(generation) \(transition) \(installation) \(digest)\n".utf8),
+    to: AccountLayout.authorizationPending(account)
+  )
+}
+
 func scopedOutcome(
   _ root: DirectoryFileRoot,
   _ account: AccountID,
@@ -160,7 +175,7 @@ func postCommitBookkeepingCannotFailThePlan() async throws {
   _ = try await engine.sync(.foreground)
   await transport.prepare(second, account: account, profile: profile)
   opened.root.probe.set { event in
-    if case .beforeRemove(let path) = event, path.contains("/diagnostic.") {
+    if case .beforeRemove(let path) = event, path.contains("/\(AccountLayout.encode("diagnostic")).") {
       throw StoreFailure.io("bookkeeping")
     }
   }
@@ -293,8 +308,9 @@ func reopenSweepsTypedTempsAndTrash() async throws {
   try opened.root.write(Data("box".utf8), to: "\(AccountLayout.outboxDirectory(account: account))/\(outboxHidden)")
   try opened.root.write(Data("other-box".utf8), to: "\(AccountLayout.outboxDirectory(account: other))/\(otherOutboxHidden)")
   let pause = try scopedOutcome(opened.root, account, kind: "pause", profile: profile.rawValue, generation: 1, revision: "1")
+  let installation = String(String(decoding: try opened.root.read(AccountLayout.generationFile(account)), as: UTF8.self).split(separator: " ").first ?? "")
   try opened.root.write(
-    Data(#"{"account":"acct","profile":"alpha","revision":"1","generation":1,"reason":"unauthorized"}"#.utf8),
+    Data("{\"account\":\"acct\",\"installation\":\"\(installation)\",\"profile\":\"alpha\",\"revision\":\"1\",\"generation\":1,\"reason\":\"unauthorized\"}".utf8),
     to: pause
   )
   guard case .paused = try await opened.store.admitSync() else {
@@ -598,7 +614,8 @@ func revisionUpdateClearsPauseAndBackoff() async throws {
   }
   #expect(try await opened.store.pauseAttempt(attempt, token, account) == .applied)
   let backoff = try scopedOutcome(opened.root, account, kind: "backoff", profile: profile.rawValue, generation: 1, revision: "1")
-  try opened.root.write(Data(#"{"account":"acct","profile":"alpha","revision":"1","generation":1,"failureCount":1,"nextAttemptAt":9999999999999}"#.utf8), to: backoff)
+  let held = String(String(decoding: try opened.root.read(AccountLayout.generationFile(account)), as: UTF8.self).split(separator: " ").first ?? "")
+  try opened.root.write(Data("{\"account\":\"acct\",\"installation\":\"\(held)\",\"profile\":\"alpha\",\"revision\":\"1\",\"generation\":1,\"failureCount\":1,\"nextAttemptAt\":9999999999999}".utf8), to: backoff)
   let activation = try await opened.store.activation().token
   try await opened.store.setOwnProfiles([profile: "2"], activation: activation)
   let pause = try scopedOutcome(opened.root, account, kind: "pause", profile: profile.rawValue, generation: 1, revision: "1")
@@ -1139,7 +1156,7 @@ func transientAuthorizationReadDoesNotStick() async throws {
   #expect(try await engine.sync(.foreground) == .unchanged(fixture.version, activation: try await opened.store.activation().token))
 }
 
-@Test("a sidecar write keeps its temp while another store sweeps")
+@Test("a diagnostic write holds the authorization lock until the witness returns")
 func sweepDuringTheSidecarWriteKeepsTheTemp() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -1163,17 +1180,10 @@ func sweepDuringTheSidecarWriteKeepsTheTemp() async throws {
     account: account,
     profile: profile
   )
-  let once = Mutex(false)
   let busy = Mutex(false)
   opened.root.probe.set { event in
-    if case .bytes(let path) = event, path.contains("/diagnostic."), !once.withLock({ $0 }) {
-      once.withLock { $0 = true }
-      let release = DispatchSemaphore(value: 0)
-      DispatchQueue.global().async {
-        if opened.root.lockIsBusy("authorization") { busy.withLock { $0 = true } }
-        release.signal()
-      }
-      release.wait()
+    if case .bytes(let path) = event, path.contains("/\(AccountLayout.encode("diagnostic"))."), !busy.withLock({ $0 }) {
+      busy.withLock { $0 = opened.root.lockIsBusy("authorization") }
     }
   }
   let syncing = Task { try await engine.sync(.timer) }
@@ -1295,7 +1305,7 @@ func recoveryClearsBaselineWhenDiagnosticStays() async throws {
   await transport.prepare(current, account: account, profile: profile)
   opened.clock.advance(by: 120)
   opened.root.probe.set { event in
-    if case .beforeRemove(let path) = event, path.contains("/diagnostic.") { throw StoreFailure.io("unlink") }
+    if case .beforeRemove(let path) = event, path.contains("/\(AccountLayout.encode("diagnostic")).") { throw StoreFailure.io("unlink") }
   }
   #expect(try await engine.sync(.foreground) == .unchanged(current.version, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
@@ -1377,7 +1387,12 @@ func failedSignOutLeavesTheGenerationOpen() async throws {
     try await opened.store.clearActiveSession()
   }
   opened.root.probe.set(nil)
+  #expect(try opened.root.exists(AccountLayout.cleanupReceipt(account)))
   let reader = PlanStore(root: opened.root, clock: opened.clock)
+  await #expect(throws: StoreFailure.self) {
+    try await reader.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  try opened.root.unlinkRegularFile(AccountLayout.cleanupReceipt(account))
   try await reader.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reader.readPlan(for: account, activation: try await reader.activation().token)?.plan.version == fixture.version)
   opened.root.probe.set { event in
@@ -1900,8 +1915,10 @@ func replayedCleanupCannotRenameANewerInstallation() async throws {
     "closedGeneration": 1,
   ]
   try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
-  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == fixture.version)
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.exists(AccountLayout.planFile(account)))
 }
 
 @Test("a barriers job cannot clear while its installation remains")
@@ -1953,10 +1970,11 @@ func identityFileFinishesAMarkerlessTrashEntry() async throws {
     "phase": "barriers",
     "closedGeneration": 1,
   ]
-  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  let body = try JSONSerialization.data(withJSONObject: record)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
   let installation = try #require(record["installation"] as? String)
   let transition = try #require(record["transition"] as? Int)
-  try opened.root.write(Data("2 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
   do {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   } catch {
@@ -2275,7 +2293,7 @@ func recordRestoredBeforeWatermarksIsNotReplayed() async throws {
   let record = try #require(try JSONSerialization.jsonObject(with: prior) as? [String: Any])
   let installation = try #require(record["installation"] as? String)
   let transition = (record["transition"] as? Int ?? 0) + 1
-  try opened.root.write(Data("1 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  try opened.root.write(Data("1 \(transition) \(installation) \(String(repeating: "a", count: 64))\n".utf8), to: AccountLayout.authorizationPending(account))
   try opened.root.write(prior, to: AccountLayout.authorizationRecord(account))
   await #expect(throws: StoreFailure.self) {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
@@ -2309,19 +2327,26 @@ func unboundRecoveryStaysHeld() async throws {
 @Test("the first authorization record can resume before its watermark is stored")
 func firstAuthorizationResumesBeforeTheWatermark() async throws {
   let opened = try OpenedStore.make()
-  defer { opened.close() }
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
   let account = try requireAccount("acct")
   let profile = try requireProfile("alpha")
-  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  let record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
-  let installation = try #require(record["installation"] as? String)
-  let transition = try #require(record["transition"] as? Int)
-  try opened.root.unlinkRegularFile(AccountLayout.authorizationHigh(account))
-  try opened.root.unlinkRegularFile(AccountLayout.authorizationLock(account))
-  try opened.root.write(Data("1 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  opened.root.probe.set { event in
+    if case .beforeDirectorySync(let path) = event, path == AccountLayout.authorizationRecord(account) {
+      throw StoreFailure.io("fsync")
+    }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.exists(AccountLayout.authorizationPending(account)))
+  #expect(try opened.root.exists(AccountLayout.authorizationRecord(account)))
+  opened.root.probe.set(nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
-  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reopened.activation().accountID == account)
+  let resumed = try? await reopened.setActiveSession(account: account, profile: profile, revision: "1")
+  #expect(resumed?.accountID == account)
 }
 
 @Test("a zero source marker does not settle cleanup")
@@ -2343,10 +2368,11 @@ func zeroSourceMarkerDoesNotSettleCleanup() async throws {
     "phase": "barriers",
     "closedGeneration": 1,
   ]
-  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  let body = try JSONSerialization.data(withJSONObject: record)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
   let installation = try #require(record["installation"] as? String)
   let transition = try #require(record["transition"] as? Int)
-  try opened.root.write(Data("2 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
   await #expect(throws: StoreFailure.self) {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
@@ -2376,10 +2402,11 @@ func conflictingDestinationReceiptIsNotDeleted() async throws {
     "phase": "barriers",
     "closedGeneration": 1,
   ]
-  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  let body = try JSONSerialization.data(withJSONObject: record)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
   let installation = try #require(record["installation"] as? String)
   let transition = try #require(record["transition"] as? Int)
-  try opened.root.write(Data("2 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
   await #expect(throws: StoreFailure.self) {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
@@ -2414,10 +2441,11 @@ func directoryReplacedAfterVerificationIsNotDeleted() async throws {
     "phase": "barriers",
     "closedGeneration": 1,
   ]
-  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  let body = try JSONSerialization.data(withJSONObject: record)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
   let installation = try #require(record["installation"] as? String)
   let transition = try #require(record["transition"] as? Int)
-  try opened.root.write(Data("2 \(transition) \(installation)\n".utf8), to: AccountLayout.authorizationPending(account))
+  try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
   let replaced = Mutex(false)
   opened.root.probe.set { event in
     if case .beforeRemove(let path) = event, path == destination, !replaced.withLock({ $0 }) {
@@ -2473,6 +2501,7 @@ func exhaustedTransitionCannotBeIncremented() async throws {
     try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: false)
   }
   #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == Data("nope".utf8))
+  #expect(try opened.root.exists(AccountLayout.authorizationPending(account)) == false)
 }
 
 @Test("sign-out leaves another account's renamed trash entry")
@@ -2488,4 +2517,121 @@ func signOutLeavesAForeignTrashEntry() async throws {
   try opened.root.write(Data("keep".utf8), to: "\(foreign)/kept.txt")
   try await opened.store.clearActiveSession()
   #expect(try opened.root.read("\(foreign)/kept.txt") == Data("keep".utf8))
+}
+
+@Test("a surviving first pending tuple does not name the next installation")
+func survivingBootstrapPendingDoesNotReuseTheInstallation() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let stale = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+  try opened.root.write(Data("1 1 \(stale) \(String(repeating: "b", count: 64))\n".utf8), to: AccountLayout.authorizationPending(account))
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  let record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  #expect(record["installation"] as? String != stale)
+}
+
+@Test("a same-store grant update revokes the token that captured the previous map")
+func grantUpdateRevokesTheCapturedToken() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let alpha = try requireProfile("alpha")
+  let beta = try requireProfile("beta")
+  try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
+  let captured = try await opened.store.activation().token
+  try await opened.store.setOwnProfiles([alpha: "1", beta: "1"], activation: captured)
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setOwnProfiles([alpha: "1"], activation: captured)
+  }
+  let record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  let profiles = try #require(record["profiles"] as? [String: Any])
+  let betaEntry = try #require(profiles[beta.rawValue] as? [String: Any])
+  #expect(betaEntry["removed"] as? Bool == false)
+}
+
+@Test("a malformed grant version is not treated as zero")
+func malformedGrantVersionIsRejected() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  record["grantVersion"] = 1.5
+  let body = try JSONSerialization.data(withJSONObject: record)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setOwnProfiles([profile: "1"], activation: try await opened.store.activation().token)
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == body)
+}
+
+@Test("case-distinct profiles do not share an outcome path")
+func caseDistinctProfilesDoNotShareAnOutcomePath() throws {
+  let account = try requireAccount("acct")
+  let alpha = AccountLayout.outcome(account, kind: "pause", installation: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", generation: 1, profile: "alpha", revision: "1")
+  let upper = AccountLayout.outcome(account, kind: "pause", installation: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", generation: 1, profile: "Alpha", revision: "1")
+  #expect(alpha != upper)
+}
+
+@Test("an opened stage drops its identity when the path is replaced")
+func openedStageDropsItsIdentityWhenThePathIsReplaced() async throws {
+  let opened = try OpenedStore.make()
+  defer {
+    opened.root.probe.set(nil)
+    opened.close()
+  }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  guard case .started(let attempt, let token, _, _, _) = try await opened.store.admitSync() else {
+    Issue.record("the attempt was not admitted")
+    return
+  }
+  let once = Mutex(false)
+  opened.root.probe.set { event in
+    if case .beforeRead(let path) = event, AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? "")), !once.withLock({ $0 }) {
+      once.withLock { $0 = true }
+      if try opened.root.exists(path) { try opened.root.unlinkRegularFile(path) }
+      try opened.root.write(Data("replaced".utf8), to: path)
+    }
+  }
+  _ = try await opened.store.publish(
+    attempt: attempt,
+    activation: token,
+    account: account,
+    profile: profile,
+    revision: "1",
+    manifestBytes: fixture.manifest,
+    artifacts: fixture.artifacts,
+    profileBody: fixture.profile
+  )
+  #expect(await opened.store.stagingPath(attempt) == nil)
+  #expect(await opened.store.holdsStageIdentity(attempt) == false)
+}
+
+@Test("a floor is withheld after the generation moves")
+func floorIsWithheldAfterTheGenerationMoves() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await SyncEngine(store: opened.store, transport: transport).sync(.foreground)
+  let token = try await opened.store.activation().token
+  var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  record["generation"] = 2
+  let body = try JSONSerialization.data(withJSONObject: record)
+  let installation = try #require(record["installation"] as? String)
+  let transition = try #require(record["transition"] as? Int)
+  try opened.root.write(body, to: AccountLayout.authorizationRecord(account))
+  try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
+  try opened.root.write(Data("\(installation) 2\n".utf8), to: AccountLayout.generationFile(account))
+  #expect(try await opened.store.versionFloor(for: account, activation: token) == nil)
 }

@@ -223,9 +223,20 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.rename(rootFD: try rootDescriptor(create: true), from: from, to: to, probe: probe)
   }
 
-  func renameOver(_ from: String, onto: String) throws {
+  func renameOver(_ from: String, onto: String, beforeDirectorySync: (() throws -> Void)? = nil) throws {
     try requireWritable()
-    try FileIO.renameOver(rootFD: try rootDescriptor(create: true), from: from, to: onto, probe: probe)
+    try FileIO.renameOver(
+      rootFD: try rootDescriptor(create: true),
+      from: from,
+      to: onto,
+      probe: probe,
+      beforeDirectorySync: beforeDirectorySync
+    )
+  }
+
+  func unlinkIfMatches(_ relative: String, device: UInt64, inode: UInt64) throws {
+    try requireWritable()
+    try FileIO.unlinkIfMatches(rootFD: try rootDescriptor(create: false), relative: relative, device: device, inode: inode)
   }
 
   private func requireWritable() throws {
@@ -577,7 +588,13 @@ private enum FileIO {
     try probe.emit(.afterRename(to))
   }
 
-  static func renameOver(rootFD: Int32, from: String, to: String, probe: DiskProbe) throws {
+  static func renameOver(
+    rootFD: Int32,
+    from: String,
+    to: String,
+    probe: DiskProbe,
+    beforeDirectorySync: (() throws -> Void)? = nil
+  ) throws {
     let sourceParts = try components(from)
     let destParts = try components(to)
     let sourceParent = try openDirectory(rootFD: rootFD, parts: sourceParts.dropLast(), create: false)
@@ -588,6 +605,7 @@ private enum FileIO {
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
       throw StoreFailure.io("rename")
     }
+    try beforeDirectorySync?()
     try probe.emit(.beforeDirectorySync(to))
     if fsync(sourceParent) != 0 || fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedDirectory(to))
@@ -762,6 +780,23 @@ private enum FileIO {
     return data
   }
 
+  static func unlinkIfMatches(rootFD: Int32, relative: String, device: UInt64, inode: UInt64) throws {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    defer { _ = close(parent) }
+    let name = parts.last ?? ""
+    let fd = openat(parent, name, O_RDONLY | O_NOFOLLOW)
+    if fd < 0 { return }
+    defer { _ = close(fd) }
+    var opened = stat()
+    guard fstat(fd, &opened) == 0, UInt64(opened.st_dev) == device, UInt64(opened.st_ino) == inode else { return }
+    var named = stat()
+    guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+      UInt64(named.st_dev) == device, UInt64(named.st_ino) == inode
+    else { return }
+    if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
+  }
+
   static func removeVerifiedDirectory(rootFD: Int32, relative: String, device: UInt64, inode: UInt64) throws {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
@@ -774,6 +809,10 @@ private enum FileIO {
     let dir = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     if dir < 0 { throw StoreFailure.io("sign-out") }
     defer { _ = close(dir) }
+    var opened = stat()
+    guard fstat(dir, &opened) == 0,
+      UInt64(opened.st_dev) == device, UInt64(opened.st_ino) == inode
+    else { throw StoreFailure.corrupt }
     var children: [String] = []
     if let listing = fdopendir(dup(dir)) {
       defer { _ = closedir(listing) }
@@ -783,6 +822,9 @@ private enum FileIO {
       }
     }
     for child in children { try removeEntry(dir, child) }
+    guard fstat(dir, &opened) == 0,
+      UInt64(opened.st_dev) == device, UInt64(opened.st_ino) == inode
+    else { throw StoreFailure.corrupt }
     guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
       UInt64(info.st_dev) == device, UInt64(info.st_ino) == inode
     else { throw StoreFailure.corrupt }

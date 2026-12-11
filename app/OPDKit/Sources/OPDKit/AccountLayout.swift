@@ -65,7 +65,7 @@ public enum AccountLayout {
     profile: String,
     revision: String
   ) -> String {
-    "\(accountDirectory(account))/\(kind).\(installation).\(generation).\(profile).\(revision).json"
+    "\(accountDirectory(account))/\(encode(kind)).\(encode(installation)).\(generation).\(encode(profile)).\(encode(revision)).json"
   }
 
   static func diagnostic(_ account: AccountID) -> String {
