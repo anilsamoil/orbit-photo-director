@@ -200,7 +200,7 @@ func digestMismatchAndTamperingStayOutOfCurrent() async throws {
     interrupted = true
   }
   #expect(!interrupted)
-  #expect(outcome == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(outcome == .rejected(reason: "hash-mismatch", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == older.version)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let clean = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["reef"]))

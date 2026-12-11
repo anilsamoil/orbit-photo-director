@@ -263,7 +263,7 @@ func caseAliasAndFlatProfileKeyAreRejected() async throws {
   _ = try await engine.sync(.foreground)
   let alias = String(decoding: current.manifest, as: UTF8.self).replacingOccurrences(of: "\"passes\":", with: "\"Passes\":")
   await transport.prepare(fixture(current, manifest: Data(alias.utf8)), account: account, profile: profile)
-  #expect(try await engine.sync(.timer) == .rejected(reason: "alias:Passes", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(try await engine.sync(.timer) == .rejected(reason: "alias", updateNeeded: true, activation: try await opened.store.activation().token))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let flat = String(decoding: current.manifest, as: UTF8.self).replacingOccurrences(of: "\"tracked\":", with: "\"profiles/alpha/tracked\":")
   await transport.prepare(fixture(current, manifest: Data(flat.utf8)), account: account, profile: profile)

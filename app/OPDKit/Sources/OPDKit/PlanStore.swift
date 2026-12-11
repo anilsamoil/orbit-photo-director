@@ -73,8 +73,8 @@ public actor PlanStore {
       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
       let next = try advance(account, profile: profile, revision: revision)
       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
-      try removeBound(AccountLayout.outcome(account, kind: "pause", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision)
-      try removeBound(AccountLayout.outcome(account, kind: "backoff", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision)
+      try removeBound(AccountLayout.outcome(account, kind: "pause", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
+      try removeBound(AccountLayout.outcome(account, kind: "backoff", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
       try claimActivation(account, installation: auth.installation)
       return (next, auth.transition, auth.grantVersion, auth.installation)
     }
@@ -147,6 +147,12 @@ public actor PlanStore {
         case .valid(let snapshot, let bytes) = try accountFile(account),
         snapshot.profile == profile, snapshot.revision == revision {
         created.seal = SHA256.hex(of: bytes)
+      } else if try files.exists(AccountLayout.generationFile(account)) {
+        let stamp = try files.read(AccountLayout.generationFile(account), maximumBytes: 80)
+        try files.write(stamp, to: AccountLayout.predecessorStamp(account))
+      }
+      try prepareAuth(account, &created)
+      if created.seal != nil {
         try files.write(Data("\(installation) \(next)\n".utf8), to: AccountLayout.generationFile(account))
       }
       try writeAuth(account, &created, mandatory: false)
@@ -299,6 +305,7 @@ public actor PlanStore {
             var job = pending
             job.phase = "pending"
             auth.cleanup = job
+            try preflightSignOut(account, auth, job)
             try prepareAuth(account, &auth)
             try writeSignOutReceipt(account, job)
             try writeAuth(account, &auth, mandatory: true)
@@ -597,8 +604,8 @@ public actor PlanStore {
         releaseStaging(attempt)
         state.transition = auth.transition
         finishAttempt(account, attempt)
-        try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
-        try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
+        try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
+        try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
         effect = .unchanged(manifest.version)
         return
       }
@@ -665,8 +672,8 @@ public actor PlanStore {
           }
           state.transition = auth.transition
           finishAttempt(account, attempt)
-          try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
-          try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
+          try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
+          try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
           releaseOwnedStage(attempt, held: held, path: temp)
           effect = .unchanged(manifest.version)
           return
@@ -690,9 +697,9 @@ public actor PlanStore {
         releaseStaging(attempt)
         state.transition = auth.transition
         finishAttempt(account, attempt)
-        try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
-        try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
-        try? removeBound(holdPath(account, "pause", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision)
+        try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
+        try? removeBound(holdPath(account, "backoff", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
+        try? removeBound(holdPath(account, "pause", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
         effect = .installed(manifest.version)
       }
     }
@@ -726,8 +733,8 @@ public actor PlanStore {
       try writeDiagnostic(rejection, account, generation: generation)
       if rejection.backsOff { try writeBackoff(account, generation: generation) }
       guard try outcomeAllowed(account, generation: generation, revision: revision) else {
-        try removeBound(holdPath(account, "diagnostic", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
-        try removeBound(holdPath(account, "backoff", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
+        try removeBound(holdPath(account, "diagnostic", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
+        try removeBound(holdPath(account, "backoff", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
         return .superseded
       }
       return .applied
@@ -753,8 +760,8 @@ public actor PlanStore {
       try writePause(account, generation: generation, revision: revision)
       try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account, generation: generation)
       guard try outcomeAllowed(account, generation: generation, revision: revision) else {
-        try removeBound(holdPath(account, "pause", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
-        try removeBound(holdPath(account, "diagnostic", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
+        try removeBound(holdPath(account, "pause", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
+        try removeBound(holdPath(account, "diagnostic", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
         return .superseded
       }
       return .applied
@@ -909,9 +916,9 @@ public actor PlanStore {
     }
   }
 
-  private func removeBound(_ path: String, account: AccountID, profile: ProfileID, generation: UInt64, revision: String) throws {
+  private func removeBound(_ path: String, account: AccountID, profile: ProfileID, generation: UInt64, revision: String, installation: String) throws {
     guard let object = try? strictObject(path) else { return }
-    let bound = outcomeBinding(object, account: account, profile: profile, generation: generation, revision: revision)
+    let bound = outcomeBinding(object, account: account, profile: profile, generation: generation, revision: revision, installation: installation)
     guard bound,
       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
       (Int(JSON.string(object["revision"] ?? NSNull()) ?? "") ?? Int.max) <= (Int(revision) ?? -1),
@@ -922,8 +929,8 @@ public actor PlanStore {
   }
 
   private func clearHold(_ account: AccountID, profile: ProfileID, generation: UInt64, revision: String) throws {
-    try removeBound(holdPath(account, "pause", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
-    try removeBound(holdPath(account, "backoff", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision)
+    try removeBound(holdPath(account, "pause", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
+    try removeBound(holdPath(account, "backoff", profile: profile, generation: generation, revision: revision), account: account, profile: profile, generation: generation, revision: revision, installation: state.installation)
   }
 
   private func describedPair(_ snapshot: Snapshot) -> PlanPair {
@@ -1186,7 +1193,7 @@ public actor PlanStore {
 
   private func scopedHold(_ path: String, account: AccountID, profile: ProfileID) throws -> Bool {
     guard try files.exists(path), let object = try? strictObject(path) else { return false }
-    return outcomeBinding(object, account: account, profile: profile, generation: state.generation, revision: state.revision)
+    return outcomeBinding(object, account: account, profile: profile, generation: state.generation, revision: state.revision, installation: state.installation)
   }
 
   private func outcomeBinding(
@@ -1194,12 +1201,12 @@ public actor PlanStore {
     account: AccountID,
     profile: ProfileID,
     generation: UInt64,
-    revision: String
+    revision: String,
+    installation: String
   ) -> Bool {
     let recordedInstallation = JSON.string(object["installation"] ?? NSNull())
-    let expectedInstallation = state.installation.isEmpty ? recordedInstallation : state.installation
     guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
-      recordedInstallation == expectedInstallation,
+      recordedInstallation == installation,
       identityToken(recordedInstallation ?? ""),
       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
       JSON.string(object["revision"] ?? NSNull()) == revision,
@@ -1439,11 +1446,26 @@ public actor PlanStore {
       return .unknown
     }
     if String(parts[0]) == installation && generation == closed { return .owned }
+    if let predecessor = try recordedPredecessor(directory),
+      String(parts[0]) == predecessor.installation, generation == predecessor.generation {
+      return .owned
+    }
     if String(parts[0]) != installation, let replacement, String(parts[0]) == replacement,
       let replacementGeneration, generation == replacementGeneration {
       return .other
     }
     return .unknown
+  }
+
+  private func recordedPredecessor(_ directory: String) throws -> (installation: String, generation: UInt64)? {
+    let hex = directory.split(separator: "/").last.map(String.init) ?? ""
+    let path = "authorization/\(hex).predecessor"
+    guard try files.exists(path) else { return nil }
+    let parts = String(decoding: try files.read(path, maximumBytes: 80), as: UTF8.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .split(separator: " ")
+    guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else { return nil }
+    return (String(parts[0]), generation)
   }
 
   private func destinationVerified(_ destination: String, identity: String, marker: String) throws -> Bool {
@@ -1625,6 +1647,19 @@ public actor PlanStore {
     )
   }
 
+  private func preflightSignOut(_ account: AccountID, _ auth: AccountAuth, _ job: SignOutJob) throws {
+    for phase in ["pending", "renamed", "barriers"] {
+      var copy = auth
+      var phased = job
+      phased.phase = phase
+      copy.cleanup = phased
+      guard copy.generation <= UInt64(Int.max), copy.transition <= UInt64(Int.max) else { throw StoreFailure.io("generation") }
+      let data = try JSON.data(from: copy.object())
+      guard data.count <= recordLimit(profileCount: copy.profiles.count, mandatory: true) else { throw StoreFailure.io("size") }
+      guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
+    }
+  }
+
   private func writeSignOutReceipt(_ account: AccountID, _ job: SignOutJob) throws {
     if let existing = try readSignOutIntent(account) {
       if existing.installation == job.installation,
@@ -1735,7 +1770,7 @@ public actor PlanStore {
       probe.transition = next
     }
     let data = try JSON.data(from: probe.object())
-    guard data.count <= recordLimit(probe, mandatory: true) else { throw StoreFailure.io("size") }
+    guard data.count <= recordLimit(profileCount: probe.profiles.count, mandatory: true) else { throw StoreFailure.io("size") }
     guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
   }
 
@@ -1807,7 +1842,7 @@ public actor PlanStore {
     do {
       let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
       guard let auth = AccountAuth(validating: data, account: account) else { return .unreadable }
-      if data.count > recordLimit(auth, mandatory: true) { return .unreadable }
+      if data.count > recordLimit(profileCount: auth.profiles.count, mandatory: true) { return .unreadable }
       if let pending = try readPending(account) {
         let digest = SHA256.hex(of: data)
         if auth.generation == pending.generation,
@@ -1900,7 +1935,7 @@ public actor PlanStore {
       throw StoreFailure.io("generation")
     }
     let data = try JSON.data(from: auth.object())
-    guard data.count <= recordLimit(auth, mandatory: mandatory) else { throw StoreFailure.io("size") }
+    guard data.count <= recordLimit(profileCount: auth.profiles.count, mandatory: mandatory) else { throw StoreFailure.io("size") }
     guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
     let digest = SHA256.hex(of: data)
     let predecessor = try predecessorDigest(account)
@@ -2015,8 +2050,8 @@ public actor PlanStore {
     return .rejected
   }
 
-  private func recordLimit(_ auth: AccountAuth, mandatory: Bool = true) -> Int {
-    let profiles = max(auth.profiles.count, 1)
+  private func recordLimit(profileCount: Int, mandatory: Bool = true) -> Int {
+    let profiles = max(profileCount, 1)
     let mandatoryRoom = Self.cleanupReserve + 128 + 64
     if mandatory { return PlanLimits.maxFileBytes - mandatoryRoom }
     return PlanLimits.maxFileBytes - mandatoryRoom - (profiles * Self.baselineReserve)
@@ -2171,17 +2206,23 @@ func redactedReason(_ reason: String) -> String {
   if reason.hasPrefix("missing-field:") { return "missing-field" }
   if reason.hasPrefix("hash-mismatch:") { return "hash-mismatch" }
   if reason.hasPrefix("size-mismatch:") { return "size-mismatch" }
+  if reason.hasPrefix("bad-artifact-path:") { return "bad-artifact-path" }
+  if reason.hasPrefix("alias:") { return "alias" }
   return "rejected"
 }
 
+private let publicCodes: Set<String> = [
+  "alias", "ambiguous-profile", "bad-artifact-path", "duplicate-key", "hash-mismatch", "invalid-plan",
+  "missing-field", "older-version", "private-profile", "profile-unavailable", "rejected", "size-mismatch",
+  "stale-revision", "transport-unavailable", "unreadable-manifest", "unreadable-profile",
+]
+private let publicDetails: Set<String> = ["plan"]
+
 private func publicReason(_ reason: String) -> Bool {
-  let parts = reason.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-  guard let code = parts.first, (1...40).contains(code.count) else { return false }
-  guard let first = code.first, first.isASCII && first.isLowercase else { return false }
-  guard code.allSatisfy({ $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") }) else { return false }
+  let parts = reason.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+  guard let code = parts.first, publicCodes.contains(code) else { return false }
   if parts.count == 1 { return true }
-  let suffix = parts[1]
-  return (1...40).contains(suffix.count) && suffix.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-") }
+  return publicDetails.contains(parts[1])
 }
 
 private func rootCounter(_ data: Data, key: String) -> UInt64? {

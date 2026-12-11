@@ -39,6 +39,10 @@ public enum AccountLayout {
     "authorization/\(encode(account.rawValue)).cleanup"
   }
 
+  static func predecessorStamp(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).predecessor"
+  }
+
   static func generationFile(_ account: AccountID) -> String {
     "\(accountDirectory(account))/.generation"
   }
