@@ -111,6 +111,7 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
     account: account,
     profile: profile
   )
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   let hidden = try await engine.sync(.foreground)
   #expect(hidden == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
@@ -130,6 +131,7 @@ func rejectedDownloadLeavesTheHealthyPlanCurrent() async throws {
     account: account,
     profile: profile
   )
+  try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   let badEngine = SyncEngine(store: reopened, transport: badTransport)
   let mismatch = try await badEngine.sync(.connectivity)
   #expect(mismatch == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await reopened.activation().token))

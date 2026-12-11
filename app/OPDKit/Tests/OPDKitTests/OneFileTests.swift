@@ -8,6 +8,12 @@ import Darwin
 @testable import OPDKit
 import Testing
 
+func sealPlanted(_ root: DirectoryFileRoot, _ account: AccountID, _ bytes: Data) throws {
+  var object = try JSONSerialization.jsonObject(with: try root.read(AccountLayout.authorizationRecord(account))) as? [String: Any] ?? [:]
+  object["seal"] = SHA256.hex(of: bytes)
+  try root.write(try JSONSerialization.data(withJSONObject: object), to: AccountLayout.authorizationRecord(account))
+}
+
 func plantPending(
   _ root: DirectoryFileRoot,
   _ account: AccountID,
@@ -239,6 +245,7 @@ func removalDropsTheSnapshot() async throws {
   try await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.readPlan(for: account, activation: try await reopened.activation().token) == nil)
   #expect(try await reopened.versionFloor(for: account, activation: try await reopened.activation().token) == nil)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "2")
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
   await transport.prepare(newer, account: account, profile: profile)
   #expect(try await engine.sync(.foreground) == .installed(newer.version, activation: try await opened.store.activation().token))
@@ -273,6 +280,25 @@ func fifoPlanPathStaysInPlace() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan == nil)
   #expect(FileManager.default.fileExists(atPath: plan.path))
+}
+
+@Test("sign-out finishes when the account directory holds a writerless fifo or a symlink")
+func signOutRemovesAFifoAndASymlink() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  let directory = opened.url.appendingPathComponent(AccountLayout.accountDirectory(account))
+  let fifo = directory.appendingPathComponent("pipe")
+  #expect(mkfifo(fifo.path, S_IRUSR | S_IWUSR) == 0)
+  #expect(symlink("pipe", directory.appendingPathComponent("link").path) == 0)
+  let nested = directory.appendingPathComponent("nested")
+  try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+  #expect(symlink("pipe", nested.appendingPathComponent("inner").path) == 0)
+  #expect(symlink(nested.path, directory.appendingPathComponent("dirlink").path) == 0)
+  try await opened.store.clearActiveSession()
+  #expect(FileManager.default.fileExists(atPath: directory.path) == false)
 }
 
 @Test("an admitted sync removes only this account's regular hidden temps, plus loose temps in trash and its outbox")
@@ -355,6 +381,7 @@ func sealedPlanMissingTrackServesTheBaseline() async throws {
   )
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(present, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, present)
   let served = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token))
   #expect(served.plan.version == fixture.version)
   #expect(served.artifacts["track"] == knownTrack)
@@ -373,7 +400,7 @@ func sealedPlanMissingTrackServesTheBaseline() async throws {
   )
   try opened.root.write(missing, to: AccountLayout.planFile(account))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
-  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == nil)
   let diagnostic = try #require(try await opened.store.diagnostic(for: account, activation: try await opened.store.activation().token))
   #expect(diagnostic.reason == "missing-field:artifacts.track")
   #expect(diagnostic.profileID == profile)
@@ -470,6 +497,7 @@ func coldDecodeIgnoresAnotherProfile() async throws {
   )
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(file, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, file)
   let served = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token))
   #expect(served.plan.version == fixture.version)
   let servedManifest = try PlanManifestParser.parse(served.plan.manifestBytes)
@@ -700,6 +728,7 @@ func sealedFloorRejectsAPayloadThatLooksNewer() async throws {
   )
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(file, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, file)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token)?.rawValue == "20261203T120100Z")
   let between = try publishedPlan(version: "20261203T120030Z", profile: profileBody(["dock"]))
@@ -813,14 +842,18 @@ func sealedFloorDisagreementIsInvalidBothWays() async throws {
   let transport = FixtureTransport()
   let engine = SyncEngine(store: opened.store, transport: transport)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
-  try opened.root.write(try seal(high, floor: low.version.rawValue), to: AccountLayout.planFile(account))
+  let highFile = try seal(high, floor: low.version.rawValue)
+  try opened.root.write(highFile, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, highFile)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == high.version)
   await transport.prepare(between, account: account, profile: profile)
   #expect(try await engine.sync(.foreground) == .rejected(reason: "invalid-plan", updateNeeded: true, activation: try await opened.store.activation().token))
   await transport.prepare(above, account: account, profile: profile)
   #expect(try await engine.sync(.timer) == .installed(above.version, activation: try await opened.store.activation().token))
-  try opened.root.write(try seal(low, floor: high.version.rawValue), to: AccountLayout.planFile(account))
+  let lowFile = try seal(low, floor: high.version.rawValue)
+  try opened.root.write(lowFile, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, lowFile)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == high.version)
   await transport.prepare(between, account: account, profile: profile)
@@ -840,6 +873,7 @@ func payloadFailureKeepsThisAccountsFloor() async throws {
   )
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(broken, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, broken)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
@@ -940,24 +974,11 @@ func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.prepare(second, account: account, profile: profile)
-  let entered = Mutex(false)
-  let release = Mutex(false)
-  opened.root.probe.set { event in
-    if case .bytes(let path) = event, AccountLayout.isHiddenTemp(String(path.split(separator: "/").last ?? "")) {
-      entered.withLock { $0 = true }
-      while !release.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.01) }
-    }
-  }
   let other = PlanStore(root: opened.root, clock: opened.clock)
   try await other.setActiveSession(account: account, profile: profile, revision: "1")
-  let sweep = Task {
-    while !entered.withLock({ $0 }) { await Task.yield() }
-    _ = try await other.admitSync()
-    release.withLock { $0 = true }
-  }
-  #expect(try await engine.sync(.timer) == .installed(second.version, activation: try await opened.store.activation().token))
-  try await sweep.value
-  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == second.version)
+  #expect(try await engine.sync(.timer) == .noActiveSession)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == first.version)
 }
 
 @Test("a cold account records the revision before another store can publish an older one")
@@ -1078,6 +1099,7 @@ func unreadableRecordAndPausedRead() async throws {
     "generation": 1,
     "transition": transition,
     "installation": installation,
+    "seal": SHA256.hex(of: try opened.root.read(AccountLayout.planFile(account))),
     "profiles": ["alpha": ["removed": false, "revision": "1"]],
   ], options: [.sortedKeys])
   try opened.root.write(good, to: AccountLayout.authorizationRecord(account))
@@ -1118,6 +1140,7 @@ func trailingByteKeepsTheVerifiedFloor() async throws {
   resealed.append(body)
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(resealed, to: AccountLayout.planFile(account))
+  try sealPlanted(opened.root, account, resealed)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
@@ -1157,7 +1180,7 @@ func transientAuthorizationReadDoesNotStick() async throws {
   #expect(try await engine.sync(.foreground) == .unchanged(fixture.version, activation: try await opened.store.activation().token))
 }
 
-@Test("a diagnostic write holds the authorization lock until the witness returns")
+@Test("a diagnostic .bytes write holds the authorization lock until the witness returns")
 func diagnosticWriteHoldsTheAuthorizationLock() async throws {
   let opened = try OpenedStore.make()
   defer {
@@ -1714,7 +1737,7 @@ func readCannotReleaseAnIneligibleSeal() async throws {
   try await other.setActiveSession(account: account, profile: profile, revision: "1")
   opened.clock.advance(by: 120)
   #expect(try await SyncEngine(store: other, transport: otherTransport).sync(.foreground) == .installed(second.version, activation: try await other.activation().token))
-  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == second.version)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == second.version)
 }
 
@@ -2024,7 +2047,7 @@ func identicalCommitReleasesTheStage() async throws {
   try await other.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await SyncEngine(store: other, transport: otherTransport).sync(.foreground) == .installed(second.version, activation: try await other.activation().token))
   release.signal()
-  #expect(try await suspended.value == .unchanged(second.version, activation: try await opened.store.activation().token))
+  #expect(try await suspended.value == .rejected(reason: "stale-revision", updateNeeded: true, activation: try await opened.store.activation().token))
   let names = try opened.root.children(AccountLayout.accountDirectory(account))
   #expect(names.contains { AccountLayout.isHiddenTemp($0) } == false)
 }
@@ -2248,8 +2271,8 @@ func lostAuthorizationCannotReuseTheInstallation() async throws {
   let first = PlanStore(root: opened.root, clock: opened.clock)
   let second = PlanStore(root: opened.root, clock: opened.clock)
   try await first.setActiveSession(account: account, profile: profile, revision: "1")
-  try await second.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await SyncEngine(store: first, transport: transport).sync(.foreground)
+  try await second.setActiveSession(account: account, profile: profile, revision: "1")
   try await second.clearActiveSession()
   for path in [
     AccountLayout.authorizationRecord(account),
@@ -2261,7 +2284,9 @@ func lostAuthorizationCannotReuseTheInstallation() async throws {
   let replacement = PlanStore(root: opened.root, clock: opened.clock)
   try await replacement.setActiveSession(account: account, profile: profile, revision: "1")
   try opened.root.write(Data("replacement".utf8), to: AccountLayout.planFile(account))
-  try await first.clearActiveSession()
+  await #expect(throws: StoreFailure.self) {
+    try await first.clearActiveSession()
+  }
   #expect(try opened.root.exists(AccountLayout.planFile(account)))
   #expect(try opened.root.read(AccountLayout.planFile(account)) == Data("replacement".utf8))
 }
@@ -2307,6 +2332,7 @@ func pendingSuccessorLeavesThePredecessorReadable() async throws {
   _ = try? await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.activation().accountID == account)
 }
+@Test("an ordinary activation withholds a plan recovered without a seal, and the pre-recovery token stays empty")
 func unboundRecoveryStaysHeld() async throws {
   let opened = try OpenedStore.make()
   defer { opened.close() }
@@ -2480,7 +2506,7 @@ func eligibleSyncDoesNotRefreshACapturedGrant() async throws {
   try await stale.setActiveSession(account: account, profile: alpha, revision: "1")
   try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
   try await opened.store.setOwnProfiles([alpha: "1", beta: "1"], activation: try await opened.store.activation().token)
-  #expect(try await SyncEngine(store: stale, transport: transport).sync(.foreground) == .installed(fixture.version, activation: try await stale.activation().token))
+  #expect(try await SyncEngine(store: stale, transport: transport).sync(.foreground) == .noActiveSession)
   await #expect(throws: StoreFailure.self) {
     try await stale.setOwnProfiles([alpha: "1"], activation: try await stale.activation().token)
   }

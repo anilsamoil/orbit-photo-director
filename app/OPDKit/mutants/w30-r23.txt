@@ -1,0 +1,32 @@
+r23 mutants. Each patch is one decision, self-contained, and ends with one trailing newline.
+platform: Linux
+red exit: 1. red count: 1 test failed. swift test --disable-xctest --filter readCannotReleaseAnIneligibleSeal
+green exit: 0. green count: 164. swift test --disable-xctest after restore.
+clean PlanStore blob: 9f49ea9c98b1e85eeb96f79be5aac11dcf73b63b
+
+===== 1-activation =====
+function: readCannotReleaseAnIneligibleSeal
+edit: activationCurrent ignores the activation id
+mutated blob: 79c818daf3604b2cfdf5929b2ad380873821d7f6  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 9f49ea9c98b1e85eeb96f79be5aac11dcf73b63b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter readCannotReleaseAnIneligibleSeal
+red exit: 1
+red count: 1
+red: OneFileTests.swift:1740 Expectation failed: opened.store.readPlan(for: account, activation: token) == nil
+green exit: 0
+green count: 164
+green: readCannotReleaseAnIneligibleSeal passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 9f49ea9..79c818d 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1559,7 +1559,7 @@
+ 
+   private func activationCurrent(_ account: AccountID) throws -> Bool {
+     guard let record = try readActivation() else { return false }
+-    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue
++    return record.state == "active" && record.account == account.rawValue
+   }
+ 
+   private func activationSuperseded(_ account: AccountID) throws -> Bool {

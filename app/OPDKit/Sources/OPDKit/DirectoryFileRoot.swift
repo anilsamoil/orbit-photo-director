@@ -228,15 +228,9 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.rename(rootFD: try rootDescriptor(create: true), from: from, to: to, probe: probe)
   }
 
-  func renameOver(_ from: String, onto: String, beforeDirectorySync: (() throws -> Void)? = nil) throws {
+  func renameOver(_ from: String, onto: String) throws {
     try requireWritable()
-    try FileIO.renameOver(
-      rootFD: try rootDescriptor(create: true),
-      from: from,
-      to: onto,
-      probe: probe,
-      beforeDirectorySync: beforeDirectorySync
-    )
+    try FileIO.renameOver(rootFD: try rootDescriptor(create: true), from: from, to: onto, probe: probe)
   }
 
   func unlinkIfMatches(_ relative: String, device: UInt64, inode: UInt64) throws {
@@ -602,6 +596,7 @@ private enum FileIO {
       named.st_ino == opened.st_ino, named.st_dev == opened.st_dev
     else { throw StoreFailure.corrupt }
     let destName = destParts.last ?? ""
+    if fstatat(destParent, destName, &named, AT_SYMLINK_NOFOLLOW) == 0 { throw StoreFailure.io("destination exists") }
     try probe.emit(.beforeRename(to))
     guard renameat(sourceParent, sourceName, destParent, destName) == 0 else { throw StoreFailure.io("rename") }
     guard fstat(fd, &opened) == 0, UInt64(opened.st_dev) == device, UInt64(opened.st_ino) == inode else {
@@ -635,7 +630,6 @@ private enum FileIO {
     from: String,
     to: String,
     probe: DiskProbe,
-    beforeDirectorySync: (() throws -> Void)? = nil
   ) throws {
     let sourceParts = try components(from)
     let destParts = try components(to)
@@ -647,7 +641,6 @@ private enum FileIO {
     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
       throw StoreFailure.io("rename")
     }
-    try beforeDirectorySync?()
     try probe.emit(.beforeDirectorySync(to))
     if fsync(sourceParent) != 0 || fsync(destParent) != 0 { throw StoreFailure.io("fsync") }
     try probe.emit(.syncedDirectory(to))
@@ -874,36 +867,48 @@ private enum FileIO {
   }
 
   private static func removeEntry(_ parent: Int32, _ name: String) throws {
-    let fd = openat(parent, name, O_RDONLY | O_NOFOLLOW)
-    if fd < 0 { return }
-    defer { _ = close(fd) }
     var info = stat()
-    guard fstat(fd, &info) == 0 else { return }
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return }
+    let kind = info.st_mode & S_IFMT
+    if kind != S_IFDIR {
+      var again = stat()
+      guard fstatat(parent, name, &again, AT_SYMLINK_NOFOLLOW) == 0,
+        again.st_ino == info.st_ino, again.st_dev == info.st_dev
+      else { return }
+      if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
+      return
+    }
+    let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+    if fd < 0 { throw StoreFailure.io("sign-out") }
+    defer { _ = close(fd) }
+    var opened = stat()
+    guard fstat(fd, &opened) == 0, opened.st_ino == info.st_ino, opened.st_dev == info.st_dev else {
+      throw StoreFailure.corrupt
+    }
+    var nested: [(String, ino_t, dev_t)] = []
+    if let listing = fdopendir(dup(fd)) {
+      defer { _ = closedir(listing) }
+      while let entry = readdir(listing) {
+        let child = entryName(entry)
+        if child == "." || child == ".." { continue }
+        var childInfo = stat()
+        guard fstatat(fd, child, &childInfo, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+        nested.append((child, childInfo.st_ino, childInfo.st_dev))
+      }
+    }
+    for (child, ino, dev) in nested {
+      var now = stat()
+      guard fstatat(fd, child, &now, AT_SYMLINK_NOFOLLOW) == 0, now.st_ino == ino, now.st_dev == dev else {
+        throw StoreFailure.corrupt
+      }
+      try removeEntry(fd, child)
+    }
+    guard fstat(fd, &opened) == 0, opened.st_ino == info.st_ino else { throw StoreFailure.corrupt }
     var named = stat()
     guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
       named.st_ino == info.st_ino, named.st_dev == info.st_dev
-    else { return }
-    if (info.st_mode & S_IFMT) == S_IFDIR {
-      var nested: [String] = []
-      if let listing = fdopendir(dup(fd)) {
-        defer { _ = closedir(listing) }
-        while let entry = readdir(listing) {
-          let child = entryName(entry)
-          if child != "." && child != ".." { nested.append(child) }
-        }
-      }
-      for child in nested { try removeEntry(fd, child) }
-      guard fstat(fd, &info) == 0 else { throw StoreFailure.corrupt }
-      guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
-        named.st_ino == info.st_ino, named.st_dev == info.st_dev
-      else { throw StoreFailure.corrupt }
-      if unlinkat(parent, name, AT_REMOVEDIR) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
-    } else {
-      guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
-        named.st_ino == info.st_ino, named.st_dev == info.st_dev
-      else { throw StoreFailure.corrupt }
-      if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
-    }
+    else { throw StoreFailure.corrupt }
+    if unlinkat(parent, name, AT_REMOVEDIR) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
   }
 
   private static func entryName(_ entry: UnsafeMutablePointer<dirent>) -> String {
