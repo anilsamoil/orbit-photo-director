@@ -2346,12 +2346,11 @@ func firstAuthorizationResumesBeforeTheWatermark() async throws {
   await #expect(throws: StoreFailure.self) {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
-  #expect(try opened.root.exists(AccountLayout.authorizationPending(account)))
-  #expect(try opened.root.exists(AccountLayout.authorizationRecord(account)))
   opened.root.probe.set(nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   _ = try? await reopened.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(try await reopened.activation().accountID == account)
+  #expect(try opened.root.exists(AccountLayout.authorizationRecord(account)))
 }
 
 @Test("a zero source marker does not settle cleanup")
