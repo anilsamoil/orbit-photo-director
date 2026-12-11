@@ -60,6 +60,20 @@
       "notes": "Durable cache of the latest two days only (ARCHITECTURE.md tiles policy). Do not put this daily layer in the baseline or Earth pack. NOAA-21 VIIRS via GIBS. Also acknowledge NASA GIBS/ESDIS."
     },
     {
+      "id": "gibs-modis-cloud-fraction",
+      "url": null,
+      "minzoom": 0,
+      "maxzoom": null,
+      "attribution": "NASA GIBS MODIS cloud fraction",
+      "storage_policy": "online",
+      "license": "NASA ESDIS Data Use Guidance: NASA-led mission data are CC0 unless marked otherwise; GIBS acknowledgement requested",
+      "terms_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+      "retrieved": "2026-12-03",
+      "bundling_allowed": false,
+      "enabled_on_ios": true,
+      "notes": "At-pass MODIS cloud-fraction sample. Not the VIIRS true-colour raster and not a tile template."
+    },
+    {
       "id": "blue-marble-baseline",
       "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg",
       "minzoom": 0,

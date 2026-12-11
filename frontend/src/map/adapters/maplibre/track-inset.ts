@@ -39,7 +39,8 @@ const INSET_BASEMAP_MAX_ZOOM = 20;
 const INSET_LABEL_MAX_ZOOM = 19;
 
 const INSET_GLYPHS = '/glyphs/{fontstack}/{range}.pbf';
-const INSET_GLYPH_RANGE = '/glyphs/Open%20Sans%20Regular/0-255.pbf';
+export const INSET_GLYPH_RANGE = '/glyphs/Open%20Sans%20Regular/0-255.pbf';
+export const INSET_COASTLINE = '/ne_110m_coastline.geojson';
 
 /** A 274px column needs a zoom below 0 to hold one orbit. */
 const INSET_MIN_ZOOM = -2;

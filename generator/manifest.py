@@ -85,23 +85,33 @@ def write_manifest(
     # profile contributes the same logical names (passes/top5/top_24h/status)
     # at distinct paths (passes_<name>.json etc.). Track + targets are
     # profile-agnostic and stay only at the top level.
+    protected_profiles: dict[str, dict[str, Any]] = {}
     if profile_artifacts:
         profiles_block: dict[str, dict[str, Any]] = {}
         for name, paths in profile_artifacts.items():
             per_profile: dict[str, Any] = {}
+            private_profile: dict[str, Any] = {}
             for logical_name, path in paths.items():
                 if not path.exists():
                     raise FileNotFoundError(
                         f"profile {name!r} artifact {logical_name!r} not found at {path}"
                     )
-                rel = path.relative_to(out_dir)
-                per_profile[logical_name] = {
-                    "path": str(rel).replace("\\", "/"),
+                rel = str(path.relative_to(out_dir)).replace("\\", "/")
+                entry = {
+                    "path": rel,
                     "sha256": hash_file(path),
                     "bytes": path.stat().st_size,
                 }
-            profiles_block[name] = per_profile
-        artifact_block["profiles"] = profiles_block
+                if "/private/" in rel:
+                    private_profile[logical_name] = entry
+                else:
+                    per_profile[logical_name] = entry
+            if per_profile:
+                profiles_block[name] = per_profile
+            if private_profile:
+                protected_profiles[name] = {**per_profile, **private_profile}
+        if profiles_block:
+            artifact_block["profiles"] = profiles_block
 
     freshness = {
         "tle_hours": (generated_at - tle_epoch).total_seconds() / 3600.0,
@@ -137,6 +147,17 @@ def write_manifest(
     tmp_path = manifest_path.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
     tmp_path.replace(manifest_path)
+    if protected_profiles:
+        protected = json.loads(json.dumps(manifest))
+        protected_block = dict(protected["artifacts"])
+        protected_block["profiles"] = protected_profiles
+        protected["artifacts"] = protected_block
+        protected_dir = out_dir / "protected"
+        protected_dir.mkdir(parents=True, exist_ok=True)
+        protected_path = protected_dir / "manifest.json"
+        protected_tmp = protected_path.with_suffix(".json.tmp")
+        protected_tmp.write_text(json.dumps(protected, indent=2, sort_keys=True))
+        protected_tmp.replace(protected_path)
     return manifest_path
 
 

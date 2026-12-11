@@ -74,7 +74,9 @@ describe('presented scores and sampler credits', () => {
       cloud_source: 'geo-ir-goes-w',
       scoreState: { kind: 'available', score: 70 },
     }, NOW);
-    expect(west.textContent).toContain('GOES-West ABI clean infrared');
+    expect(west.textContent).toContain('NASA GIBS');
+    expect(west.textContent).toContain('NOAA');
+    expect(west.textContent).toContain('Observed GOES-West infrared sample for this pass.');
     expect(west.textContent).not.toContain('Hour sample');
     expect(west.textContent).not.toContain('GOES-East');
     const none = buildTargetPopupContent({
@@ -87,20 +89,20 @@ describe('presented scores and sampler credits', () => {
     expect(none.textContent).not.toContain('GOES-East');
     expect(none.textContent).not.toContain('Hour sample');
     expect(pointCredit('gfs-forecast')?.disclosure).toContain('0.25 degree grid');
-    expect(pointCredit('geo-ir-goes-e')?.label).toContain('GOES-East');
+    expect(pointCredit('geo-ir-goes-e')?.label).toContain('NASA GIBS');
+    expect(pointCredit('geo-ir-goes-e')?.label).toContain('NOAA');
+    expect(pointCredit('geo-ir-goes-e')?.disclosure).toContain('GOES-East');
     expect(pointCredit('gibs-no-obs')).toBeNull();
   });
 });
 
 describe('public prefetch', () => {
   it('admits only a canonical public catalog id before the cap', () => {
-    const catalog = new Set(['alpha', 'beta', 'gamma', 'delta']);
+    const catalog = ['alpha', 'beta', 'gamma', 'delta'].map((id) => ({ id, geom: { lat: 1, lon: 2 } }));
     const rows = ['unclassified', 'alpha', 'beta', 'gamma', 'delta'].map((id) => pass({
       target_id: id, target_lat: 1, target_lon: 2,
     }));
-    const account = publicPrefetchPasses(rows, catalog, 'account-plan');
-    expect(account).toEqual([]);
-    const admitted = publicPrefetchPasses(rows, catalog, 'public-catalog');
+    const admitted = publicPrefetchPasses(rows, catalog, 4);
     expect(admitted.map((row) => row.target_id)).toEqual(['alpha', 'beta', 'gamma', 'delta']);
     const urls = buildPrecacheUrls(admitted, 'https://example.test/{z}/{x}/{y}.jpg');
     expect(urls.length).toBeGreaterThan(0);

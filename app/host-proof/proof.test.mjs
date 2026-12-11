@@ -19,10 +19,18 @@ test('fixture artifacts carry matching lengths and SHA-256 digests', () => {
   assert.equal(Object.keys(fileArtifacts).length, 7);
   assert.ok(fileArtifacts.ios_passes);
   const accountPlan = profiles['g1-fixture'].ios_passes;
-  assert.equal(accountPlan.path, fileArtifacts.ios_passes.path);
-  assert.equal(accountPlan.sha256, fileArtifacts.ios_passes.sha256);
+  assert.notEqual(accountPlan.path, fileArtifacts.ios_passes.path);
+  assert.equal(accountPlan.path, 'v/g1/private/g1-fixture/ios_passes.json');
   const passes = JSON.parse(files[`/${accountPlan.path}`]);
-  assert.deepEqual(passes.map((row) => row.target_id), ['g1-synthetic', 'g1-later']);
+  const now = Date.parse('2026-11-10T00:30:00Z');
+  const near = passes.filter((row) => Date.parse(row.closest_approach) - now <= 90 * 60_000);
+  const later = passes.filter((row) => Date.parse(row.closest_approach) - now > 90 * 60_000);
+  assert.deepEqual(near.map((row) => row.target_id), ['g1-account']);
+  assert.deepEqual(later.map((row) => row.target_id), ['g1-account-later']);
+  const ranked = ['/v/g1/ios_passes.json', '/v/g1/top5.json', '/v/g1/top_24h.json', '/v/g1/passes.json']
+    .flatMap((path) => JSON.parse(files[path]).map((row) => row.target_id));
+  assert.equal(ranked.includes('g1-account'), false);
+  assert.equal(ranked.includes('g1-account-later'), false);
   for (const { path, bytes, sha256 } of [...Object.values(fileArtifacts), accountPlan]) {
     assert.equal(Buffer.byteLength(files[`/${path}`]), bytes);
     assert.equal(createHash('sha256').update(files[`/${path}`]).digest('hex'), sha256);

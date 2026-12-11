@@ -45,6 +45,19 @@ rclone copy "$OUT_DIR/v/" "$REMOTE/v/" \
   --header-upload "Cache-Control: public, max-age=3600, immutable" \
   $VERBOSE_FLAG
 
+echo "==> Uploading private plan bodies to protected storage"
+while IFS= read -r FILE; do
+  REL_PATH="${FILE#$OUT_DIR/}"
+  rclone copyto "$FILE" "$REMOTE/protected/$REL_PATH" \
+    --header-upload "Cache-Control: private, no-store" \
+    $VERBOSE_FLAG
+done < <(find "$OUT_DIR/v" -type f -path '*/private/*' 2>/dev/null || true)
+if [ -f "$OUT_DIR/protected/manifest.json" ]; then
+  rclone copyto "$OUT_DIR/protected/manifest.json" "$REMOTE/protected/manifest.json" \
+    --header-upload "Cache-Control: private, no-store" \
+    $VERBOSE_FLAG
+fi
+
 # V4-P2 forecast cloud frames (additive copy BEFORE the manifest flip, same
 # rationale as /v/: the manifest must never reference a frame set that isn't
 # fully uploaded). Scoped to the run the manifest actually references (ship

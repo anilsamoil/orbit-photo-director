@@ -156,7 +156,7 @@ export interface PassEntry {
   sample_time?: string;
   score?: number;
   score_withheld?: boolean;
-  scoreState?: { kind: 'withheld' } | { kind: 'available'; score?: number; components?: { p_unobstructed: number } };
+  scoreState?: { kind: 'withheld' } | { kind: 'missing' } | { kind: 'available'; score: number; components?: { p_unobstructed: number } };
   score_components?: {
     p_unobstructed: number;
     regime_fit: number;

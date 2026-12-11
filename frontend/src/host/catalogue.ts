@@ -165,46 +165,55 @@ export interface PointCredit {
   disclosure: string;
 }
 
-const POINT_CREDITS: Record<string, PointCredit> = {
+const POINT_LAYERS: Record<string, { id: string; disclosure: string }> = {
   'gfs-forecast': {
     id: 'open-meteo-gfs',
-    label: 'Weather data by Open-Meteo.com',
-    href: 'https://open-meteo.com/',
-    licenceHref: 'https://open-meteo.com/en/licence',
-    licenceLabel: 'CC BY 4.0',
     disclosure: 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.',
   },
   'open-meteo-observed': {
     id: 'open-meteo-observed',
-    label: 'Weather data by Open-Meteo.com',
-    href: 'https://open-meteo.com/',
-    licenceHref: 'https://open-meteo.com/en/licence',
-    licenceLabel: 'CC BY 4.0',
     disclosure: 'Rounded to the nearest percent.',
   },
   gibs: {
     id: 'gibs-modis-cloud-fraction',
-    label: 'NASA GIBS MODIS cloud fraction',
-    href: 'https://www.earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs',
     disclosure: 'Observed MODIS cloud fraction for this pass.',
   },
   'geo-ir-goes-e': {
     id: 'gibs-goes-east-ir',
-    label: 'GOES-East ABI clean infrared',
-    href: 'https://www.goes-r.gov/',
     disclosure: 'Observed GOES-East infrared sample for this pass.',
   },
   'geo-ir-goes-w': {
     id: 'gibs-goes-west-ir',
-    label: 'GOES-West ABI clean infrared',
-    href: 'https://www.goes-r.gov/',
     disclosure: 'Observed GOES-West infrared sample for this pass.',
   },
 };
 
+export function noObservationSource(source: string | undefined): boolean {
+  if (!source) return false;
+  return source.includes('nodata') || source.includes('no-obs') || source.includes('no-coverage');
+}
+
+function catalogueLabel(id: string): string {
+  const layer = layerById(id);
+  if (!layer) return '';
+  return layer.attribution.replace(/<[^>]*>/g, '');
+}
+
 export function pointCredit(source: string | undefined): PointCredit | null {
-  if (!source) return null;
-  return POINT_CREDITS[source] ?? null;
+  if (!source || noObservationSource(source)) return null;
+  const mapped = POINT_LAYERS[source];
+  if (!mapped) return null;
+  const layer = layerById(mapped.id);
+  if (!layer) return null;
+  const openMeteo = mapped.id.startsWith('open-meteo');
+  return {
+    id: layer.id,
+    label: openMeteo ? layer.attribution : catalogueLabel(mapped.id),
+    href: openMeteo ? 'https://open-meteo.com/' : (layer.terms_url ?? ''),
+    licenceHref: layer.terms_url,
+    licenceLabel: openMeteo ? 'CC BY 4.0' : 'licence',
+    disclosure: mapped.disclosure,
+  };
 }
 
 export async function readSessionTile(
@@ -320,7 +329,8 @@ export type ScoreComponents = {
 
 export type PresentedScore =
   | { kind: 'withheld' }
-  | { kind: 'available'; score?: number; components?: { p_unobstructed: number } };
+  | { kind: 'missing' }
+  | { kind: 'available'; score: number; components?: { p_unobstructed: number } };
 
 export function presentedScore(pass: {
   score?: number;
@@ -336,7 +346,10 @@ export function presentedScore(pass: {
   )) {
     return { kind: 'withheld' };
   }
-  return { kind: 'available', score: pass.score, components: pass.score_components };
+  if (typeof pass.score === 'number' && Number.isFinite(pass.score)) {
+    return { kind: 'available', score: pass.score, components: pass.score_components };
+  }
+  return { kind: 'missing' };
 }
 
 export function restrictedCloudSource(source: string | undefined): boolean {
@@ -387,35 +400,33 @@ export function presentPass<T extends {
   obstruction_class?: T['obstruction_class'];
   score_withheld?: boolean;
 } {
-  const available: PresentedScore = { kind: 'available', score: pass.score, components: pass.score_components };
-  const alreadyWithheld = pass.score_withheld === true || pass.scoreState?.kind === 'withheld';
-  if (host !== 'ios' || (!alreadyWithheld && !restrictedCloudSource(pass.cloud_source) && pass.lightning_source !== 'blitzortung')) {
-    return { ...pass, scoreState: available };
+  const scored = typeof pass.score === 'number' && Number.isFinite(pass.score)
+    ? { kind: 'available' as const, score: pass.score, components: pass.score_components }
+    : { kind: 'missing' as const };
+  const restrictCloud = host === 'ios' && restrictedCloudSource(pass.cloud_source);
+  const restrictScore = host === 'ios' && (
+    pass.score_withheld === true
+    || pass.scoreState?.kind === 'withheld'
+    || restrictCloud
+    || pass.lightning_source === 'blitzortung'
+  );
+  if (!restrictScore && !restrictCloud) return { ...pass, scoreState: scored };
+  const next: Record<string, unknown> = { ...pass, score_withheld: true, scoreState: { kind: 'withheld' } };
+  delete next.score;
+  delete next.score_components;
+  if (restrictCloud) {
+    delete next.cloud_fraction;
+    delete next.p_unobstructed;
+    delete next.obstruction_class;
   }
-  const {
-    score: hiddenScore,
-    score_components: hiddenComponents,
-    cloud_fraction: hiddenCloud,
-    p_unobstructed: hiddenClear,
-    obstruction_class: hiddenClass,
-    ...rest
-  } = pass;
-  void hiddenScore;
-  void hiddenComponents;
-  void hiddenCloud;
-  void hiddenClear;
-  void hiddenClass;
-  const withheld: Record<string, unknown> = {
-    ...rest,
-    scoreState: { kind: 'withheld' },
-    score_withheld: true,
-  };
   if (pass.lightning_source === 'blitzortung') {
-    for (const field of BLITZ_FIELDS) delete withheld[field];
+    for (const field of BLITZ_FIELDS) delete next[field];
   }
-  return withheld as Omit<T, 'score' | 'score_components' | 'cloud_fraction' | 'p_unobstructed' | 'obstruction_class'> & {
+  return next as Omit<T, 'score' | 'score_components' | 'cloud_fraction' | 'p_unobstructed' | 'obstruction_class'> & {
     scoreState: PresentedScore;
     score_withheld: true;
+    cloud_fraction?: number;
+    obstruction_class?: T['obstruction_class'];
   };
 }
 

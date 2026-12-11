@@ -239,16 +239,45 @@ export function targetPinProperties(pass: PassEntry, inWindow: boolean): TargetP
     category: pass.category ?? '',
   };
   if (shown.scoreState.kind === 'withheld') {
-    return { ...base, scoreState: { kind: 'withheld' }, score_withheld: true };
+    return {
+      ...base,
+      scoreState: { kind: 'withheld' },
+      score_withheld: true,
+      cloud_fraction: shown.cloud_fraction,
+      obstruction_class: shown.obstruction_class,
+    };
+  }
+  if (shown.scoreState.kind === 'missing') {
+    return { ...base, scoreState: { kind: 'missing' } };
   }
   return {
     ...base,
     scoreState: shown.scoreState,
-    score: shown.score,
+    score: shown.scoreState.score,
     score_components: shown.scoreState.components,
     cloud_fraction: shown.cloud_fraction,
     obstruction_class: shown.obstruction_class,
   };
+}
+
+export function readScoreState(value: unknown): PresentedScore {
+  if (!value || typeof value !== 'object') return { kind: 'missing' };
+  const state = (value as { scoreState?: unknown }).scoreState;
+  if (!state || typeof state !== 'object') return { kind: 'missing' };
+  const kind = (state as { kind?: unknown }).kind;
+  if (kind === 'withheld') return { kind: 'withheld' };
+  if (kind === 'missing') return { kind: 'missing' };
+  if (kind === 'available') {
+    const score = (state as { score?: unknown }).score;
+    if (typeof score !== 'number' || !Number.isFinite(score)) return { kind: 'missing' };
+    const components = (state as { components?: unknown }).components;
+    const parsed = components && typeof components === 'object'
+      && typeof (components as { p_unobstructed?: unknown }).p_unobstructed === 'number'
+      ? { p_unobstructed: (components as { p_unobstructed: number }).p_unobstructed }
+      : undefined;
+    return { kind: 'available', score, components: parsed };
+  }
+  return { kind: 'missing' };
 }
 
 /** Nearest pin wins. Only static target fields are copied from the other passes. */
@@ -302,6 +331,9 @@ export function pickTargetAtTap(
   if (typeof winId === 'string' && winId.startsWith('personal:')) isPersonal = true;
   merged.has_pass = hasPass;
   merged.is_personal = isPersonal;
+  const scoreState = readScoreState(merged);
+  merged.scoreState = scoreState;
+  if (scoreState.kind !== 'available') delete merged.score;
   return { props: merged as TargetPopupProps, lngLat: nearest.geometry.coordinates as [number, number] };
 }
 

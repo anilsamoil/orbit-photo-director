@@ -386,9 +386,13 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   const passes = hostKind() === 'ios'
     ? await (async () => {
       const iosPasses = restoredPool !== undefined ? restoredPool : await fetchIosPasses(manifest, '', profileName);
-      container.dataset.passPool = iosPasses === null ? 'unavailable' : 'ready';
-      if (iosPasses === null) return null;
-      return selectIosPool(ingestPasses(iosPasses), clock.now()).map;
+      if (iosPasses === null) {
+        container.dataset.passPool = 'unavailable';
+        return [];
+      }
+      const selected = selectIosPool(ingestPasses(iosPasses), clock.now()).map;
+      container.dataset.passPool = selected.length === 0 ? 'empty' : 'ready';
+      return selected;
     })()
     : await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
   const track = await fetchArtifact<Track>(manifest, 'track');
@@ -413,10 +417,8 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   noteFollowCore(core);
   core.setTrack(track);
   setScrubTrack(track);
-  if (passes !== null) {
-    setTargetPasses(passes);
-    setLaunchPasses(passes);
-  }
+  setTargetPasses(passes);
+  setLaunchPasses(passes);
 
   const legendPanel = document.getElementById('map-legend-panel');
   if (legendPanel) ensureImageryDateBadge(legendPanel, manifest);

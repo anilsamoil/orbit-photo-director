@@ -446,13 +446,18 @@ function exposeForEndToEnd(map: maplibregl.Map): void {
 
 const sessionProtocol = { registered: false };
 
+export async function sessionTileProtocol(
+  params: { url: string },
+  abortController: { signal: AbortSignal },
+): Promise<{ data: Uint8Array }> {
+  const data = await readSessionTile(params.url, abortController.signal);
+  return { data: new Uint8Array(data) };
+}
+
 function registerSessionProtocol(): void {
   if (sessionProtocol.registered || typeof maplibregl.addProtocol !== 'function') return;
   sessionProtocol.registered = true;
-  maplibregl.addProtocol('opdtile', async (params, abortController) => {
-    const data = await readSessionTile(params.url, abortController.signal);
-    return { data: new Uint8Array(data) };
-  });
+  maplibregl.addProtocol('opdtile', sessionTileProtocol);
 }
 
 export function createVendorMap(options: VendorMapOptions): VendorMap {

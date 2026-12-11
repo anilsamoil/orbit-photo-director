@@ -868,6 +868,8 @@ async function gate(request: Request, env: DeviceEnv, body: Uint8Array, mode: 't
 }
 
 function scopedProfile(siteKey: string): string | null {
+  const priv = /\/private\/([a-z0-9][a-z0-9-]{0,31})\//.exec(siteKey);
+  if (priv?.[1]) return priv[1];
   const directory = /\/profiles\/([a-z0-9][a-z0-9-]{0,31})\//.exec(siteKey);
   if (directory?.[1]) return directory[1];
   const file = siteKey.split('/').pop() ?? '';

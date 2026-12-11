@@ -278,6 +278,34 @@ function isStaleManifest(manifest: Manifest, nowMs: number): boolean {
   return ageMin >= 60 || !manifest.freshness.ok;
 }
 
+function acceptIosPool(manifest: Manifest, passes: PassEntry[]): void {
+  currentManifest = manifest;
+  currentIosPasses = passes;
+  const account = getAccountProfile()?.name ?? currentProfile?.name ?? '';
+  const track = currentTrack ?? readSnapshot()?.track ?? null;
+  if (track) {
+    saveSnapshot({
+      manifest,
+      top5: currentTop5,
+      top_24h: currentTop24h,
+      track,
+      status: currentStatus,
+      savedAt: Date.now(),
+      ios_passes: passes,
+      ios_plan: { version: manifest.version, account, state: passes.length === 0 ? 'empty' : 'ready' },
+    });
+    lastSavedManifestVersion = manifest.version;
+  }
+  renderQueue();
+  renderPendingMapPane();
+  if (mapModule) {
+    void mapModule.refreshMapForManifest(manifest, passes).catch((error: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn('[map] pool refresh failed', error);
+    });
+  }
+}
+
 async function refresh(): Promise<void> {
   const online = isOnline();
   if (online && !sessionBannerHeld) pollLinkedRosterTargets();
@@ -354,10 +382,7 @@ async function doRefresh(): Promise<void> {
     } catch (error) {
       const ios = await iosTask;
       if (hostKind() === 'ios' && ios.ok && ios.value !== null) {
-        currentManifest = manifest;
-        currentIosPasses = ingestPasses(ios.value);
-        renderQueue();
-        renderPendingMapPane();
+        acceptIosPool(manifest, ingestPasses(ios.value));
         return;
       }
       throw error;
@@ -366,8 +391,9 @@ async function doRefresh(): Promise<void> {
     currentManifest = manifest;
     currentTop5 = ingestPasses(top5);
     currentTop24h = ingestPasses(top24h);
-    if (!(hostKind() === 'ios' && !ios.ok)) {
-      currentIosPasses = ios.value === null ? null : ingestPasses(ios.value);
+    if (hostKind() === 'ios') {
+      if (!ios.ok || ios.value === null) currentIosPasses = null;
+      else currentIosPasses = ingestPasses(ios.value);
     }
     currentTrack = track;
     rememberPublishedIssTle(track);
@@ -406,16 +432,26 @@ async function doRefresh(): Promise<void> {
     const onDiskVersion = storedSnapshot?.manifest.version ?? null;
     const isNewer = manifest.version !== lastSavedManifestVersion
       && (onDiskVersion === null || manifest.version > onDiskVersion);
-    const poolArrived = hostKind() === 'ios'
-      && currentIosPasses !== null
-      && currentIosPasses.length > 0
-      && !(storedSnapshot?.ios_passes && storedSnapshot.ios_passes.length > 0);
-    if ((isNewer || poolArrived) && !currentlyOffline) {
+    const account = getAccountProfile()?.name ?? profileName ?? '';
+    const poolState = hostKind() !== 'ios'
+      ? null
+      : currentIosPasses === null
+        ? 'unavailable'
+        : currentIosPasses.length === 0
+          ? 'empty'
+          : 'ready';
+    const poolChanged = poolState !== null && (
+      storedSnapshot?.ios_plan?.state !== poolState
+      || storedSnapshot?.ios_plan?.version !== manifest.version
+      || storedSnapshot?.ios_plan?.account !== account
+    );
+    if ((isNewer || poolChanged) && !currentlyOffline) {
       saveSnapshot({
         manifest,
         top5: ingestPasses(top5),
         top_24h: ingestPasses(top24h),
-        ios_passes: currentIosPasses ?? undefined,
+        ios_passes: poolState === 'unavailable' ? undefined : currentIosPasses ?? undefined,
+        ios_plan: poolState ? { version: manifest.version, account, state: poolState } : undefined,
         track,
         // Status now fetched alongside the others (V3.0). Tolerates null
         // for older snapshots that predate this field.
@@ -436,11 +472,9 @@ async function doRefresh(): Promise<void> {
         const precachePasses = hostKind() === 'ios' && currentIosPasses
           ? selectIosPool(currentIosPasses, Date.now()).queue
           : ingestPasses(top5);
-        const catalogIds = hostKind() === 'ios' && !profileName
-          ? new Set((await fetchCuratedTargets(manifest).catch(() => [])).map((row) => row.id))
-          : new Set<string>();
+        const catalog = hostKind() === 'ios' ? await fetchCuratedTargets(manifest).catch(() => []) : [];
         const admitted = hostKind() === 'ios'
-          ? publicPrefetchPasses(precachePasses, catalogIds, profileName ? 'account-plan' : 'public-catalog')
+          ? publicPrefetchPasses(precachePasses, catalog)
           : precachePasses;
         precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
       }
@@ -454,7 +488,7 @@ async function doRefresh(): Promise<void> {
     // poll; refreshMapForManifest itself no-ops until the map has been created
     // (first Map-tab visit), so this stays free for operators who never open
     // the Map tab.
-    if ((isNewer || poolArrived) && mapModule) {
+    if ((isNewer || poolChanged) && mapModule) {
       void mapModule.refreshMapForManifest(manifest, hostKind() === 'ios' ? currentIosPasses : undefined).catch((e: unknown) => {
         // eslint-disable-next-line no-console
         console.warn('[map] manifest refresh failed', e);
@@ -709,7 +743,11 @@ function bootFromSnapshot(): boolean {
   currentManifest = snap.manifest;
   currentTop5 = ingestPasses(snap.top5);
   currentTop24h = ingestPasses(snap.top_24h);
-  currentIosPasses = snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
+  currentIosPasses = snap.ios_plan?.state === 'unavailable'
+    ? null
+    : snap.ios_plan?.state === 'empty'
+      ? []
+      : snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
   currentStatus = presentStatus(snap.status);
@@ -1770,6 +1808,10 @@ async function loadLogPane(): Promise<void> {
 }
 
 let mapModule: typeof import('./map') | null = null;
+
+export function mountMapForTest(module: typeof import('./map')): void {
+  mapModule = module;
+}
 /** Set when the operator opened the Map tab BEFORE the first manifest
  *  landed (slow uplink / LOS — exactly the station's network). doRefresh
  *  consumes it to render the pane the moment data arrives. Without this,

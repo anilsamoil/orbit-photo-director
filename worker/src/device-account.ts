@@ -502,7 +502,7 @@ export class AccountGate {
   private async chooseArtifact(admitted: Admission, key: string, version: string): Promise<'ok' | 'missing' | 'unavailable'> {
     let object: R2ObjectBody | null = null;
     try {
-      object = await this.env.SITE.get('manifest.json');
+      object = await this.env.SITE.get('protected/manifest.json') ?? await this.env.SITE.get('manifest.json');
     } catch {
       return 'unavailable';
     }
@@ -546,7 +546,7 @@ export class AccountGate {
     if (!admitted) return this.denial(404);
     let object: R2ObjectBody | null = null;
     try {
-      object = await this.env.SITE.get('manifest.json');
+      object = await this.env.SITE.get('protected/manifest.json') ?? await this.env.SITE.get('manifest.json');
     } catch {
       return this.denial(503);
     }
@@ -585,7 +585,7 @@ export class AccountGate {
   }
 
   private async streamFrom(body: Record<string, unknown>, admitted: Admission): Promise<Response> {
-    const key = String(body.key);
+    const key = String(body.key).includes('/private/') ? `protected/${String(body.key)}` : String(body.key);
     const head = Boolean(body.head);
     const inbound = new Headers(body.headers as HeadersInit);
     if (head) {

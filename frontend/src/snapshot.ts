@@ -20,6 +20,7 @@ export interface Snapshot {
   track: Track;
   status: Status | null;
   ios_passes?: PassEntry[];
+  ios_plan?: { version: string; account: string; state: 'ready' | 'empty' | 'unavailable' };
   /** Wall-clock ms when this snapshot was written. Drives the offline-age
    *  banner escalation (yellow >1h, orange >3h, red >12h). Never used to
    *  invalidate the snapshot — staleness is a UX signal, not a discard rule. */

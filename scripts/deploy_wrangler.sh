@@ -55,6 +55,22 @@ while IFS= read -r FILE; do
 done < <(find "$V_DIR" -type f ! -path '*/private/*' ! -name 'ios_passes_*.json')
 echo "==> Uploaded $COUNT version artifacts"
 
+while IFS= read -r FILE; do
+  REL_PATH="protected/${FILE#$OUT_DIR/}"
+  wrangler r2 object put "$BUCKET/$REL_PATH" \
+    --file "$FILE" \
+    --content-type "application/json" \
+    --cache-control "private, no-store" \
+    --remote >/dev/null 2>&1
+done < <(find "$V_DIR" -type f -path '*/private/*')
+if [ -f "$OUT_DIR/protected/manifest.json" ]; then
+  wrangler r2 object put "$BUCKET/protected/manifest.json" \
+    --file "$OUT_DIR/protected/manifest.json" \
+    --content-type "application/json" \
+    --cache-control "private, no-store" \
+    --remote >/dev/null 2>&1
+fi
+
 # 2. Atomic pointer flip: copy manifest.json LAST.
 #
 # V4-P2 guard (Codex adversarial 2026-06-11): this fallback path uploads

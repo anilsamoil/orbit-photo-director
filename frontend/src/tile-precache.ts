@@ -299,19 +299,23 @@ export function fillTileUrl(pattern: string, z: number, x: number, y: number): s
  *  fetch slots). */
 export function publicPrefetchPasses(
   passes: readonly PassEntry[],
-  catalogIds: ReadonlySet<string>,
-  provenance: 'public-catalog' | 'account-plan',
+  catalog: readonly { id: string; geom?: { lat?: number; lon?: number } }[],
+  cap = PRECACHE_TARGET_COUNT,
 ): PassEntry[] {
-  if (provenance !== 'public-catalog') return [];
+  const byId = new Map(catalog.map((row) => [row.id, row]));
   const seen = new Set<string>();
   const eligible: PassEntry[] = [];
   for (const pass of passes) {
-    if (!catalogIds.has(pass.target_id)) continue;
-    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
     if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    const row = byId.get(pass.target_id);
+    const lat = row?.geom?.lat;
+    const lon = row?.geom?.lon;
+    if (!row || typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (Math.abs(lat - pass.target_lat) > 1e-4 || Math.abs(lon - pass.target_lon) > 1e-4) continue;
     if (seen.has(pass.target_id)) continue;
     seen.add(pass.target_id);
-    eligible.push(pass);
+    eligible.push({ ...pass, target_lat: lat, target_lon: lon });
+    if (eligible.length === cap) break;
   }
   return eligible;
 }

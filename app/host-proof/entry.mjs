@@ -104,8 +104,8 @@ proof.fixtureReady = withDeadline(async () => {
     return active?.version === 'g1-fixture' && active;
   }, 'active fixture plan');
   const card = await waitFor(() => {
-    const name = document.querySelector('#cards [data-target-id="g1-synthetic"] .card-name')?.textContent;
-    return name === 'Synthetic proof target' && name;
+    const name = document.querySelector('#cards [data-target-id="g1-account"] .card-name')?.textContent;
+    return name === 'Account proof target' && name;
   }, 'fixture queue card');
   proof.fixtureEvidence = {
     version: manifest.version,

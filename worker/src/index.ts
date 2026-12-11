@@ -391,11 +391,30 @@ const CONTENT_TYPE_BY_EXT: Record<string, string> = {
   woff2: 'font/woff2',
 };
 
+function stripPrivatePlanDescriptors(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as { artifacts?: { profiles?: Record<string, Record<string, { path?: string }>> } };
+    const profiles = parsed.artifacts?.profiles;
+    if (!profiles || typeof profiles !== 'object') return raw;
+    for (const block of Object.values(profiles)) {
+      if (!block || typeof block !== 'object') continue;
+      for (const [name, entry] of Object.entries(block)) {
+        if (name === 'ios_passes' || (entry && typeof entry.path === 'string' && entry.path.includes('/private/'))) {
+          delete block[name];
+        }
+      }
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return raw;
+  }
+}
+
 async function handleStatic(pathname: string, env: Env): Promise<Response> {
   const key = pathToKey(pathname);
   // Defense-in-depth: never serve internal calibration prefixes from the SITE bucket
   // (the bucket doesn't host them anyway, but a future misconfig shouldn't expose them).
-  if (key.startsWith('log/') || key.startsWith('private/') || key.includes('/private/') || key.includes('ios_passes_')) {
+  if (key.startsWith('log/') || key.startsWith('private/') || key.startsWith('protected/') || key.includes('/private/') || key.includes('ios_passes_')) {
     return jsonResponse({ error: 'not_found' }, 404);
   }
   let obj: R2ObjectBody | null;
@@ -407,6 +426,17 @@ async function handleStatic(pathname: string, env: Env): Promise<Response> {
   }
   if (!obj) {
     return jsonResponse({ error: 'not_found' }, 404);
+  }
+  if (key === 'manifest.json') {
+    const text = stripPrivatePlanDescriptors(await obj.text());
+    return new Response(text, {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': cacheControlFor(key, obj.httpMetadata?.cacheControl),
+        etag: obj.httpEtag,
+      },
+    });
   }
   const ext = key.split('.').pop()?.toLowerCase() ?? '';
   const ct = obj.httpMetadata?.contentType ?? CONTENT_TYPE_BY_EXT[ext] ?? 'application/octet-stream';

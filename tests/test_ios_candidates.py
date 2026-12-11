@@ -1,8 +1,11 @@
 """iOS candidate membership is time order, not score rank."""
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from generator.main import authorize_profile_plan, ios_candidate_passes, profile_plan_path
+from generator.manifest import write_manifest
 
 
 def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
@@ -23,3 +26,28 @@ def test_profile_plans_stay_off_the_public_artifact_path() -> None:
     assert authorize_profile_plan("jack", "chris") is False
     assert authorize_profile_plan("jack", "jack") is True
     assert authorize_profile_plan(None, "jack") is False
+
+
+def test_public_manifest_omits_private_plan_descriptors(tmp_path: Path) -> None:
+    private = tmp_path / "v" / "20241017T120000Z" / "private" / "jack" / "ios_passes.json"
+    private.parent.mkdir(parents=True)
+    private.write_text("[]", encoding="utf-8")
+    public = tmp_path / "v" / "20241017T120000Z" / "passes_jack.json"
+    public.write_text("[]", encoding="utf-8")
+    now = datetime(2024, 10, 17, 12, tzinfo=UTC)
+    write_manifest(
+        tmp_path,
+        "20241017T120000Z",
+        now,
+        now,
+        now,
+        "v1",
+        "test",
+        {"passes": public},
+        profile_artifacts={"jack": {"passes": public, "ios_passes": private}},
+    )
+    website = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    protected = json.loads((tmp_path / "protected" / "manifest.json").read_text(encoding="utf-8"))
+    assert "ios_passes" not in website["artifacts"]["profiles"]["jack"]
+    assert "/private/" not in json.dumps(website)
+    assert protected["artifacts"]["profiles"]["jack"]["ios_passes"]["path"].endswith("/private/jack/ios_passes.json")

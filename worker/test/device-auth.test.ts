@@ -888,6 +888,53 @@ describe('device access', () => {
     expect(await fenced.json()).toEqual({ error: 'enrollment_fenced' });
   });
 
+  it('serves a private ios plan only to the granted native principal', async () => {
+    const alice = await googleEnroll('alice-plan@example.com', 'alice-plan');
+    const bob = await googleEnroll('bob-plan@example.com', 'bob-plan');
+    const version = '20261211T000000Z';
+    const aliceName = alice.body!.profile.name;
+    const bobName = bob.body!.profile.name;
+    const alicePath = `v/${version}/private/${aliceName}/ios_passes.json`;
+    const bobPath = `v/${version}/private/${bobName}/ios_passes.json`;
+    const aliceBody = JSON.stringify([{ target_id: 'alice-only' }]);
+    const bobBody = JSON.stringify([{ target_id: 'bob-only' }]);
+    const aliceSha = await sha256Hex(aliceBody);
+    const bobSha = await sha256Hex(bobBody);
+    records.set('manifest.json', {
+      body: JSON.stringify({ version, artifacts: {} }),
+      etag: 'public-manifest',
+    });
+    records.set('protected/manifest.json', {
+      body: JSON.stringify({
+        version,
+        artifacts: {
+          profiles: {
+            [aliceName]: { ios_passes: { path: alicePath, sha256: aliceSha, bytes: aliceBody.length } },
+            [bobName]: { ios_passes: { path: bobPath, sha256: bobSha, bytes: bobBody.length } },
+          },
+        },
+      }),
+      etag: 'protected-manifest',
+    });
+    records.set(`protected/${alicePath}`, { body: aliceBody, etag: 'alice-body' });
+    records.set(`protected/${bobPath}`, { body: bobBody, etag: 'bob-body' });
+    const aliceManifest = await protectedCall(alice.body!.token, 'GET', '/d/manifest.json');
+    expect(aliceManifest.status).toBe(200);
+    const aliceDoc = await aliceManifest.json() as { artifacts: { profiles: Record<string, { ios_passes?: { sha256: string } }> } };
+    expect(aliceDoc.artifacts.profiles[aliceName]?.ios_passes?.sha256).toBe(aliceSha);
+    expect(aliceDoc.artifacts.profiles[bobName]).toBeUndefined();
+    const granted = await protectedCall(alice.body!.token, 'GET', `/d/${alicePath}`);
+    expect(granted.status).toBe(200);
+    expect(await sha256Hex(await granted.text())).toBe(aliceSha);
+    const denied = await protectedCall(alice.body!.token, 'GET', `/d/${bobPath}`);
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).toBe('');
+    const bobManifest = await protectedCall(bob.body!.token, 'GET', '/d/manifest.json');
+    const bobDoc = await bobManifest.json() as { artifacts: { profiles: Record<string, unknown> } };
+    expect(bobDoc.artifacts.profiles[aliceName]).toBeUndefined();
+    expect(bobDoc.artifacts.profiles[bobName]).toBeTruthy();
+  });
+
   it('resolves a flat generator artifact for the owning account only', async () => {
     const owner = await googleEnroll('flat-owner@example.com', 'flat-owner');
     const other = await googleEnroll('flat-other@example.com', 'flat-other');

@@ -721,6 +721,28 @@ describe('handleStatic (R2 fallback)', () => {
     env = makeEnv();
   });
 
+  it('strips another profile private descriptor from the website manifest', async () => {
+    await env.SITE.put('manifest.json', JSON.stringify({
+      version: 'v',
+      artifacts: {
+        profiles: {
+          jack: { ios_passes: { path: 'v/v/private/jack/ios_passes.json', sha256: 'ab', bytes: 2 } },
+          chris: { passes: { path: 'v/v/passes_chris.json', sha256: 'cd', bytes: 2 } },
+        },
+      },
+    }));
+    const read = await fetchWorker(env, '/manifest.json');
+    expect(read.status).toBe(200);
+    const body = await read.text();
+    expect(body).not.toContain('private/jack');
+    expect(body).not.toContain('ios_passes');
+    expect(body).toContain('passes_chris.json');
+    const head = await fetchWorker(env, '/manifest.json', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(head.headers.get('content-type')).toContain('application/json');
+  });
+
   it('refuses a versioned private plan on the public site route', async () => {
     const key = 'v/20241017T120000Z/private/jack/ios_passes.json';
     await env.SITE.put(key, JSON.stringify([{ target_id: 'secret-plan' }]));
