@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { resetAdapterTransport } from './adapter-transport';
 import { failOnHostViolations, installHostRuntimeGuard } from './host-runtime-guard';
 import { transportHarness } from './transport-harness';
@@ -24,6 +24,12 @@ vi.mock('../src/host/browser', async (importOriginal) => {
   } finally {
     globalThis.fetch = previous;
   }
+});
+
+if (!transportHarness.native) transportHarness.native = globalThis.fetch;
+
+beforeAll(async () => {
+  await import('../src/host/install-browser');
 });
 
 beforeEach(async () => {
