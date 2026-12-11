@@ -1,0 +1,223 @@
+r22 mutants. Each patch is one decision, self-contained, and ends with one trailing newline.
+platform: Linux
+red exit: 1. red count: 1 test failed. swift test --disable-xctest --filter <function>
+green exit: 0. green count: 162. swift test --disable-xctest after restore.
+clean PlanStore blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd
+clean AccountLayout blob: 9bff9e9662576a9d88630ed644042f8210a9cb60
+
+===== 1-predecessor =====
+function: pendingSuccessorLeavesThePredecessorReadable
+edit: a pending record no longer accepts its predecessor
+mutated blob: 472fbf7292087c074c8cc5ccaffbe25f1ed8f121  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter pendingSuccessorLeavesThePredecessorReadable
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2308 Expectation failed: reopened.activation().accountID == account
+green exit: 0
+green count: 162
+green: pendingSuccessorLeavesThePredecessorReadable passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..472fbf7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1706,11 +1706,6 @@ public actor PlanStore {
+           try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+           return .ready(auth)
+         }
+-        if digest == pending.predecessor,
+-          case .value(let generation, let transition) = try evidenceMark(account),
+-          auth.generation == generation, auth.transition == transition {
+-          return .ready(auth)
+-        }
+         return .lost
+       }
+       switch try evidenceMark(account) {
+
+===== 2-receipt =====
+function: failedSignOutLeavesTheGenerationOpen
+edit: reopen does not resume a receipt-only sign-out
+mutated blob: 71d1219eedd2c013e7e8bf00c24c7c3e86ba95fa  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter failedSignOutLeavesTheGenerationOpen
+red exit: 1
+red count: 1
+red: OneFileTests.swift:1394 Expectation failed: cleanupReceipt exists == false
+green exit: 0
+green count: 162
+green: failedSignOutLeavesTheGenerationOpen passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..71d1219 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -58,7 +58,6 @@ public actor PlanStore {
+     try requireRevision(revision)
+     try finishAccountRemoval()
+     let bound = try withAuth(account) { () -> (UInt64, UInt64, UInt64, String) in
+-      try resumeSignOutIntent(account)
+       try resumeDurableCleanup(account)
+       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
+       let next = try advance(account, profile: profile, revision: revision)
+
+===== 3-publish =====
+function: unboundRecoveryPublishesAndBindsTheSeal
+edit: the first publish checkpoint requires a matching stamp
+mutated blob: 378ddc95f8b539b0a8d4b7bba2676389839285fe  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unboundRecoveryPublishesAndBindsTheSeal
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2677 Expectation failed: published == .installed || .unchanged
+green exit: 0
+green count: 162
+green: unboundRecoveryPublishesAndBindsTheSeal passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..378ddc9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -517,7 +517,8 @@ public actor PlanStore {
+         effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+         return
+       }
+-      guard try canAdmit(account, profile: profile, revision: revision, generation: admitted) else {
++      let view = try authorization(account, profile: profile, revision: revision, generation: admitted)
++      guard view == .allowed || view == .baseline else {
+         releaseStaging(attempt)
+         effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+         return
+
+===== 4-session =====
+function: switchOnAnotherStoreBlocksThePreviousRelease
+edit: the shared session owner is ignored
+mutated blob: 01454f408a675694af81ed21349652291cd1ba8f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter switchOnAnotherStoreBlocksThePreviousRelease
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2655 Expectation failed: readPlan == nil
+green exit: 0
+green count: 162
+green: switchOnAnotherStoreBlocksThePreviousRelease passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..01454f4 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1499,6 +1499,7 @@ public actor PlanStore {
+   }
+ 
+   private func sessionBlocks(_ account: AccountID) throws -> Bool {
++    return false
+     let path = AccountLayout.sessionOwner()
+     guard try files.exists(path) else { return false }
+     let text = String(decoding: try files.read(path, maximumBytes: 160), as: UTF8.self)
+
+===== 5-pending =====
+function: firstAuthorizationResumesBeforeTheWatermark
+edit: a published transition is deleted when the following read throws
+mutated blob: 75ab323efa2bfd9cff7d166edadc43951dd1095d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter firstAuthorizationResumesBeforeTheWatermark
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2352 Expectation failed: reopened.activation().accountID == account
+green exit: 0
+green count: 162
+green: firstAuthorizationResumesBeforeTheWatermark passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..75ab323 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1785,7 +1785,7 @@ public actor PlanStore {
+     } catch {
+       let readback = try? files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+       let published = readback.map { SHA256.hex(of: $0) == digest } ?? false
+-      if createdPending, readback != nil, !published, try files.exists(AccountLayout.authorizationPending(account)) {
++      if createdPending, try files.exists(AccountLayout.authorizationPending(account)) {
+         try? files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+       }
+       throw error
+
+===== 6-stage =====
+function: openedStageDropsItsIdentityWhenThePathIsReplaced
+edit: a held-identity mismatch leaves stageIdentity
+mutated blob: b1988f86fdd6ee879dfcab5cd3151e305b962ad9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter openedStageDropsItsIdentityWhenThePathIsReplaced
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2618 Expectation failed: holdsStageIdentity(attempt) == false
+green exit: 0
+green count: 162
+green: openedStageDropsItsIdentityWhenThePathIsReplaced passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..b1988f8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1939,7 +1939,6 @@ public actor PlanStore {
+       return
+     }
+     staging[attempt.raw] = nil
+-    stageIdentity[attempt.raw] = nil
+     LiveTemps.shared.release(path, store)
+   }
+ 
+
+===== 7-lock =====
+function: diagnosticWriteHoldsTheAuthorizationLock
+edit: authorization writes skip the directory lock
+mutated blob: 400d1621626dc9d97c8da2f964166a7e2d86a1ac  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: ec94bba853429519a110fc85e5bc9c5beed7b1bd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter diagnosticWriteHoldsTheAuthorizationLock
+red exit: 1
+red count: 1
+red: OneFileTests.swift:1192 Expectation failed: busy.withLock { $0 }
+green exit: 0
+green count: 162
+green: diagnosticWriteHoldsTheAuthorizationLock passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ec94bba..400d162 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1080,7 +1080,7 @@ public actor PlanStore {
+   }
+ 
+   private func withAuth<T>(_ account: AccountID, _ body: () throws -> T) throws -> T {
+-    if authLockHeld { return try body() }
++    if true { return try body() }
+     priorLock = (try? files.exists(AccountLayout.authorizationLock(account))) ?? false
+     authLockHeld = true
+     defer { authLockHeld = false }
+
+===== 8-outcome =====
+function: caseDistinctProfilesDoNotShareAnOutcomePath
+edit: outcome paths lowercase the raw profile id
+mutated blob: e38a4835b86bc1d25850d868a88a2a694217bb72  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+blob: 9bff9e9662576a9d88630ed644042f8210a9cb60  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+command: swift test --disable-xctest --filter caseDistinctProfilesDoNotShareAnOutcomePath
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2581 Expectation failed: alpha != upper
+green exit: 0
+green count: 162
+green: caseDistinctProfilesDoNotShareAnOutcomePath passed after restore
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/AccountLayout.swift b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+index 9bff9e9..e38a483 100644
+--- a/app/OPDKit/Sources/OPDKit/AccountLayout.swift
++++ b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+@@ -69,7 +69,7 @@ public enum AccountLayout {
+     profile: String,
+     revision: String
+   ) -> String {
+-    let name = "\(pathToken(kind)).\(pathToken(installation)).\(generation).\(pathToken(profile)).\(pathToken(revision)).json"
++    let name = "\(pathToken(kind)).\(pathToken(installation)).\(generation).\(profile.lowercased()).\(pathToken(revision)).json"
+     return "\(accountDirectory(account))/\(name)"
+   }
+ 
