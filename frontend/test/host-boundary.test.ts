@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
 import * as browserModule from '../src/host/browser';
-import { browserHost, installAdapterTransport } from '../src/host/browser';
+import { browserHost } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { drainHostViolations } from './host-runtime-guard';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
@@ -109,6 +110,8 @@ describe('host boundary', () => {
     expect(classifyRequest('/app.css?map-retry=1', 'GET')).toBeNull();
     expect(classifyRequest('/assets/map.css?map-retry=1', 'GET')).toBeNull();
     expect(classifyRequest('/assets/map.js?map-retry=11', 'GET')?.class).toBe('bundled');
+    expect(classifyRequest('/orbit/assets/map.js?map-retry=11', 'GET', '/orbit/')?.class).toBe('bundled');
+    expect(classifyRequest('/orbit/assets/map.js?map-retry=11', 'GET', '/')).toBeNull();
     expect(classifyRequest('/assets/map.js?map-retry=11&_probe=1', 'GET')).toBeNull();
     expect(classifyRequest('/__opd_probe?_probe=4', 'GET')?.class).toBe('probe');
     expect(classifyRequest('http://127.0.0.1:9/label-catalog.json', 'GET')).toBeNull();
@@ -266,6 +269,7 @@ describe('host boundary', () => {
 
   it('delivers a request to the recorder after the host is reinstalled', async () => {
     const seen: string[] = [];
+    const before = installedHost().request;
     installAdapterTransport(async (input: string) => {
       seen.push(input);
       return new Response('ok');
@@ -273,13 +277,19 @@ describe('host boundary', () => {
     vi.resetModules();
     delete (globalThis as { __opdHostFactory?: unknown }).__opdHostFactory;
     expect((globalThis as { __opdPendingSlot?: unknown }).__opdPendingSlot).toBeUndefined();
-    const browser = await import('../src/host/browser');
-    expect(Object.keys(browser)).not.toContain('adoptTransportSlot');
-    expect(Object.keys(browser)).not.toContain('transportSlot');
+    const browser = await vi.importActual<typeof import('../src/host/browser')>('../src/host/browser');
+    expect('adoptTransportSlot' in browser).toBe(false);
+    expect('transportSlot' in browser).toBe(false);
+    expect('installAdapterTransport' in browser).toBe(false);
+    expect('dispatchAdapterTransport' in browser).toBe(false);
+    expect('resetAdapterTransport' in browser).toBe(false);
     await import('../src/host/install-browser');
     const facade = await import('../src/host/facade');
+    const port = facade.installedHost() as unknown as Record<symbol, unknown> & { request: unknown };
+    expect(port.request).not.toBe(before);
     await facade.hostRequest('/manifest.json');
     expect(seen).toEqual(['/manifest.json']);
+    expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
   });
 
   it('records a direct fetch when a planted underlying fetch is present', async () => {

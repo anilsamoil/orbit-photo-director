@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildTargetPopupContent, type TargetPopupProps } from '../src/map';
 import type { Track } from '../src/types';

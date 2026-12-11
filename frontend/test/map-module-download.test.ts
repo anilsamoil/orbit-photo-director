@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAP_CHUNK_PROBE_TIMEOUT_MS,

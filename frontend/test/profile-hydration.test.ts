@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 6b — Profile pane API hydration tests.
  *
  *  Covers the one-shot GET that fires on Profile-pane render:

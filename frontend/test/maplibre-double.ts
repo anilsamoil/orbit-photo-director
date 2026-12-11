@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';

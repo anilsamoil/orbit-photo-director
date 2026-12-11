@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';

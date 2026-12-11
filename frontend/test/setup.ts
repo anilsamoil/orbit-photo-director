@@ -1,69 +1,36 @@
-import { afterEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
+import { resetAdapterTransport } from './adapter-transport';
 import { failOnHostViolations, installHostRuntimeGuard } from './host-runtime-guard';
-
-type Transport = (input: string, init?: RequestInit) => Promise<unknown>;
-
-const transportHarness = vi.hoisted(() => {
-  const installs = new Set<(next: unknown) => void>();
-  const resets = new Set<() => void>();
-  return {
-    native: null as typeof fetch | null,
-    current: null as Transport | null,
-    installs,
-    resets,
-    apply(next: unknown) {
-      for (const install of installs) install(next);
-    },
-    clear() {
-      for (const reset of resets) reset();
-    },
-  };
-});
+import { transportHarness } from './transport-harness';
 
 vi.mock('../src/host/browser', async (importOriginal) => {
   if (!transportHarness.native) transportHarness.native = globalThis.fetch;
   const previous = globalThis.fetch;
   globalThis.fetch = transportHarness.native;
-  const actual = await importOriginal<typeof import('../src/host/browser')>();
-  globalThis.fetch = previous;
-  const install = (next: unknown) => actual.installAdapterTransport(next);
-  const reset = () => actual.resetAdapterTransport();
-  transportHarness.installs.add(install);
-  transportHarness.resets.add(reset);
-  if (transportHarness.current) install(transportHarness.current);
-  return {
-    ...actual,
-    installAdapterTransport(next: unknown) {
-      transportHarness.current = typeof next === 'function' ? next as Transport : null;
-      transportHarness.apply(next);
-    },
-    resetAdapterTransport() {
-      transportHarness.current = null;
-      transportHarness.clear();
-    },
-  };
+  try {
+    const actual = await importOriginal<typeof import('../src/host/browser')>();
+    const native = transportHarness.native ?? globalThis.fetch;
+    const delegating = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (transportHarness.current) return transportHarness.current(url, init);
+      return Reflect.apply(native, globalThis, [url, init]);
+    }) as typeof fetch;
+    const make = () => actual.createBrowserHost(delegating);
+    return {
+      ...actual,
+      browserHost: make(),
+      createBrowserHost: () => make(),
+    };
+  } finally {
+    globalThis.fetch = previous;
+  }
 });
 
-import '../src/host/install-browser';
+beforeEach(async () => {
+  await import('../src/host/install-browser');
+});
 
 installHostRuntimeGuard();
-
-type ModuleCache = {
-  forEach(fn: (mod: object, path: string) => void): void;
-  invalidateModule(mod: object): void;
-};
-
-const resetModules = vi.resetModules.bind(vi);
-vi.resetModules = () => {
-  const result = resetModules();
-  const cache = (globalThis as { __vitest_worker__?: { moduleCache?: ModuleCache } }).__vitest_worker__?.moduleCache;
-  cache?.forEach((mod, path) => {
-    if (path.includes('/src/host/browser') || path.includes('/src/host/install-browser') || path.includes('/src/host/facade')) {
-      cache.invalidateModule(mod);
-    }
-  });
-  return result;
-};
 
 const pending = new Set<number>();
 const intervals = new Set<number>();
@@ -99,8 +66,7 @@ globalThis.clearInterval = ((id?: number) => {
 }) as typeof clearInterval;
 
 afterEach(() => {
-  transportHarness.current = null;
-  transportHarness.clear();
+  resetAdapterTransport();
   for (const id of pending) nativeClearTimeout(id);
   pending.clear();
   for (const id of intervals) nativeClearInterval(id);

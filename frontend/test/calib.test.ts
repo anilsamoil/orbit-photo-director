@@ -1,4 +1,5 @@
-import { browserHost, installAdapterTransport } from '../src/host/browser';
+import { browserHost } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { installHost, installedHost } from '../src/host/facade';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

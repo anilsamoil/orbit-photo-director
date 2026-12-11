@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { installAdapterTransport } from '../src/host/browser';
-
+import { installAdapterTransport } from './adapter-transport';
 import { decorateCupolaTags, setupCupolaPane } from '../src/cupola-pane';
 import { fetchCupolaWindows } from '../src/manifest';
 import type { Manifest, PassEntry } from '../src/types';

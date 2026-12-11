@@ -149,11 +149,14 @@ describe('map legend disclosure', () => {
         return !!dot && !dot.hidden && note?.textContent === expected;
       }, text);
       await page.evaluate(() => {
-        (document.querySelector('.map-imagery-date') as HTMLElement).textContent = 'IR · GOES-East · feed unavailable';
+        const badge = document.querySelector('.map-imagery-date');
+        const node = badge?.firstChild;
+        if (node) node.nodeValue = 'IR · GOES-East · feed unavailable';
       });
       await warning('IR · GOES-East · feed unavailable');
       await page.evaluate(() => {
-        (document.querySelector('.map-imagery-date') as HTMLElement).innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
+        const badge = document.querySelector('.map-imagery-date');
+        if (badge) badge.innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
       });
       await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
       expect(await page.locator('#map-legend-warning').textContent()).toBe('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
@@ -168,5 +171,5 @@ describe('map legend disclosure', () => {
     } finally {
       await browser.close();
     }
-  }, 20_000);
+  });
 });

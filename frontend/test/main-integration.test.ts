@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /**
  * Integration tests for main.ts orchestration: boot order, transactional
  * refresh, !isOnline guard, offline-banner branches, pending-sync badge.

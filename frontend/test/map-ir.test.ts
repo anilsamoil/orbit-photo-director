@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 

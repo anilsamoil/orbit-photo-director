@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Jack's edit-a-target flow (2026-06-23).
  *
  *  Covers the inline edit form + the optimistic fresh-GET→apply→PUT pathway:

@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,7 +10,7 @@ import { chromium } from 'playwright';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { bundledMapRecovery, devSourcePath, loadMapModule } from '../src/main';
 import { chromiumExecutablePath } from './chromium-executable';
 import { MANIFEST_FIXTURE, TRACK_FIXTURE } from './maplibre-double';
@@ -173,13 +173,27 @@ describe('dev map retry', () => {
       page.on('console', (message) => consoleText.push(`${message.type()}: ${message.text()}`));
       page.on('pageerror', (error) => consoleText.push(`pageerror: ${error.message}`));
       page.on('request', (request) => network.push(request.url()));
-      await page.goto(`${origin}/orbit/?map-retry=11&e2e`, { waitUntil: 'domcontentloaded' });
-      const bundled = await page.waitForEvent('console', {
-        predicate: (message) => message.text().includes('unclassified path') && message.text().includes('/orbit/assets/') && message.text().includes('.js'),
-        timeout: 20_000,
+      const mapEntryPath = await mapAssetPath(outDir);
+      await page.route(`**${mapEntryPath}*`, async (route) => {
+        const url = route.request().url();
+        if (!url.includes('map-retry=')) {
+          await route.fulfill({ status: 404, contentType: 'text/plain', body: 'missing' });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'text/javascript', body: await readBuilt(outDir, mapEntryPath) });
       });
-      expect(bundled.text()).toContain('/orbit/assets/');
-      expect(bundled.text()).not.toContain('/orbit/src/');
+      await page.goto(`${origin}/orbit/?e2e`, { waitUntil: 'domcontentloaded' });
+      const retryShown = await page.waitForFunction(() => document.querySelector('#status-banner button')?.textContent === 'Retry', undefined, { timeout: 20000 }).then(() => true, () => false);
+      expect(retryShown).toBe(true);
+      await page.evaluate(() => document.querySelector<HTMLButtonElement>('#status-banner button')?.click());
+      const recovered = await page.waitForFunction(() => {
+        const map = (window as unknown as { __opdMap?: unknown }).__opdMap;
+        const cleared = sessionStorage.getItem('opd-map-import-retry') == null
+          && !new URL(location.href).searchParams.has('map-retry');
+        return map != null && document.querySelector('#map .maplibregl-canvas') != null && cleared;
+      }, undefined, { timeout: 20000 }).then(() => true, () => false);
+      expect(recovered).toBe(true);
+      expect(await page.locator('#map .maplibregl-canvas').count()).toBeGreaterThan(0);
       expect(network.some((url) => new URL(url).pathname.startsWith('/orbit/src/'))).toBe(false);
     } catch (error) {
       const sample = network.filter((url) => !url.includes('.woff')).slice(0, 80);
@@ -238,17 +252,21 @@ describe('dev map retry', () => {
         await route.continue();
       });
       page.on('request', (request) => network.push(request.url()));
-      await page.goto(`http://127.0.0.1:${port}/orbit/?map-retry=11&e2e`, { waitUntil: 'domcontentloaded' });
-      await page.waitForRequest((request) => {
+      const sourceSeen = page.waitForRequest((request) => {
         const url = new URL(request.url());
         return url.pathname === '/orbit/src/map/index.ts' && !url.searchParams.has('map-retry');
       });
+      await page.goto(`http://127.0.0.1:${port}/orbit/?map-retry=11&e2e`, { waitUntil: 'domcontentloaded' });
+      const sawSource = await sourceSeen.then(() => true, () => false);
+      const canvasReady = await page.waitForFunction(() => document.querySelector('#map .maplibregl-canvas') != null, undefined, { timeout: 20000 }).then(() => true, () => false);
+      expect(sawSource).toBe(true);
+      expect(canvasReady).toBe(true);
       const recovery = network.filter((url) => {
         const parsed = new URL(url);
         return parsed.searchParams.has('map-retry') && parsed.pathname !== '/orbit/' && parsed.pathname !== '/orbit';
       });
       expect(recovery).toEqual([]);
-      expect(network.some((url) => new URL(url).pathname === '/orbit/src/map/index.ts' && !new URL(url).searchParams.has('map-retry'))).toBe(true);
+      expect(await page.locator('#map .maplibregl-canvas').count()).toBeGreaterThan(0);
     } catch (error) {
       const sample = network.filter((url) => url.includes('/map') || url.includes('map-retry')).slice(0, 40);
       throw new Error(`${sample.join('\n')}\n${log.slice(-2000)}\n${error instanceof Error ? error.message : String(error)}`);
@@ -270,6 +288,23 @@ const ORBIT_MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.webmanifest': 'application/manifest+json',
 };
+
+async function mapAssetPath(outDir: string): Promise<string> {
+  const html = await readFile(join(outDir, 'index.html'), 'utf8');
+  const shell = html.match(/src="(\/orbit\/assets\/[^"]+\.js)"/)?.[1];
+  if (!shell) throw new Error('shell missing');
+  const shellCode = await readFile(join(outDir, shell.slice('/orbit/'.length)), 'utf8');
+  const imported = [...shellCode.matchAll(/import\(["'](\.\/[^"']+\.js)["']\)/g)].map((match) => `/orbit/assets/${match[1]!.slice(2)}`);
+  for (const asset of imported) {
+    const code = await readFile(join(outDir, asset.slice('/orbit/'.length)), 'utf8');
+    if (code.includes('__opdMap')) return asset;
+  }
+  throw new Error(`map entry missing in ${imported.join(',')}`);
+}
+
+function readBuilt(outDir: string, assetPath: string): Promise<Buffer> {
+  return readFile(join(outDir, assetPath.replace(/^\/orbit\//, '')));
+}
 
 function runChild(command: string, args: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<void> {
   return new Promise((resolveRun, rejectRun) => {

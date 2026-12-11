@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CUPOLA_WINDOWS } from '../src/iss-view/cupola';

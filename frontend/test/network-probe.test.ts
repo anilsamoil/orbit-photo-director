@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Tests for network-probe.ts — the cache-busting connectivity probe that
  *  disambiguates "offline (LOS)" from "generator slow" when data is stale.
  *

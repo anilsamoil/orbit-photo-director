@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../../../host/browser';
+import { installAdapterTransport } from '../../../../test/adapter-transport';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createVendorDouble } from '../../../../test/vendor-map-double';
 import { createClock } from '../../map-core/clock';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dispatchAdapterTransport, installAdapterTransport } from '../src/host/browser';
+import { dispatchAdapterTransport, installAdapterTransport } from './adapter-transport';
 import { installedHost } from '../src/host/facade';
 import { drainHostViolations, failOnHostViolations } from './host-runtime-guard';
 

@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalibPayload, PassEntry } from '../src/types';
 import type { Snapshot } from '../src/snapshot';

@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIssScene } from '../src/iss-view';

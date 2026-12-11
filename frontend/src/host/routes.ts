@@ -172,21 +172,30 @@ function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
   });
 }
 
-export function classifyPath(input: string): RouteRow | null {
-  const parts = requestParts(input);
-  if (!parts) return null;
-  return ROUTES.find((row) => pathMatches(row.path, parts.pathname)) ?? null;
+export function assetRoutePath(pathname: string, base = import.meta.env.BASE_URL): string {
+  if (!base || base === '/') return pathname;
+  const prefix = base.endsWith('/') ? base.slice(0, -1) : base;
+  if (!prefix || !pathname.startsWith(`${prefix}/assets/`)) return pathname;
+  return pathname.slice(prefix.length);
 }
 
-export function classifyRequest(input: string, method = 'GET'): RouteRow | null {
+export function classifyPath(input: string, base = import.meta.env.BASE_URL): RouteRow | null {
   const parts = requestParts(input);
   if (!parts) return null;
+  const pathname = assetRoutePath(parts.pathname, base);
+  return ROUTES.find((row) => pathMatches(row.path, pathname)) ?? null;
+}
+
+export function classifyRequest(input: string, method = 'GET', base = import.meta.env.BASE_URL): RouteRow | null {
+  const parts = requestParts(input);
+  if (!parts) return null;
+  const pathname = assetRoutePath(parts.pathname, base);
   const verb = method.toUpperCase();
-  const exact = ROUTES.filter((row) => row.path === parts.pathname && row.methods.includes(verb));
+  const exact = ROUTES.filter((row) => row.path === pathname && row.methods.includes(verb));
   if (exact.length > 0) return exact.find((row) => queryAllowed(row, parts.pairs)) ?? null;
   return ROUTES.find((row) => (
     row.methods.includes(verb)
-    && pathMatches(row.path, parts.pathname)
+    && pathMatches(row.path, pathname)
     && queryAllowed(row, parts.pairs)
   )) ?? null;
 }

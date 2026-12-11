@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** v3 — Component B (Anil 2026-05-26). Geocoding helper unit tests.
  *
  *  Covers:

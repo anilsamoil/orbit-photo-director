@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
 import { deleteProfileTarget, getProfileTargets, postProfileTarget, putProfileTargets } from '../src/profile-api';

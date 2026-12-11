@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 10 — JSON IO UI integration tests.
  *
  *  Covers:

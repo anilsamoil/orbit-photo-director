@@ -1,4 +1,4 @@
-import { browserHost } from './browser';
+import { createBrowserHost } from './browser';
 import { installHost } from './facade';
 
-installHost(browserHost);
+installHost(createBrowserHost());

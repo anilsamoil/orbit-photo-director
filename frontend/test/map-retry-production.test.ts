@@ -5,7 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
-import { chromium, type Page } from 'playwright';
+import { chromium, type Page, type Request as PlaywrightRequest } from 'playwright';
+import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { BUNDLED_ISS_TLE } from '../src/iss-tle';
@@ -34,14 +35,33 @@ type FetchRecord = {
   aborted: boolean;
 };
 
-type NetworkRecord = { url: string; resourceType: string; method: string };
+type NetworkRecord = {
+  url: string;
+  resourceType: string;
+  method: string;
+  documentUrl: string;
+  status: number | null;
+  purpose: string;
+  dest: string;
+  mode: string;
+};
 
-function moduleSpecifiers(code: string): { specifier: string; dynamic: boolean }[] {
+type DocumentPhase = { documentUrl: string; requests: NetworkRecord[] };
+
+function moduleSpecifiers(code: string, fileName: string): { specifier: string; dynamic: boolean }[] {
+  const source = ts.createSourceFile(fileName, code, ts.ScriptTarget.ESNext, true, ts.ScriptKind.JS);
   const found: { specifier: string; dynamic: boolean }[] = [];
-  for (const match of code.matchAll(/import\s*\(\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: true });
-  for (const match of code.matchAll(/(?:^|[^\w$])import\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: false });
-  for (const match of code.matchAll(/from\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: false });
-  return found.filter((reference) => reference.specifier.length > 0);
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      found.push({ specifier: node.moduleSpecifier.text, dynamic: false });
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const arg = node.arguments[0];
+      if (arg && ts.isStringLiteral(arg)) found.push({ specifier: arg.text, dynamic: true });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
 }
 
 function graphPaths(origin: string, outDir: string, start: string, preserved: ReadonlySet<string>, includeDynamic: boolean): string[] {
@@ -54,9 +74,16 @@ function graphPaths(origin: string, outDir: string, start: string, preserved: Re
     seen.add(path);
     paths.push(path);
     const code = readFileSync(join(outDir, path.slice(1)), 'utf8');
-    for (const reference of moduleSpecifiers(code)) {
+    for (const reference of moduleSpecifiers(code, path)) {
       if (reference.dynamic && !includeDynamic) continue;
-      const next = new URL(reference.specifier, `${origin}${path}`).pathname;
+      let resolved: URL;
+      try {
+        resolved = new URL(reference.specifier, `${origin}${path}`);
+      } catch {
+        continue;
+      }
+      if (resolved.origin !== origin) continue;
+      const next = resolved.pathname;
       if (!next.startsWith('/assets/') || !next.endsWith('.js')) continue;
       if (includeDynamic && preserved.has(next)) continue;
       queue.push(next);
@@ -72,6 +99,18 @@ function modulePreloads(html: string): string[] {
     const href = tag.match(/\bhref="([^"]+)"/)?.[1];
     return href ? [href] : [];
   });
+}
+
+function withoutMapEntryPreload(html: string, mapEntry: string): { html: string; removed: string[] } {
+  const removed: string[] = [];
+  const next = html.replace(/<link\b[^>]*>/g, (tag) => {
+    if (!/\brel="modulepreload"/.test(tag)) return tag;
+    const href = tag.match(/\bhref="([^"]+)"/)?.[1];
+    if (!href || new URL(href, 'http://localhost').pathname !== mapEntry) return tag;
+    removed.push(href);
+    return '';
+  });
+  return { html: next, removed };
 }
 
 function buildProduction(root: string, outDir: string): Promise<void> {
@@ -160,6 +199,7 @@ describe('production map Retry', () => {
     expect(near).toBeTruthy();
     expect(towns).toBeTruthy();
 
+    const servedHtml = withoutMapEntryPreload(html, mapEntry);
     const served: string[] = [];
     const origin = await new Promise<string>((resolve, reject) => {
       server = createServer((req, res) => {
@@ -202,6 +242,12 @@ describe('production map Retry', () => {
           res.setHeader('content-type', 'application/json');
           const profile = { name: 'anil', displayName: 'Anil' };
           res.end(JSON.stringify({ ok: true, profile, profiles: [profile], targets: [], entries: [] }));
+          return;
+        }
+        if (path === '/' || path === '/index.html') {
+          note(200);
+          res.setHeader('content-type', MIME['.html'] ?? 'text/html; charset=utf-8');
+          res.end(servedHtml.html);
           return;
         }
         const file = join(outDir, path === '/' ? 'index.html' : path);
@@ -251,9 +297,41 @@ describe('production map Retry', () => {
         }
         await route.fulfill({ status: 200, contentType: 'text/javascript', body: mapBytes });
       });
-      page.on('request', (request) => {
+      const phases: DocumentPhase[] = [];
+      const remember = (request: PlaywrightRequest) => {
+        const headers = request.headers();
+        const record: NetworkRecord = {
+          url: request.url(),
+          resourceType: request.resourceType(),
+          method: request.method(),
+          documentUrl: phases.at(-1)?.documentUrl ?? request.url(),
+          status: null,
+          purpose: headers['purpose'] ?? headers['sec-purpose'] ?? '',
+          dest: headers['sec-fetch-dest'] ?? '',
+          mode: headers['sec-fetch-mode'] ?? '',
+        };
+        if (request.resourceType() === 'document' && request.frame() === page.mainFrame()) {
+          phases.push({ documentUrl: request.url(), requests: [record] });
+          record.documentUrl = request.url();
+        } else {
+          phases.at(-1)?.requests.push(record);
+        }
         seen.push(request.url());
-        network.push({ url: request.url(), resourceType: request.resourceType(), method: request.method() });
+        network.push(record);
+      };
+      const mapImports: { url: string; fromScript: boolean }[] = [];
+      const client = await page.context().newCDPSession(page);
+      await client.send('Network.enable');
+      client.on('Network.requestWillBeSent', (event: { request: { url: string }; initiator: { type: string; stack?: { callFrames?: { url: string }[] } } }) => {
+        const url = new URL(event.request.url);
+        if (url.pathname !== mapEntry || url.search !== '') return;
+        const fromScript = event.initiator.stack?.callFrames?.some((frame) => frame.url.length > 0) === true;
+        mapImports.push({ url: event.request.url, fromScript });
+      });
+      page.on('request', remember);
+      page.on('response', (response) => {
+        const match = [...network].reverse().find((row) => row.url === response.url() && row.status === null);
+        if (match) match.status = response.status();
       });
       await page.goto(`${origin}/?e2e`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('#status-banner button')?.textContent === 'Retry', undefined, { timeout: 20000 });
@@ -291,7 +369,8 @@ describe('production map Retry', () => {
       }).map((row) => ({ ...row, headers: [...row.headers].sort(([left], [right]) => left.localeCompare(right)) }))
         .sort((left, right) => left.url.localeCompare(right.url));
       expect(moduleReads).toEqual(expected);
-      const failedDocuments = 2;
+      const probes = fetches.filter((row) => new URL(row.url, origin).searchParams.has('map-probe'));
+      expect(probes.map((row) => row.url).sort()).toEqual(network.filter((row) => new URL(row.url).searchParams.has('map-probe')).map((row) => row.url).sort());
       const probeShape = {
         pathname: mapEntry,
         keys: ['map-probe'],
@@ -301,7 +380,6 @@ describe('production map Retry', () => {
         body: null,
         signal: true,
       };
-      const probes = fetches.filter((row) => new URL(row.url, origin).searchParams.has('map-probe'));
       expect(probes.map((row) => {
         const url = new URL(row.url, origin);
         expect(url.searchParams.get('map-probe')).toMatch(/^\d+$/);
@@ -315,21 +393,65 @@ describe('production map Retry', () => {
           signal: row.signal,
         };
       })).toEqual([probeShape, probeShape]);
-      const documents = network.filter((row) => row.resourceType === 'document');
-      expect(documents).toHaveLength(failedDocuments + 1);
-      const pathnameOf = (url: string) => new URL(url).pathname;
-      expect(network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === shellSrc)).toHaveLength(documents.length);
-      const nativeMapImports = network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === mapEntry && !new URL(row.url).searchParams.has('map-retry'));
-      expect(nativeMapImports).toHaveLength(failedDocuments * 2);
-      expect(new Set(nativeMapImports.map((row) => pathnameOf(row.url)))).toEqual(new Set([mapEntry]));
-      expect(network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === mapEntry && new URL(row.url).searchParams.has('map-retry'))).toHaveLength(0);
-      const preloads = modulePreloads(html);
-      expect(network.filter((row) => preloads.includes(pathnameOf(row.url)))).toHaveLength(preloads.length * documents.length);
-      expect(network.filter((row) => {
+      expect(phases).toHaveLength(3);
+      expect(new URL(phases[0]?.documentUrl ?? '').searchParams.has('map-chunk')).toBe(false);
+      expect(new URL(phases[0]?.documentUrl ?? '').searchParams.has('map-retry')).toBe(false);
+      expect(new URL(phases[1]?.documentUrl ?? '').searchParams.get('map-chunk')).toBe('1');
+      expect(new URL(phases[2]?.documentUrl ?? '').searchParams.get('map-retry')).toMatch(/^\d+$/);
+      const failedPhases = phases.slice(0, 2);
+      const recoveryPhase = phases[2];
+      const unqueriedMap = (phase: DocumentPhase) => phase.requests.filter((row) => {
+        const url = new URL(row.url);
+        return row.resourceType === 'script' && row.method === 'GET' && url.pathname === mapEntry && url.search === '';
+      });
+      let mapCursor = 0;
+      const attribute = (phase: DocumentPhase) => {
+        const loads = unqueriedMap(phase);
+        const paired = loads.map((request) => {
+          const init = mapImports[mapCursor];
+          mapCursor += 1;
+          return { url: request.url, fromScript: init?.fromScript === true, initUrl: init?.url };
+        });
+        expect(paired.map((row) => row.initUrl)).toEqual(loads.map((row) => row.url));
+        return paired;
+      };
+      for (const phase of failedPhases) {
+        const paired = attribute(phase);
+        expect(paired.filter((row) => row.fromScript)).toHaveLength(1);
+        expect(paired.filter((row) => row.fromScript).length + paired.filter((row) => !row.fromScript).length).toBe(paired.length);
+        const probe = phase.requests.filter((row) => {
+          const url = new URL(row.url);
+          return row.resourceType === 'fetch' && row.method === 'GET' && url.pathname === mapEntry && url.searchParams.has('map-probe');
+        });
+        expect(probe).toHaveLength(1);
+        expect(probe[0]?.status).toBe(404);
+        expect(phase.requests.filter((row) => graph.has(new URL(row.url).pathname) && !new URL(row.url).searchParams.has('map-probe') && row.resourceType === 'fetch')).toEqual([]);
+      }
+      const recovered = recoveryPhase ? attribute(recoveryPhase) : [];
+      expect(recovered.filter((row) => row.fromScript)).toHaveLength(0);
+      expect(mapCursor).toBe(mapImports.length);
+      const keptPreloads = modulePreloads(servedHtml.html);
+      const shellPreloads = keptPreloads.filter((href) => new URL(href, origin).pathname === shellSrc).length;
+      for (const phase of phases) {
+        const shellScripts = phase.requests.filter((row) => row.resourceType === 'script' && row.method === 'GET' && new URL(row.url).pathname === shellSrc);
+        expect(shellScripts).toHaveLength(1 + shellPreloads);
+        for (const href of keptPreloads) {
+          const path = new URL(href, origin).pathname;
+          const hits = phase.requests.filter((row) => new URL(row.url).pathname === path && row.method === 'GET');
+          const moduleScript = path === shellSrc ? 1 : 0;
+          expect(hits).toHaveLength(moduleScript + 1);
+        }
+      }
+      const recoveryFetches = (recoveryPhase?.requests ?? []).filter((row) => {
         const url = new URL(row.url);
         return row.resourceType === 'fetch' && graph.has(url.pathname) && !url.searchParams.has('map-probe');
-      }).map((row) => row.url).sort()).toEqual(expected.map((row) => row.url));
-      expect(network.filter((row) => new URL(row.url).searchParams.has('map-probe') && row.resourceType === 'fetch' && row.method === 'GET')).toHaveLength(failedDocuments);
+      }).map((row) => row.url).sort();
+      expect(recoveryFetches).toEqual(expected.map((row) => row.url));
+      const accounted = new Set([...expected.map((row) => row.url), ...probes.map((row) => row.url)]);
+      expect(network.filter((row) => {
+        const url = new URL(row.url);
+        return (graph.has(url.pathname) || url.searchParams.has('map-probe')) && !accounted.has(row.url) && row.resourceType === 'fetch';
+      })).toEqual([]);
       await page.evaluate(async () => {
         const controller = new AbortController();
         await fetch(new Request('/api/browser/session?carried=1', { method: 'POST', body: 'carried-body', signal: controller.signal }));

@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../../../host/browser';
+import { installAdapterTransport } from '../../../../test/adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Manifest } from '../../../types';

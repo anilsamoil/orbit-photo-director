@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /**
  * Tests for tile-precache.ts (V4-P2 from Chris's 2026-05-05 feedback).
  *

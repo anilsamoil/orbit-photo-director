@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 9 — CSV import UI integration tests.
  *
  *  Covers the bulk-import flow end-to-end:

@@ -21,42 +21,9 @@ import { classifyRequest } from './routes';
 import { catalogueTileUrl } from './tiles';
 import type { Host, TileLayerId } from './types';
 
-type Transport = (input: string, init?: RequestInit) => Promise<unknown>;
-
-let nativeTransport: Transport | undefined;
-let currentTransport: Transport | undefined;
-
-function bindAdapterFetch(): void {
-  if (nativeTransport) return;
-  const owner = typeof window !== 'undefined' ? window : globalThis;
-  const saved = globalThis.fetch;
-  nativeTransport = (input, init) => Reflect.apply(saved, owner, [input, init]) as Promise<unknown>;
-  currentTransport = nativeTransport;
-}
-
-function useTransport(input: string, init?: RequestInit): Promise<unknown> {
-  bindAdapterFetch();
-  if (!currentTransport) throw new Error('installed host has no transport');
-  return currentTransport(input, init);
-}
+type Transport = (input: string, init?: RequestInit) => Promise<Response>;
 
 const capturedScopes = new WeakMap<CalibPayload, QueueContext>();
-
-export function installAdapterTransport(next: unknown): void {
-  if (typeof next !== 'function') throw new TypeError('adapter transport');
-  bindAdapterFetch();
-  currentTransport = next as Transport;
-}
-
-export function resetAdapterTransport(): void {
-  bindAdapterFetch();
-  currentTransport = nativeTransport;
-}
-
-export function dispatchAdapterTransport(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  return useTransport(url, init) as Promise<Response>;
-}
 
 function queueOnStatus(status: number): boolean {
   return status === 429 || status >= 500;
@@ -76,6 +43,7 @@ async function submitCalib(
   payload: CalibPayload,
   baseUrl = '',
   queueFailures = true,
+  send: Transport = () => Promise.reject(new Error('installed host has no transport')),
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const account = getAccountProfile();
   const context = currentContext();
@@ -96,7 +64,7 @@ async function submitCalib(
     return { ok: false, reason: 'sign_in_required' };
   }
   try {
-    const resp = await dispatchAdapterTransport(`${baseUrl}/api/log`, {
+    const resp = await send(`${baseUrl}/api/log`, {
       method: 'POST',
       credentials: 'same-origin',
       redirect: 'manual',
@@ -131,7 +99,7 @@ async function submitCalib(
   }
 }
 
-async function drainQueued(baseUrl: string): Promise<number> {
+async function drainQueued(baseUrl: string, send: Transport): Promise<number> {
   const context = currentContext();
   if (getAccountProfile()?.isVerified === false) return 0;
   const queued = readFor(context).filter((entry) => inContext(entry, context));
@@ -139,7 +107,7 @@ async function drainQueued(baseUrl: string): Promise<number> {
   let sent = 0;
   for (const payload of queued) {
     if (currentContext().key !== context.key || getAccountProfile()?.isVerified === false) break;
-    const result = await submitCalib(payload, baseUrl, false);
+    const result = await submitCalib(payload, baseUrl, false, send);
     if (!result.ok) continue;
     sent += 1;
     const latest = readFor(context);
@@ -152,17 +120,20 @@ async function drainQueued(baseUrl: string): Promise<number> {
   return sent;
 }
 
-setOutboxDrain((baseUrl) => drainQueued(baseUrl));
-
-function createBrowserHost(): Host {
+export function createBrowserHost(fetchImpl?: typeof fetch): Host {
+  const owner = typeof window !== 'undefined' ? window : globalThis;
+  const saved = fetchImpl ?? globalThis.fetch;
+  const transport: Transport = (input, init) => Reflect.apply(saved, owner, [input, init]) as Promise<Response>;
+  setOutboxDrain((baseUrl) => drainQueued(baseUrl, transport));
+  const call = (path: string, init?: RequestInit): Promise<Response> => {
+    const route = classifyRequest(path, init?.method ?? 'GET');
+    if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
+    return transport(path, init) as Promise<Response>;
+  };
   const host: Host = {
   kind: 'browser',
   capabilities: new Set(['plans.v1', 'tiles.v1']),
-  request(path, init) {
-    const route = classifyRequest(path, init?.method ?? 'GET');
-    if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
-    return useTransport(path, init) as Promise<Response>;
-  },
+  request: call,
   online(): boolean {
     return typeof navigator === 'undefined' || navigator.onLine !== false;
   },
@@ -189,7 +160,7 @@ function createBrowserHost(): Host {
       store(payload);
       return Promise.resolve();
     },
-    submit: (payload, baseUrl) => submitCalib(payload, baseUrl),
+    submit: (payload, baseUrl) => submitCalib(payload, baseUrl, true, transport),
     count,
     drain: (baseUrl?: string) => drainOutbox(baseUrl),
     list,
@@ -201,5 +172,4 @@ function createBrowserHost(): Host {
   return host;
 }
 
-bindAdapterFetch();
 export const browserHost: Host = createBrowserHost();

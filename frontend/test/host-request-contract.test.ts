@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { nearCatalogUrl, townCatalogUrl } from '../src/iss-view/catalog-urls';
 /**
  * Pins every same-origin request the website makes today: URL, method,

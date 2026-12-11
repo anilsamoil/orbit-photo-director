@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 

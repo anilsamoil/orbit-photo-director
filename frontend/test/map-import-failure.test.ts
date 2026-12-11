@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"http://127.0.0.1:42700"}
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bannerAuthExpired } from '../src/banner';
 import {

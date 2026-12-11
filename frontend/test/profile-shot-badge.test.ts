@@ -1,4 +1,4 @@
-import { installAdapterTransport } from '../src/host/browser';
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 8b — per-target shot-count badge tests.
  *
  *  Covers:

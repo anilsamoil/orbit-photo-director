@@ -1,4 +1,4 @@
-import { dispatchAdapterTransport } from '../src/host/browser';
+import { dispatchAdapterTransport } from './adapter-transport';
 
 const PROVIDERS = new Set([
   'nominatim.openstreetmap.org',
