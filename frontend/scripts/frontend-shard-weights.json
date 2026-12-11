@@ -2,6 +2,7 @@
   "src/map/adapters/maplibre/gesture.test.ts": 0.427,
   "src/host/catalogue.test.ts": 0.2,
   "src/host/ios-gates.test.ts": 0.3,
+  "src/host/ios-r8.test.ts": 0.3,
   "src/map/features/basemap/basemap.test.ts": 0.475,
   "src/map/features/follow-iss/follow-iss.test.ts": 0.572,
   "src/map/features/ground-track/ground-track.test.ts": 0.478,
