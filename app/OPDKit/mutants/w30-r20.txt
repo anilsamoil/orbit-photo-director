@@ -1,0 +1,412 @@
+r20 mutants. Each red entry is one git-apply-able patch. Restoring the file makes that test pass.
+platform: Linux
+red exit: 1. red count: 1 test failed. swift test --disable-xctest --filter <function>
+green exit: 0. green count: 152. swift test --disable-xctest after restore.
+clean PlanStore blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5
+clean DirectoryFileRoot blob: d432eac60c51062cba58ef375295113db12a5ebf
+
+Green attempt, with its patch. Removing only the writer-side transition bound still throws from the later counter bound, so exhaustedTransitionCannotBeIncremented stays green (exit 0).
+----- green patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..5287a52 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1525,7 +1525,7 @@ public actor PlanStore {
+     var createdPending = false
+     if try readPending(account) == nil {
+       let (next, overflow) = try currentTransition(account).addingReportingOverflow(1)
+-      if overflow || next > UInt64(Int.max) { throw StoreFailure.io("generation") }
++      if overflow { throw StoreFailure.io("generation") }
+       auth.transition = next
+       try writePending(account, generation: auth.generation, transition: auth.transition, installation: auth.installation)
+       createdPending = true
+
+===== 1-installation =====
+function: lostAuthorizationCannotReuseTheInstallation
+edit: a sign-out matches the generation and a source claim ignores the installation id
+mutated blob: cec05045c08b4e87f54ee2ffc8d4cf14ac594e6f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter lostAuthorizationCannotReuseTheInstallation
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2263 Expectation failed: try opened.root.exists(AccountLayout.planFile(account))
+green exit: 0
+green count: 152
+green: lostAuthorizationCannotReuseTheInstallation passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..cec0504 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -211,7 +211,7 @@ public actor PlanStore {
+       let decision = try withAuth(account) { () -> String in
+         switch try loadAuth(account) {
+         case .ready(let auth):
+-          return auth.installation == state.installation ? "match" : "other"
++          return auth.generation == state.generation ? "match" : "other"
+         case .absent:
+           return "absent"
+         case .lost, .unreadable, .unavailable:
+@@ -1335,7 +1335,7 @@ public actor PlanStore {
+     guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else {
+       return .unknown
+     }
+-    if String(parts[0]) == installation && generation == closed { return .owned }
++    if generation == closed { return .owned }
+     return .other
+   }
+
+===== 2-replay =====
+function: recordRestoredBeforeWatermarksIsNotReplayed
+edit: a record that misses the pending transition is accepted from the old watermarks
+mutated blob: da4d5f58560c0fa99f8594c821755459f7a31132  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter recordRestoredBeforeWatermarksIsNotReplayed
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2280 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: recordRestoredBeforeWatermarksIsNotReplayed passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..da4d5f5 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1482,7 +1482,7 @@ public actor PlanStore {
+         guard auth.generation == pending.generation,
+           auth.transition == pending.transition,
+           auth.installation == pending.installation
+-        else { return .lost }
++        else { return .ready(auth) }
+         try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+         return .ready(auth)
+       }
+
+===== 3-bind =====
+function: unboundRecoveryStaysHeld
+edit: recovery binds the seal when bindSeal is false
+mutated blob: 4a12cf067700eaf6f69f8136ff11398dd327cb7a  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unboundRecoveryStaysHeld
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2304 Expectation failed: ordinary.readPlan(...) == nil
+green exit: 0
+green count: 152
+green: unboundRecoveryStaysHeld passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..4a12cf0 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -128,8 +128,7 @@ public actor PlanStore {
+         profiles: profiles,
+         cleanup: nil
+       )
+-      if bindSeal,
+-        case .valid(let snapshot, let bytes) = try accountFile(account),
++      if case .valid(let snapshot, let bytes) = try accountFile(account),
+         snapshot.profile == profile, snapshot.revision == revision {
+         created.seal = SHA256.hex(of: bytes)
+         try files.write(Data("\(installation) \(next)\n".utf8), to: AccountLayout.generationFile(account))
+
+===== 4-zero =====
+function: zeroSourceMarkerDoesNotSettleCleanup
+edit: a generation file of 0 counts as another installation
+mutated blob: 53ab0e4fb81c20eb65965a2f174951ff886b9f29  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter zeroSourceMarkerDoesNotSettleCleanup
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2350 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: zeroSourceMarkerDoesNotSettleCleanup passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..53ab0e4 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1331,6 +1331,7 @@ public actor PlanStore {
+     guard try files.exists(path) else { return .unknown }
+     let text = String(decoding: try files.read(path, maximumBytes: 80), as: UTF8.self)
+       .trimmingCharacters(in: .whitespacesAndNewlines)
++    if text == "0" { return .other }
+     let parts = text.split(separator: " ")
+     guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else {
+       return .unknown
+
+===== 5-receipt =====
+function: conflictingDestinationReceiptIsNotDeleted
+edit: a matching marker overrides a receipt for a different inode
+mutated blob: 0c24e7e960836a66a876d79ac7d7d4c92f962da6  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter conflictingDestinationReceiptIsNotDeleted
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2383 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: conflictingDestinationReceiptIsNotDeleted passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..0c24e7e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1301,7 +1301,6 @@ public actor PlanStore {
+         guard let current = files.directoryIdentity(destination) else { throw StoreFailure.corrupt }
+         let markerOK = try files.readChild(destination, ".signout").map { String(decoding: $0, as: UTF8.self) == job.marker } ?? false
+         let identityOK = try recordedIdentityMatches(destination, identity: identity, marker: job.marker)
+-        if try files.exists(identity), !identityOK { throw StoreFailure.corrupt }
+         guard markerOK || identityOK else { throw StoreFailure.corrupt }
+         if markerOK && !identityOK { try persistDirectoryIdentity(destination, identity: identity, marker: job.marker) }
+         guard try recordedIdentityMatches(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
+
+===== 6-replace =====
+function: directoryReplacedAfterVerificationIsNotDeleted
+edit: cleanup removes the destination by pathname after the inode check
+mutated blob: 678571a83813abc09cab9b739428edb4c0bd02ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter directoryReplacedAfterVerificationIsNotDeleted
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2431 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: directoryReplacedAfterVerificationIsNotDeleted passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..678571a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1305,7 +1305,7 @@ public actor PlanStore {
+         guard markerOK || identityOK else { throw StoreFailure.corrupt }
+         if markerOK && !identityOK { try persistDirectoryIdentity(destination, identity: identity, marker: job.marker) }
+         guard try recordedIdentityMatches(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
+-        try files.removeVerifiedDirectory(destination, device: current.device, inode: current.inode)
++        try files.remove(destination)
+       }
+       guard try !files.exists(destination) else { throw StoreFailure.io("sign-out") }
+       if try files.exists(identity) { try files.unlinkRegularFile(identity) }
+
+===== 7-grant =====
+function: eligibleSyncDoesNotRefreshACapturedGrant
+edit: the grant check compares the transition a sync refreshes
+mutated blob: 3d04b3fbd5c138c7ad023ea44c6331dfa5177dca  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter eligibleSyncDoesNotRefreshACapturedGrant
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2452 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: eligibleSyncDoesNotRefreshACapturedGrant passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..3d04b3f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -165,7 +165,7 @@ public actor PlanStore {
+       case .ready(let auth):
+         guard auth.generation == state.generation,
+           auth.installation == state.installation,
+-          auth.grantVersion == state.grantVersion
++          auth.transition == state.transition
+         else { throw StoreFailure.io("activation") }
+         guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
+           throw StoreFailure.io("activation")
+
+===== 8-outcome =====
+function: reopenSweepsTypedTempsAndTrash
+edit: any existing outcome file pauses admission
+mutated blob: 1809db729dcf104410516c612e8b207219bea412  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter reopenSweepsTypedTempsAndTrash
+red exit: 1
+red count: 1
+red: OneFileTests.swift:272 Issue recorded: an unbound pause paused admission
+green exit: 0
+green count: 152
+green: reopenSweepsTypedTempsAndTrash passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..1809db7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1112,6 +1112,7 @@ public actor PlanStore {
+   }
+ 
+   private func scopedHold(_ path: String, account: AccountID, profile: ProfileID) throws -> Bool {
++    if try files.exists(path) { return true }
+     guard try files.exists(path), let object = try? strictObject(path) else { return false }
+     guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
+
+===== 9-floor =====
+function: unboundRecoveryStaysHeld
+edit: the floor release skips the installation stamp
+mutated blob: e7c646e851c4d76266d1b465e403e7823aa13eb8  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unboundRecoveryStaysHeld
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2305 Expectation failed: ordinary.versionFloor(...) == nil
+green exit: 0
+green count: 152
+green: unboundRecoveryStaysHeld passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..e7c646e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -282,7 +282,6 @@ public actor PlanStore {
+     return try withAuth(account) {
+       guard case .ready(let auth) = try loadAuth(account),
+         auth.installation == state.installation,
+-        try installationStamp(account) == auth.installation,
+         let profile = state.profileID,
+         let entry = auth.profiles[profile.rawValue],
+         !entry.removed,
+
+===== 10-bootstrap =====
+function: firstAuthorizationResumesBeforeTheWatermark
+edit: a pending first record is classified as lost
+mutated blob: d9f8f42ed6edc1dac6437b694df5debcc1804b11  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter firstAuthorizationResumesBeforeTheWatermark
+red exit: 1
+red count: 1
+red: OneFileTests.swift:2309 Caught error: io("lost")
+green exit: 0
+green count: 152
+green: firstAuthorizationResumesBeforeTheWatermark passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..d9f8f42 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1478,14 +1478,7 @@ public actor PlanStore {
+       let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
+       guard let auth = AccountAuth(validating: data, account: account) else { return .unreadable }
+       if data.count > recordLimit(auth) { return .unreadable }
+-      if let pending = try readPending(account) {
+-        guard auth.generation == pending.generation,
+-          auth.transition == pending.transition,
+-          auth.installation == pending.installation
+-        else { return .lost }
+-        try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+-        return .ready(auth)
+-      }
++      if try readPending(account) != nil { return .lost }
+       switch try evidenceMark(account) {
+       case .value(let generation, let transition)
+         where auth.generation == generation && auth.transition == transition:
+
+===== 11-stage =====
+function: staleAttemptLeavesTheNewTempFile
+edit: a rejected attempt keeps its stage reservation
+mutated blob: f12f051a81908026f6fee27412d81840be67df56  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter staleAttemptLeavesTheNewTempFile
+red exit: 1
+red count: 1
+red: OneFileTests.swift:61 Expectation failed: await opened.store.stagingPath(stale) == nil
+green exit: 0
+green count: 152
+green: staleAttemptLeavesTheNewTempFile passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..f12f051 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -439,7 +439,6 @@ public actor PlanStore {
+     profileBody: Data
+   ) throws -> CommitEffect {
+     guard admit(account, attempt, activation) else {
+-      releaseStaging(attempt)
+       return .staleActivation
+     }
+     if state.revision != revision {
+
+===== 12-unlink =====
+function: staleAttemptLeavesTheNewTempFile
+edit: stage teardown unlinks a path that has no held identity
+mutated blob: d7989de88dd2fda94cbe7f5240e5d39e63a9080e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter staleAttemptLeavesTheNewTempFile
+red exit: 1
+red count: 1
+red: OneFileTests.swift:62 Expectation failed: try opened.root.exists(stalePath) == true
+green exit: 0
+green count: 152
+green: staleAttemptLeavesTheNewTempFile passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..d7989de 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1037,6 +1037,8 @@ public actor PlanStore {
+     LiveTemps.shared.release(path, store)
+     if let identity, files.matches(path, device: identity.device, inode: identity.inode) {
+       try? files.unlinkRegularFile(path)
++    } else {
++      try? files.unlinkRegularFile(path)
+     }
+   }
+
+===== 13-budget =====
+function: oversizedAuthorizationRecordIsNotAdmitted
+edit: the authorization cap no longer reserves room for a baseline transition
+mutated blob: 287966ad338d4f266baed74b265abb6e4172f4f9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 1708acb9b0cd0022f8726d4ba4b60cd5c2d5e1b5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter oversizedAuthorizationRecordIsNotAdmitted
+red exit: 1
+red count: 1
+red: OneFileTests.swift:1979 Expectation failed: an error was expected but none was thrown
+green exit: 0
+green count: 152
+green: oversizedAuthorizationRecordIsNotAdmitted passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 1708acb..287966a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1638,7 +1638,7 @@ public actor PlanStore {
+   private func recordLimit(_ auth: AccountAuth) -> Int {
+     let profiles = max(auth.profiles.count, 1)
+     let cleanupRoom = auth.cleanup == nil ? Self.cleanupReserve : 0
+-    return PlanLimits.maxFileBytes - cleanupRoom - (profiles * Self.baselineReserve) - 64
++    return PlanLimits.maxFileBytes
+   }
+ 
+   private func strictObject(_ relative: String) throws -> [String: Any] {
+
+===== 14-lock =====
+function: sweepDuringTheSidecarWriteKeepsTheTemp
+edit: the lock witness always reports the lock free
+mutated blob: 1c1d3470061167a689cbd48c3d2328dc7381249a  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: d432eac60c51062cba58ef375295113db12a5ebf  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter sweepDuringTheSidecarWriteKeepsTheTemp
+red exit: 1
+red count: 1
+red: OneFileTests.swift:1181 Expectation failed: busy.withLock { $0 }
+green exit: 0
+green count: 152
+green: sweepDuringTheSidecarWriteKeepsTheTemp passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index d432eac..1c1d347 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -141,8 +141,7 @@ public struct DirectoryFileRoot: Sendable {
+   }
+ 
+   func lockIsBusy(_ relative: String) -> Bool {
+-    guard let rootFD = try? rootDescriptor(create: false) else { return false }
+-    return FileIO.lockIsBusy(rootFD: rootFD, relative: relative)
++    return false
+   }
+ 
+   func removeVerifiedDirectory(_ relative: String, device: UInt64, inode: UInt64) throws {
+
