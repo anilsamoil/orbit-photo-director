@@ -85,8 +85,9 @@ function snapshotRequests(bucket) {
 }
 
 globalThis.__opdCaptureHangHandoff = async (page, metrics) => {
-  const key = `${Number(metrics?.width)}x${Number(metrics?.height)}`;
-  if (Object.prototype.hasOwnProperty.call(evidence.handoffs, key)) return;
+  const marker = metrics?.marker;
+  if (typeof marker !== 'string' || marker.length === 0) return;
+  if (Object.prototype.hasOwnProperty.call(evidence.handoffs, marker)) return;
   const bucket = buckets.get(page.context());
   const pendingBefore = snapshotRequests(bucket);
   let products = [];
@@ -96,7 +97,7 @@ globalThis.__opdCaptureHangHandoff = async (page, metrics) => {
     products = [];
   }
   const pendingAfter = snapshotRequests(bucket);
-  evidence.handoffs[key] = { products, pendingBefore, pendingAfter };
+  evidence.handoffs[marker] = { products, pendingBefore, pendingAfter };
   save();
 };
 const save = () => {

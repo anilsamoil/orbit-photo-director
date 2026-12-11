@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isolateSnapRequests, serveSnap } from './context-state-fixture.mjs';
-import { chromeExecutable } from './drive.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../..');
@@ -19,7 +18,7 @@ const RESOLVED = 'IR · GOES-West · frame 14:50 UTC · ~29m old · misses low c
 const OLDER_LINE = 'IR · GOES-West · frame 14:40 UTC · ~39m old · misses low cloud';
 const LOADING = 'IR · GOES-West · loading';
 const UNAVAILABLE = 'IR · GOES-West · feed unavailable';
-const IMAGERY = /^Imagery: \d{4}-\d{2}-\d{2} daily · ~/
+const IMAGERY = 'Imagery: 2026-12-02 daily · ~1 day old';
 const TILE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQzlv1HwAELgI7OfS9ngAAAABJRU5ErkJggg==', 'base64');
 const NADIR = {
   'GOES-East': { tile: '/6/32/18.png', provider: 'GOES-East_ABI_Band13_Clean_Infrared' },
@@ -337,10 +336,9 @@ async function runBlackhole(page, origin) {
 const served = await serveSnap();
 let browser;
 try {
-  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch({
-    executablePath: chromeExecutable(),
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
+  const chromeOverride = process.env.OPD_VERIFY_CHROME;
+  const chromiumOptions = chromeOverride && existsSync(chromeOverride) ? { executablePath: chromeOverride } : {};
+  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch(chromiumOptions);
   installGibsRoute(browser, served.url);
   if (probe === 'blackhole') control.policy = 'blackhole';
   const context = await browser.newContext(contextOptions());

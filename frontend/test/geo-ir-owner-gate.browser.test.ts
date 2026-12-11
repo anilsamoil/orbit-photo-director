@@ -308,7 +308,7 @@ function watchResponse(page: Page, matches: (response: { url: () => string; stat
 
 async function openThen(page: Page, origin: string, center: [number, number], arm: (page: Page) => Promise<void>[], zoom = 3): Promise<void> {
   await prepareMap(page, origin, center, zoom);
-  await Promise.all([enableIr(page), ...arm(page)]);
+  await Promise.all([...arm(page), enableIr(page)]);
 }
 
 async function settle(page: Page): Promise<void> {

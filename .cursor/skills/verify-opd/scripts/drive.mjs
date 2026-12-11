@@ -401,7 +401,7 @@ async function mouseClick(send, x, y, button = 'left') {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 });
 }
 
-async function setViewport(send, width, height, mobile, signal) {
+async function setViewport(send, width, height, mobile, signal, handoff) {
   signal?.throwIfAborted();
   if (FIXED_SURFACE) throw new Error(`fixed-surface drive attempted resize to ${width}x${height}`);
   return send('Emulation.setDeviceMetricsOverride', {
@@ -409,6 +409,7 @@ async function setViewport(send, width, height, mobile, signal) {
     height,
     deviceScaleFactor: 1,
     mobile,
+    handoff,
   }, { signal });
 }
 
@@ -4735,7 +4736,7 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
   await ensureMapChromeShown(send);
   await shot(send, evidenceDir, name('profile-legend-anil'));
   if (!FIXED_SURFACE && !shotSuffix && viewport && viewport.width === 402 && viewport.height === 874) {
-    await setViewport(send, 874, 402, true);
+    await setViewport(send, 874, 402, true, undefined, 'profile-menu-land');
     await proveProfileMenuRoundTrip(send, evidenceDir, { width: 874, height: 402, mobile: true }, 'land');
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
   }
