@@ -389,13 +389,15 @@ describe('iOS consumer gates', () => {
     expect(kept.textContent).not.toContain('score withheld');
     expect(kept.textContent).toContain('64');
     const pin = targetPinProperties(shown, true);
-    expect(pin.score).toBeNull();
+    expect(pin.scoreState.kind).toBe('withheld');
+    expect('score' in pin).toBe(false);
     expect(pin.score_withheld).toBe(true);
     const mixed = pickTargetAtTap([
       { geometry: { type: 'Point', coordinates: [139.69, 35.68] }, properties: { ...pin, target_id: 'tokyo-night' } },
       { geometry: { type: 'Point', coordinates: [139.69, 35.68] }, properties: { target_id: 'tokyo-night', score: 90, obstruction_class: 'clear', closest_approach: '2024-10-17T18:00:00Z' } },
     ] as never, { x: 0, y: 0 }, () => ({ x: 0, y: 0 }));
-    expect(mixed?.props.score).toBeNull();
+    expect(mixed?.props.scoreState?.kind).toBe('withheld');
+    expect('score' in (mixed?.props ?? {})).toBe(false);
     expect(mixed?.props.closest_approach).toBe(shown.closest_approach);
     expect((await iosMapRequest('https://demotiles.maplibre.org/font/Open%20Sans%20Regular/0-255.pbf', 'Glyphs', 'ios')).url).toContain('font');
     await expect(iosMapRequest('https://example.test/not-a-tile', 'Tile', 'ios')).rejects.toThrow(/not admitted/);

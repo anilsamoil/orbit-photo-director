@@ -84,6 +84,7 @@ export function makeFixture(tle) {
     target_data_version: 'g1', build_version: 'g1-proof', freshness: { tle_hours: 0.5, cloud_hours: 0, ok: true },
     artifacts: Object.fromEntries(Object.entries(files).map(([path, body]) => [path.split('/').at(-1).replace('.json', ''), { path: path.slice(1), sha256: sha(body), bytes: Buffer.byteLength(body) }])),
   };
+  manifest.artifacts.profiles = { 'g1-fixture': { ios_passes: manifest.artifacts.ios_passes } };
   files['/manifest.json'] = JSON.stringify(manifest);
   const profile = { name: 'g1-fixture', displayName: 'Proof fixture' };
   files['/api/browser/session'] = JSON.stringify({ ok: true, profile, profiles: [profile] });

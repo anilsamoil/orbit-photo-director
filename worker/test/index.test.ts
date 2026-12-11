@@ -687,11 +687,50 @@ describe('input hardening', () => {
 // handleStatic — R2 fallback for site assets
 // --------------------------------------------------------------------------
 
+describe('private ios plan route', () => {
+  let env: TestEnv;
+
+  beforeEach(() => {
+    env = makeEnv();
+  });
+
+  it('serves GET and bodyless HEAD only for a granted profile', async () => {
+    await env.SITE.put('v/ver/private/jack/ios_passes.json', JSON.stringify([{ target_id: 'jack-pass' }]));
+    await env.SITE.put('v/ver/private/chris/ios_passes.json', JSON.stringify([{ target_id: 'chris-pass' }]));
+    const jack = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver');
+    expect(jack.status).toBe(200);
+    expect(jack.headers.get('cache-control')).toBe('private, no-store');
+    expect(await jack.json()).toEqual([{ target_id: 'jack-pass' }]);
+    const chris = await fetchWorker(env, '/api/profiles/chris/ios-passes?version=ver');
+    expect(chris.status).toBe(200);
+    expect(chris.headers.get('cache-control')).toBe('private, no-store');
+    expect(await chris.json()).toEqual([{ target_id: 'chris-pass' }]);
+    const head = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('cache-control')).toBe('private, no-store');
+    expect(await head.text()).toBe('');
+    const other = await fetchWorker(env, '/api/profiles/other/ios-passes?version=ver');
+    expect(other.status).toBe(403);
+  });
+});
+
 describe('handleStatic (R2 fallback)', () => {
   let env: TestEnv;
 
   beforeEach(() => {
     env = makeEnv();
+  });
+
+  it('refuses a versioned private plan on the public site route', async () => {
+    const key = 'v/20241017T120000Z/private/jack/ios_passes.json';
+    await env.SITE.put(key, JSON.stringify([{ target_id: 'secret-plan' }]));
+    const read = await fetchWorker(env, `/${key}`);
+    expect(read.status).toBe(404);
+    expect(await read.text()).not.toContain('secret-plan');
+    const head = await fetchWorker(env, `/${key}`, { method: 'HEAD' });
+    expect(head.status).toBe(404);
+    expect(await head.text()).toBe('');
+    expect(await env.SITE.get(key)).not.toBeNull();
   });
 
   it('rewrites root / to index.html', async () => {

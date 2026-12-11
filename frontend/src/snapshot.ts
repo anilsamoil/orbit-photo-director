@@ -93,14 +93,17 @@ export function readSnapshot(): Snapshot | null {
     if (hostKind() !== 'ios') return parsed;
     const sanitized = sanitizeSnapshot(parsed);
     const text = JSON.stringify(sanitized);
-    try {
-      localStorage.setItem(sourceKey, text);
-    } catch {
-      return sanitized;
+    if (raw !== text) {
+      try {
+        localStorage.setItem(sourceKey, text);
+      } catch {
+        try { localStorage.removeItem(sourceKey); } catch { /* the sanitized view stays in memory */ }
+        return sanitized;
+      }
     }
     if (sourceKey !== destinationKey) {
       try {
-        localStorage.setItem(destinationKey, text);
+        if (localStorage.getItem(destinationKey) !== text) localStorage.setItem(destinationKey, text);
         localStorage.removeItem(sourceKey);
       } catch {
         return sanitized;

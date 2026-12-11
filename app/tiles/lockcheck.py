@@ -23,12 +23,20 @@ def check_lock(
 ) -> list[str]:
     if pins_path is None:
         return ["unpinned-source"]
+    if pins_path.exists() and lock_path.exists():
+        try:
+            if pins_path.samefile(lock_path):
+                return ["unpinned-source"]
+            resolved_pins = pins_path.resolve(strict=True)
+            pack_root = lock_path.parent.resolve(strict=True)
+        except OSError:
+            return ["symlink"]
+        if resolved_pins == pack_root or pack_root in resolved_pins.parents:
+            return ["unpinned-source"]
     if _through_symlink(lock_path) or _through_symlink(pins_path) or (
         catalogue_path is not None and _through_symlink(catalogue_path)
     ):
         return ["symlink"]
-    if lock_path.absolute() == pins_path.absolute():
-        return ["unpinned-source"]
     if not lock_path.is_file():
         return ["missing-lock"]
     reviewed = _reviewed_pins(pins_path)

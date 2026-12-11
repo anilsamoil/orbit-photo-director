@@ -145,18 +145,19 @@ export interface PassEntry {
     source: string;       // "firms-modis-24h"
   };
   pass_regime: 'day' | 'night' | 'terminator';
-  obstruction_class: 'clear' | 'cloudy' | 'sun-glint risk';
-  p_unobstructed: number;
-  cloud_fraction: number;
+  obstruction_class?: 'clear' | 'cloudy' | 'sun-glint risk';
+  p_unobstructed?: number;
+  cloud_fraction?: number;
   cloud_source: string;
   /** Wall-clock time the cloud sample was taken (or, for forecasts, the
    *  forecast valid-time). Drives the card "obs Nm ago" tag so the user
    *  can tell day-old MODIS from 10-min GOES-IR. Older manifests may not
    *  include this field. */
   sample_time?: string;
-  score: number;
+  score?: number;
   score_withheld?: boolean;
-  score_components: {
+  scoreState?: { kind: 'withheld' } | { kind: 'available'; score?: number; components?: { p_unobstructed: number } };
+  score_components?: {
     p_unobstructed: number;
     regime_fit: number;
     nadir_proximity: number;

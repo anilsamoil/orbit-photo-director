@@ -1,7 +1,8 @@
 import type { PassEntry } from './types';
 import {
-  appendCatalogueCredit,
+  appendPointCredit,
   hostKind,
+  pointCredit,
   presentedScore,
   restrictedCloudSource,
   showLightningSource,
@@ -234,16 +235,17 @@ export function renderCard(
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
     if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
-      appendCatalogueCredit(meta, 'open-meteo-gfs', 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.');
+      const credit = pointCredit(p.cloud_source);
+      if (credit) appendPointCredit(meta, credit);
     }
   }
 
   const shown = presentedScore(p);
-  const score = shown.withheld
+  const score = shown.kind === 'withheld'
     ? makeTag('obs-noobs', 'score withheld')
     : shown.components
       ? renderScoreWithBreakdown(p)
-      : renderScoreValue(shown.score ?? p.score);
+      : renderScoreValue(shown.score ?? 0);
 
   // v2 — 🌍 CEO zoom imagery button (Jack feedback 2026-05-27). v3.2
   // (Anil 2026-05-26) — offered on EVERY card, not just personal targets:
@@ -536,6 +538,9 @@ export function _resetOpenBreakdownsForTest(): void {
  *  the comment on that Set for why it's tracked external to the DOM.
  */
 export function renderScoreWithBreakdown(p: PassEntry): HTMLElement {
+  if (p.score === undefined || !p.score_components || p.p_unobstructed === undefined) {
+    return renderScoreValue(p.score ?? 0);
+  }
   const wrap = document.createElement('div');
   wrap.className = 'card-score-wrap';
   const key = breakdownKey(p);
@@ -620,6 +625,7 @@ function renderScoreValue(score: number): HTMLElement {
 
 function buildBreakdownTable(p: PassEntry): HTMLElement {
   const c = p.score_components;
+  if (!c || p.score === undefined) return document.createElement('table');
   // Each row: [name, value 0-100 from generator, what it means]. The
   // generator publishes each component on a 0-100 scale (see
   // generator/score.py:compute_score). Final score is the product divided

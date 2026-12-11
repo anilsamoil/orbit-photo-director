@@ -3,7 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 
-import { hostKind, iosMapRequest, layerById } from '../../../host/catalogue';
+import { hostKind, iosMapRequest, layerById, readSessionTile } from '../../../host/catalogue';
 
 import {
   asLayerId,
@@ -444,8 +444,22 @@ function exposeForEndToEnd(map: maplibregl.Map): void {
   (window as unknown as { __opdMap?: maplibregl.Map }).__opdMap = map;
 }
 
+const sessionProtocol = { registered: false };
+
+function registerSessionProtocol(): void {
+  if (sessionProtocol.registered || typeof maplibregl.addProtocol !== 'function') return;
+  sessionProtocol.registered = true;
+  maplibregl.addProtocol('opdtile', async (params, abortController) => {
+    const data = await readSessionTile(params.url, abortController.signal);
+    return { data: new Uint8Array(data) };
+  });
+}
+
 export function createVendorMap(options: VendorMapOptions): VendorMap {
-  if (hostKind() === 'ios') options.container.classList.add('ios-map-credits');
+  if (hostKind() === 'ios') {
+    options.container.classList.add('ios-map-credits');
+    registerSessionProtocol();
+  }
   const map = new maplibregl.Map({
     container: options.container,
     style: maplibreStyle(options.style),

@@ -14,8 +14,16 @@ import { BODY, BRIDGE_REQUESTS, CHECKS, TAB_STORAGE_KEY, TILE_COLORS, createProo
 test('fixture artifacts carry matching lengths and SHA-256 digests', () => {
   const { files } = makeFixture(['synthetic line 1', 'synthetic line 2']);
   const manifest = JSON.parse(files['/manifest.json']);
-  assert.equal(Object.keys(manifest.artifacts).length, 6);
-  for (const { path, bytes, sha256 } of Object.values(manifest.artifacts)) {
+  const profiles = manifest.artifacts.profiles;
+  const fileArtifacts = Object.fromEntries(Object.entries(manifest.artifacts).filter(([name]) => name !== 'profiles'));
+  assert.equal(Object.keys(fileArtifacts).length, 7);
+  assert.ok(fileArtifacts.ios_passes);
+  const accountPlan = profiles['g1-fixture'].ios_passes;
+  assert.equal(accountPlan.path, fileArtifacts.ios_passes.path);
+  assert.equal(accountPlan.sha256, fileArtifacts.ios_passes.sha256);
+  const passes = JSON.parse(files[`/${accountPlan.path}`]);
+  assert.deepEqual(passes.map((row) => row.target_id), ['g1-synthetic', 'g1-later']);
+  for (const { path, bytes, sha256 } of [...Object.values(fileArtifacts), accountPlan]) {
     assert.equal(Buffer.byteLength(files[`/${path}`]), bytes);
     assert.equal(createHash('sha256').update(files[`/${path}`]).digest('hex'), sha256);
   }

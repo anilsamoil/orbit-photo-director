@@ -1,5 +1,5 @@
 import { fetchLiveCloud } from '../../../cloud';
-import { hostKind, ingestPasses } from '../../../host/catalogue';
+import { hostKind, ingestPasses, presentPass, type PresentedScore } from '../../../host/catalogue';
 import { isRosterProfile, rosterProfiles } from '../../../crew-roster';
 import { getMapLaunchMode } from '../../../map-launch-mode';
 import { isLaunchPass } from '../../../launch-selectors';
@@ -199,26 +199,55 @@ const STATIC_PIN_KEYS = new Set([
   'target_id', 'target_name', 'lat', 'lon', 'category', 'is_personal', 'account_profile_label', 'priority',
 ]);
 
-export function targetPinProperties(pass: PassEntry, inWindow: boolean): Record<string, unknown> {
-  const withheld = pass.score_withheld === true;
-  return {
+export type TargetPinProperties = {
+  target_id: string;
+  target_name: string;
+  scoreState: PresentedScore;
+  score?: number;
+  score_withheld?: boolean;
+  score_components?: { p_unobstructed: number };
+  cloud_fraction?: number;
+  obstruction_class?: string;
+  in_window: boolean;
+  closest_approach: PassEntry['closest_approach'];
+  cloud_source?: string;
+  pass_regime?: string;
+  sample_time: string | null;
+  lat: number;
+  lon: number;
+  has_pass: true;
+  angle_off_nadir_deg?: number;
+  iss_relative_bearing_deg?: number;
+  category: string;
+};
+
+export function targetPinProperties(pass: PassEntry, inWindow: boolean): TargetPinProperties {
+  const shown = presentPass(pass, hostKind());
+  const base = {
     target_id: pass.target_id,
     target_name: pass.target_name,
-    score: withheld ? null : pass.score,
-    score_withheld: withheld,
     in_window: inWindow,
     closest_approach: pass.closest_approach,
-    cloud_fraction: withheld ? null : pass.cloud_fraction,
     cloud_source: pass.cloud_source,
     pass_regime: pass.pass_regime,
-    obstruction_class: withheld ? null : pass.obstruction_class,
     sample_time: pass.sample_time ?? null,
     lat: pass.target_lat,
     lon: pass.target_lon,
-    has_pass: true,
+    has_pass: true as const,
     angle_off_nadir_deg: pass.angle_off_nadir_deg,
     iss_relative_bearing_deg: pass.iss_relative_bearing_deg,
     category: pass.category ?? '',
+  };
+  if (shown.scoreState.kind === 'withheld') {
+    return { ...base, scoreState: { kind: 'withheld' }, score_withheld: true };
+  }
+  return {
+    ...base,
+    scoreState: shown.scoreState,
+    score: shown.score,
+    score_components: shown.scoreState.components,
+    cloud_fraction: shown.cloud_fraction,
+    obstruction_class: shown.obstruction_class,
   };
 }
 

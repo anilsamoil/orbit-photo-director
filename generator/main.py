@@ -1549,6 +1549,7 @@ def _write_view_artifacts(
         private = profile_plan_path(settings.out_dir, version, profile_name)
         private.parent.mkdir(parents=True, exist_ok=True)
         private.write_text(json.dumps(ios_passes, indent=2))
+        published["ios_passes"] = private
     return published
 
 

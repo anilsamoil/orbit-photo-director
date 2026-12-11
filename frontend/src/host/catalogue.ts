@@ -111,7 +111,9 @@ export async function loadIosTile(
   host: HostKind = hostKind(),
   fetchImpl: typeof fetch = fetch,
   nowMs: number = Date.now(),
+  signal?: AbortSignal,
 ): Promise<Blob | null> {
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   const request = iosTileRequest(url, host);
   if (!request) return null;
   const session = host === 'ios' && layerForUrl(url)?.storage_policy === 'session';
@@ -124,7 +126,7 @@ export async function loadIosTile(
     }
     if (hit) SESSION_TILES.delete(url);
   }
-  const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers });
+  const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers, signal });
   if (!response.ok) return null;
   const blob = await response.blob();
   if (session) {
@@ -142,25 +144,97 @@ export async function iosMapRequest(
   url: string,
   resourceType?: string,
   host: HostKind = hostKind(),
-  fetchImpl: typeof fetch = fetch,
 ): Promise<IosTileRequest> {
   if (host !== 'ios' || (resourceType !== undefined && resourceType !== 'Tile')) return { url };
   if (url.startsWith('viirs-alpha://')) return { url };
   const layer = layerForUrl(url);
   if (host === 'ios' && layer?.storage_policy === 'session') {
-    const blob = await loadIosTile(url, host, fetchImpl);
-    if (!blob) throw new Error('tile not admitted');
-    return { url: URL.createObjectURL(blob), cache: 'no-store', headers: { 'Cache-Control': 'no-store' } };
+    return { url: `opdtile://${encodeURIComponent(url)}` };
   }
   const request = iosTileRequest(url, host);
   if (!request) throw new Error('tile not admitted');
   return request;
 }
 
-export function pointCreditId(source: string | undefined): string | null {
-  if (source === 'gfs-forecast') return 'open-meteo-gfs';
-  if (source === 'gibs' || source?.startsWith('geo-ir-')) return source === 'gibs' ? 'gibs-viirs-true-color' : 'gibs-goes-east-ir';
-  return null;
+export interface PointCredit {
+  id: string;
+  label: string;
+  href: string;
+  licenceHref?: string;
+  licenceLabel?: string;
+  disclosure: string;
+}
+
+const POINT_CREDITS: Record<string, PointCredit> = {
+  'gfs-forecast': {
+    id: 'open-meteo-gfs',
+    label: 'Weather data by Open-Meteo.com',
+    href: 'https://open-meteo.com/',
+    licenceHref: 'https://open-meteo.com/en/licence',
+    licenceLabel: 'CC BY 4.0',
+    disclosure: 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.',
+  },
+  'open-meteo-observed': {
+    id: 'open-meteo-observed',
+    label: 'Weather data by Open-Meteo.com',
+    href: 'https://open-meteo.com/',
+    licenceHref: 'https://open-meteo.com/en/licence',
+    licenceLabel: 'CC BY 4.0',
+    disclosure: 'Rounded to the nearest percent.',
+  },
+  gibs: {
+    id: 'gibs-modis-cloud-fraction',
+    label: 'NASA GIBS MODIS cloud fraction',
+    href: 'https://www.earthdata.nasa.gov/eosdis/science-system-description/eosdis-components/gibs',
+    disclosure: 'Observed MODIS cloud fraction for this pass.',
+  },
+  'geo-ir-goes-e': {
+    id: 'gibs-goes-east-ir',
+    label: 'GOES-East ABI clean infrared',
+    href: 'https://www.goes-r.gov/',
+    disclosure: 'Observed GOES-East infrared sample for this pass.',
+  },
+  'geo-ir-goes-w': {
+    id: 'gibs-goes-west-ir',
+    label: 'GOES-West ABI clean infrared',
+    href: 'https://www.goes-r.gov/',
+    disclosure: 'Observed GOES-West infrared sample for this pass.',
+  },
+};
+
+export function pointCredit(source: string | undefined): PointCredit | null {
+  if (!source) return null;
+  return POINT_CREDITS[source] ?? null;
+}
+
+export async function readSessionTile(
+  protocolUrl: string,
+  signal?: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+  nowMs: number = Date.now(),
+): Promise<ArrayBuffer> {
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  const url = decodeURIComponent(protocolUrl.replace(/^opdtile:\/\//, ''));
+  const blob = await loadIosTile(url, 'ios', fetchImpl, nowMs, signal);
+  if (!blob) throw new Error('tile not admitted');
+  return blob.arrayBuffer();
+}
+
+export function appendPointCredit(parent: HTMLElement, credit: PointCredit): void {
+  const node = document.createElement('p');
+  node.className = 'weather-credit';
+  const link = document.createElement('a');
+  link.href = credit.href;
+  link.textContent = credit.label;
+  node.append(link);
+  if (credit.licenceHref) {
+    const licence = document.createElement('a');
+    licence.href = credit.licenceHref;
+    licence.textContent = credit.licenceLabel ?? 'licence';
+    node.append(document.createTextNode(' '), licence);
+  }
+  node.append(document.createTextNode(` ${credit.disclosure}`));
+  parent.append(node);
 }
 
 export function appendCatalogueCredit(parent: HTMLElement, id: string, disclosure: string): void {
@@ -236,22 +310,22 @@ export function admittedTileUrl(url: string, host: HostKind = hostKind()): strin
   return url;
 }
 
-export interface PresentedScore {
-  withheld: boolean;
-  score?: number;
-  components?: {
-    p_unobstructed: number;
-    regime_fit: number;
-    nadir_proximity: number;
-    priority_weight: number;
-    tle_freshness: number;
-  };
-}
+export type ScoreComponents = {
+  p_unobstructed: number;
+  regime_fit: number;
+  nadir_proximity: number;
+  priority_weight: number;
+  tle_freshness: number;
+};
+
+export type PresentedScore =
+  | { kind: 'withheld' }
+  | { kind: 'available'; score?: number; components?: { p_unobstructed: number } };
 
 export function presentedScore(pass: {
   score?: number;
   score_withheld?: boolean;
-  score_components?: PresentedScore['components'];
+  score_components?: ScoreComponents;
   cloud_source?: string;
   lightning_source?: string;
 }): PresentedScore {
@@ -260,9 +334,9 @@ export function presentedScore(pass: {
     || restrictedCloudSource(pass.cloud_source)
     || pass.lightning_source === 'blitzortung'
   )) {
-    return { withheld: true };
+    return { kind: 'withheld' };
   }
-  return { withheld: false, score: pass.score, components: pass.score_components };
+  return { kind: 'available', score: pass.score, components: pass.score_components };
 }
 
 export function restrictedCloudSource(source: string | undefined): boolean {
@@ -303,30 +377,52 @@ export function presentPass<T extends {
   lightning_bonus?: number;
   lightning_observed_at?: string;
   score_withheld?: boolean;
-}>(pass: T, host: HostKind): T {
-  if (host !== 'ios') return pass;
-  const next: T = { ...pass };
-  if (restrictedCloudSource(pass.cloud_source)) {
-    delete next.score;
-    delete next.cloud_fraction;
-    delete next.p_unobstructed;
-    delete next.obstruction_class;
-    delete next.score_components;
-    next.score_withheld = true;
+  scoreState?: PresentedScore;
+}>(pass: T, host: HostKind): Omit<T, 'score' | 'score_components' | 'cloud_fraction' | 'p_unobstructed' | 'obstruction_class'> & {
+  scoreState: PresentedScore;
+  score?: number;
+  score_components?: T['score_components'];
+  cloud_fraction?: number;
+  p_unobstructed?: number;
+  obstruction_class?: T['obstruction_class'];
+  score_withheld?: boolean;
+} {
+  const available: PresentedScore = { kind: 'available', score: pass.score, components: pass.score_components };
+  const alreadyWithheld = pass.score_withheld === true || pass.scoreState?.kind === 'withheld';
+  if (host !== 'ios' || (!alreadyWithheld && !restrictedCloudSource(pass.cloud_source) && pass.lightning_source !== 'blitzortung')) {
+    return { ...pass, scoreState: available };
   }
+  const {
+    score: hiddenScore,
+    score_components: hiddenComponents,
+    cloud_fraction: hiddenCloud,
+    p_unobstructed: hiddenClear,
+    obstruction_class: hiddenClass,
+    ...rest
+  } = pass;
+  void hiddenScore;
+  void hiddenComponents;
+  void hiddenCloud;
+  void hiddenClear;
+  void hiddenClass;
+  const withheld: Record<string, unknown> = {
+    ...rest,
+    scoreState: { kind: 'withheld' },
+    score_withheld: true,
+  };
   if (pass.lightning_source === 'blitzortung') {
-    for (const field of BLITZ_FIELDS) delete next[field];
-    delete next.score;
-    delete next.score_components;
-    next.score_withheld = true;
+    for (const field of BLITZ_FIELDS) delete withheld[field];
   }
-  return next;
+  return withheld as Omit<T, 'score' | 'score_components' | 'cloud_fraction' | 'p_unobstructed' | 'obstruction_class'> & {
+    scoreState: PresentedScore;
+    score_withheld: true;
+  };
 }
 
 export function ingestPasses<T extends Parameters<typeof presentPass>[0] & { target_id?: string; launch?: unknown }>(
   passes: readonly T[],
   host: HostKind = hostKind(),
-): T[] {
+): Array<ReturnType<typeof presentPass<T>>> {
   const presented = passes.map((pass) => presentPass(pass, host));
   if (host !== 'ios') return presented;
   return presented.filter((pass) => !pass.launch && !(pass.target_id ?? '').startsWith('launch:'));
@@ -391,7 +487,10 @@ export function queueCandidates<T extends { target_id: string; closest_approach:
     .sort((a, b) => Date.parse(a.closest_approach) - Date.parse(b.closest_approach));
 }
 
-export function presentPasses<T extends Parameters<typeof presentPass>[0]>(passes: readonly T[], host: HostKind = hostKind()): T[] {
+export function presentPasses<T extends Parameters<typeof presentPass>[0]>(
+  passes: readonly T[],
+  host: HostKind = hostKind(),
+): Array<ReturnType<typeof presentPass<T>>> {
   return passes.map((pass) => presentPass(pass, host));
 }
 

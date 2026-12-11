@@ -378,16 +378,16 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
 }
 
 
-export async function renderMap(manifest: Manifest): Promise<void> {
+export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] | null): Promise<void> {
   const container = document.getElementById('map');
   if (!container) return;
 
   const profileName = parseProfileFromURL(window.location.href);
   const passes = hostKind() === 'ios'
     ? await (async () => {
-      const iosPasses = await fetchIosPasses(manifest, '', profileName);
+      const iosPasses = restoredPool !== undefined ? restoredPool : await fetchIosPasses(manifest, '', profileName);
       container.dataset.passPool = iosPasses === null ? 'unavailable' : 'ready';
-      if (iosPasses === null) return [];
+      if (iosPasses === null) return null;
       return selectIosPool(ingestPasses(iosPasses), clock.now()).map;
     })()
     : await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
@@ -413,8 +413,10 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   noteFollowCore(core);
   core.setTrack(track);
   setScrubTrack(track);
-  setTargetPasses(passes);
-  setLaunchPasses(passes);
+  if (passes !== null) {
+    setTargetPasses(passes);
+    setLaunchPasses(passes);
+  }
 
   const legendPanel = document.getElementById('map-legend-panel');
   if (legendPanel) ensureImageryDateBadge(legendPanel, manifest);
@@ -476,9 +478,9 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   if (isFirstInit) applyInitialBearing();
 }
 
-export async function refreshMapForManifest(manifest: Manifest): Promise<void> {
+export async function refreshMapForManifest(manifest: Manifest, pool?: PassEntry[] | null): Promise<void> {
   if (!core) return;
-  await renderMap(manifest);
+  await renderMap(manifest, pool);
 }
 
 export function _setCurrentTrackForTest(track: Track | null): void {

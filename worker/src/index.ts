@@ -395,7 +395,7 @@ async function handleStatic(pathname: string, env: Env): Promise<Response> {
   const key = pathToKey(pathname);
   // Defense-in-depth: never serve internal calibration prefixes from the SITE bucket
   // (the bucket doesn't host them anyway, but a future misconfig shouldn't expose them).
-  if (key.startsWith('log/') || key.startsWith('private/') || key.includes('ios_passes_')) {
+  if (key.startsWith('log/') || key.startsWith('private/') || key.includes('/private/') || key.includes('ios_passes_')) {
     return jsonResponse({ error: 'not_found' }, 404);
   }
   let obj: R2ObjectBody | null;

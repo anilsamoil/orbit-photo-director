@@ -54,9 +54,9 @@ import { clearSnapshot, readSnapshot, saveSnapshot, type Snapshot } from './snap
 import { getSortOrder, setSortOrder, sortPassesByOrder, type SortOrder } from './sort-pref';
 import { applyTargetFilter, getQueueFilter, getTargetFilter, setQueueFilter, setTargetFilter, type TargetFilter } from './target-filter-pref';
 import type { Manifest, PassEntry, Status, Track } from './types';
-import { fetchCupolaWindows, fetchIosPasses, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
+import { fetchCupolaWindows, fetchCuratedTargets, fetchIosPasses, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
 import { setupCupolaPane } from './cupola-pane';
-import { gibsTrueColorUrl, precacheTilesForTargets, precacheWorldBaseTiles, yesterdayIso } from './tile-precache';
+import { gibsTrueColorUrl, precacheTilesForTargets, precacheWorldBaseTiles, publicPrefetchPasses, yesterdayIso } from './tile-precache';
 import { fetchLog, fetchLogResult, mergeLogEntries, openRateModal, renderLog } from './log';
 import type { MergedRow } from './log';
 import { aggregateShootCounts, claimMapShotFetch, publishShotCounts } from './shot-counts';
@@ -326,21 +326,49 @@ async function doRefresh(): Promise<void> {
     // Track is profile-agnostic (ISS orbit is universal) and stays
     // canonical-only.
     const profileName = currentProfile?.name;
-    const [top5, top24h, track, status, iosPasses] = await Promise.all([
-      fetchTop5(manifest, '', profileName),
-      fetchTop24h(manifest, '', profileName),
-      fetchTrack(manifest),
-      // Promise.resolve() defends against synchronous undefined returns
-      // (test mocks default to undefined; the real fetchStatus is async).
-      // .catch() then handles the actual fetch-rejection case for older
-      // manifests that don't have status.json in the artifacts map.
-      Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
-      hostKind() === 'ios' ? fetchIosPasses(manifest, '', profileName) : Promise.resolve(null),
-    ]);
+    const iosTask = hostKind() === 'ios'
+      ? fetchIosPasses(manifest, '', profileName).then(
+        (value) => ({ ok: true as const, value }),
+        () => ({ ok: false as const, value: null as PassEntry[] | null }),
+      )
+      : Promise.resolve({ ok: true as const, value: null as PassEntry[] | null });
+    let top5: PassEntry[];
+    let top24h: PassEntry[];
+    let track: Track;
+    let status: Status | null;
+    try {
+      const ranked = await Promise.all([
+        fetchTop5(manifest, '', profileName),
+        fetchTop24h(manifest, '', profileName),
+        fetchTrack(manifest),
+        // Promise.resolve() defends against synchronous undefined returns
+        // (test mocks default to undefined; the real fetchStatus is async).
+        // .catch() then handles the actual fetch-rejection case for older
+        // manifests that don't have status.json in the artifacts map.
+        Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
+      ]);
+      top5 = ranked[0];
+      top24h = ranked[1];
+      track = ranked[2];
+      status = ranked[3];
+    } catch (error) {
+      const ios = await iosTask;
+      if (hostKind() === 'ios' && ios.ok && ios.value !== null) {
+        currentManifest = manifest;
+        currentIosPasses = ingestPasses(ios.value);
+        renderQueue();
+        renderPendingMapPane();
+        return;
+      }
+      throw error;
+    }
+    const ios = await iosTask;
     currentManifest = manifest;
     currentTop5 = ingestPasses(top5);
     currentTop24h = ingestPasses(top24h);
-    currentIosPasses = iosPasses === null ? null : ingestPasses(iosPasses);
+    if (!(hostKind() === 'ios' && !ios.ok)) {
+      currentIosPasses = ios.value === null ? null : ingestPasses(ios.value);
+    }
     currentTrack = track;
     rememberPublishedIssTle(track);
     publishIssSnapshot();
@@ -374,10 +402,15 @@ async function doRefresh(): Promise<void> {
     //      otherwise overwrite a newer snapshot with older data — silent
     //      data corruption the user never sees. Versions are timestamped
     //      slugs (YYYYMMDDTHHMMSSZ), so lexicographic comparison works.
-    const onDiskVersion = readSnapshot()?.manifest.version ?? null;
+    const storedSnapshot = readSnapshot();
+    const onDiskVersion = storedSnapshot?.manifest.version ?? null;
     const isNewer = manifest.version !== lastSavedManifestVersion
       && (onDiskVersion === null || manifest.version > onDiskVersion);
-    if (isNewer && !currentlyOffline) {
+    const poolArrived = hostKind() === 'ios'
+      && currentIosPasses !== null
+      && currentIosPasses.length > 0
+      && !(storedSnapshot?.ios_passes && storedSnapshot.ios_passes.length > 0);
+    if ((isNewer || poolArrived) && !currentlyOffline) {
       saveSnapshot({
         manifest,
         top5: ingestPasses(top5),
@@ -389,7 +422,7 @@ async function doRefresh(): Promise<void> {
         status: presentStatus(status),
         savedAt: Date.now(),
       });
-      lastSavedManifestVersion = manifest.version;
+      if (isNewer) lastSavedManifestVersion = manifest.version;
       // V4-P2 (Chris 2026-05-05): pre-cache basemap + cloud tiles for the
       // top-3 Queue targets at z6/z8/z10. Fire-and-forget; SW's CacheFirst
       // rules write to the tile caches automatically. Skipped when offline.
@@ -399,11 +432,17 @@ async function doRefresh(): Promise<void> {
       // 60× over the budgeted carto rate limit, plus pointless because
       // the same tile bytes are already in the SW cache from the previous
       // version. Top-3 targets only change when the manifest does.
-      if (!(hostKind() === 'ios' && currentIosPasses === null)) {
+      if (isNewer && !(hostKind() === 'ios' && currentIosPasses === null)) {
         const precachePasses = hostKind() === 'ios' && currentIosPasses
           ? selectIosPool(currentIosPasses, Date.now()).queue
           : ingestPasses(top5);
-        precacheTilesForTargets(precachePasses, gibsTrueColorUrl(yesterdayIso()));
+        const catalogIds = hostKind() === 'ios' && !profileName
+          ? new Set((await fetchCuratedTargets(manifest).catch(() => [])).map((row) => row.id))
+          : new Set<string>();
+        const admitted = hostKind() === 'ios'
+          ? publicPrefetchPasses(precachePasses, catalogIds, profileName ? 'account-plan' : 'public-catalog')
+          : precachePasses;
+        precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
       }
     }
 
@@ -415,8 +454,8 @@ async function doRefresh(): Promise<void> {
     // poll; refreshMapForManifest itself no-ops until the map has been created
     // (first Map-tab visit), so this stays free for operators who never open
     // the Map tab.
-    if (isNewer && mapModule) {
-      void mapModule.refreshMapForManifest(manifest).catch((e: unknown) => {
+    if ((isNewer || poolArrived) && mapModule) {
+      void mapModule.refreshMapForManifest(manifest, hostKind() === 'ios' ? currentIosPasses : undefined).catch((e: unknown) => {
         // eslint-disable-next-line no-console
         console.warn('[map] manifest refresh failed', e);
       });
@@ -1995,7 +2034,7 @@ async function loadMapPane(): Promise<void> {
   const loaded = await ensureMapModule(generation);
   if (!loaded || !currentManifest || !currentMapLoad(generation)) return;
   try {
-    await loaded.renderMap(currentManifest);
+    await loaded.renderMap(currentManifest, hostKind() === 'ios' ? currentIosPasses : undefined);
     if (!currentMapLoad(generation)) return;
   } catch (error) {
     if (!currentMapLoad(generation)) return;

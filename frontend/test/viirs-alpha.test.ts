@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { layerById } from '../src/host/catalogue';
 import { nightLightsFade, nightLightsMinute, viirsAlphaUrl } from '../src/night-lights';
 import {
   colorNightLightsPixels, createViirsAlphaHandler, maskNightLightsPixels,
@@ -241,5 +242,25 @@ describe('tile lifecycle', () => {
     expect(put).toHaveBeenCalledOnce();
     expect(frame.data[3]).toBe(0);
     expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('fetches admitted Black Marble bytes and does not dispatch a denied GOES tile', async () => {
+    (globalThis as { Capacitor?: { getPlatform: () => string } }).Capacitor = { getPlatform: () => 'ios' };
+    const fetches: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      fetches.push(String(url));
+      return new Response(new Uint8Array([1, 2, 3, 4]));
+    }));
+    const handler = createViirsAlphaHandler(() => noon, async () => new Uint8Array([9]).buffer);
+    const black = layerById('black-marble-2016-baseline')!.url!
+      .replace('{z}', '1').replace('{y}', '0').replace('{x}', '0');
+    const admitted = await handler({ url: `${VIIRS_ALPHA_PROTOCOL}://${black}?night=${noon}` }, new AbortController());
+    expect(fetches).toEqual([black]);
+    expect(admitted.data).toBeInstanceOf(ArrayBuffer);
+    const goes = layerById('gibs-goes-east-ir')!.url!
+      .replace('{z}', '1').replace('{y}', '0').replace('{x}', '0').replace('{time}', '2024-10-17T00_00');
+    await expect(handler({ url: `${VIIRS_ALPHA_PROTOCOL}://${goes}?night=${noon}` }, new AbortController())).rejects.toThrow(/not admitted/);
+    expect(fetches).toEqual([black]);
+    delete (globalThis as { Capacitor?: unknown }).Capacitor;
   });
 });

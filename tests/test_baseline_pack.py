@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -342,3 +343,34 @@ def test_cli_keeps_independent_pins_and_rejects_a_symlinked_ancestor(tmp_path: P
     )
     assert deep.returncode == 1
     assert deep.stderr.strip() == "symlink"
+
+
+def test_pins_must_resolve_outside_the_pack_and_not_alias_the_lock(tmp_path: Path) -> None:
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    lock = pack / "pack.lock.json"
+    lock.write_text("{}", encoding="utf-8")
+    inside = pack / "reviewed.pins.json"
+    inside.write_text('{"sources":{}}', encoding="utf-8")
+    assert check_lock(lock, pins_path=inside) == ["unpinned-source"]
+    alias = tmp_path / "lock-alias.json"
+    alias.symlink_to(lock)
+    assert check_lock(lock, pins_path=alias) == ["unpinned-source"]
+    hard = tmp_path / "lock-hard.json"
+    os.link(lock, hard)
+    assert check_lock(lock, pins_path=hard) == ["unpinned-source"]
+
+
+def test_a_symlinked_catalogue_ancestor_is_rejected(tmp_path: Path) -> None:
+    real = tmp_path / "catalogue-real"
+    real.mkdir()
+    (real / "tile-layers.json").write_text("{}", encoding="utf-8")
+    linked = tmp_path / "catalogue-link"
+    linked.symlink_to(real, target_is_directory=True)
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    lock = pack / "pack.lock.json"
+    lock.write_text("{}", encoding="utf-8")
+    pins = tmp_path / "outside.pins.json"
+    pins.write_text('{"sources":{}}', encoding="utf-8")
+    assert check_lock(lock, linked / "tile-layers.json", pins) == ["symlink"]

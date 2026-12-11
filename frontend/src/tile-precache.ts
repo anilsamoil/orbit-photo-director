@@ -297,6 +297,25 @@ export function fillTileUrl(pattern: string, z: number, x: number, y: number): s
  *  skipped (defensive guard against future schema drift / bad LL2 data;
  *  produces 'NaN' URLs that bypass the SW cache write but still consume
  *  fetch slots). */
+export function publicPrefetchPasses(
+  passes: readonly PassEntry[],
+  catalogIds: ReadonlySet<string>,
+  provenance: 'public-catalog' | 'account-plan',
+): PassEntry[] {
+  if (provenance !== 'public-catalog') return [];
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (!catalogIds.has(pass.target_id)) continue;
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push(pass);
+  }
+  return eligible;
+}
+
 export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: string): string[] {
   const urls: string[] = [];
   const seen = new Set<string>();

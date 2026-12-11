@@ -138,6 +138,14 @@ export async function fetchArtifact<T>(
   if (!entry) {
     throw new Error(`manifest has no artifact "${name}"`);
   }
+  return readManifestEntry<T>(entry, name, baseUrl);
+}
+
+export async function readManifestEntry<T>(
+  entry: ArtifactEntry,
+  name: string,
+  baseUrl = '',
+): Promise<T> {
   const url = `${baseUrl}/${entry.path}`;
   const mixed = name === 'passes' || name === 'top5' || name === 'top_24h' || name === 'status' || name === 'ios_passes';
   const cache = hostKind() === 'ios' && mixed ? 'no-store' : 'force-cache';
@@ -211,14 +219,8 @@ export async function fetchIosPasses(
       ? (profiles as Record<string, { ios_passes?: ArtifactEntry }>)[profileName]
       : undefined;
     const entry = block?.ios_passes;
-    if (!entry || !('path' in entry)) return null;
-    const response = await fetch(
-      `${baseUrl}/api/profiles/${encodeURIComponent(profileName)}/ios-passes?version=${encodeURIComponent(manifest.version)}`,
-      { cache: 'no-store' },
-    );
-    if (!response.ok) return null;
-    const body = await response.json() as PassEntry[] | { passes?: PassEntry[] };
-    return Array.isArray(body) ? body : body.passes ?? null;
+    if (!entry || !('path' in entry) || !entry.sha256) return null;
+    return readManifestEntry<PassEntry[]>(entry, 'ios_passes', baseUrl);
   }
   if (!resolveArtifactEntry(manifest, 'ios_passes')) return null;
   return fetchArtifact<PassEntry[]>(manifest, 'ios_passes', baseUrl);
