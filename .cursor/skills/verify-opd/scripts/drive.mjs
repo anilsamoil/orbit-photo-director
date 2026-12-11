@@ -4736,7 +4736,9 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
   await ensureMapChromeShown(send);
   await shot(send, evidenceDir, name('profile-legend-anil'));
   if (!FIXED_SURFACE && !shotSuffix && viewport && viewport.width === 402 && viewport.height === 874) {
-    await waitFor(
+    if (process.env.OPD_VERIFY_HANG_MET11 === '1') {
+      console.log('met11 handoff setup');
+      await waitFor(
       send,
       `(() => {
         const follow = document.getElementById('toggle-follow-iss');
@@ -4773,6 +4775,9 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
       'pinned Meteosat-11 is the active source before the profile landscape handoff',
       20000,
     );
+    } else {
+      console.log('met11 handoff setup skipped');
+    }
     await setViewport(send, 874, 402, true, undefined, 'profile-menu-land');
     await proveProfileMenuRoundTrip(send, evidenceDir, { width: 874, height: 402, mobile: true }, 'land');
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);

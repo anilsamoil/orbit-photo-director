@@ -182,6 +182,7 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     OPD_VERIFY_SURFACE: 'iphone-17-pro',
     OPD_VERIFY_VIEWPORT: '402x874',
     OPD_VERIFY_HANG_EVIDENCE: evidencePath,
+    OPD_VERIFY_HANG_MET11: '1',
   };
   delete env.OPD_VERIFY_FIXED_SURFACE;
   const cli = resolve(scripts, 'opd-verify.mjs');
@@ -206,6 +207,34 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     assert.deepEqual(overlap, stayedProducts, `handoff overlap ${JSON.stringify(handoff)}`);
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
+  } finally {
+    const stopped = await run([cli, 'down'], env);
+    assert.equal(stopped.code, 0, stopped.output);
+  }
+});
+
+test('ordinary iphone map drive skips the Meteosat-11 handoff setup', { timeout: 900_000 }, async () => {
+  const home = await mkdtemp(resolve(tmpdir(), 'opd-map-drive-'));
+  const env = {
+    ...process.env,
+    OPD_VERIFY_HOME: home,
+    OPD_VERIFY_PORT: '42842',
+    OPD_VERIFY_SURFACE: 'iphone-17-pro',
+    OPD_VERIFY_VIEWPORT: '402x874',
+  };
+  delete env.OPD_VERIFY_HANG_MET11;
+  delete env.OPD_VERIFY_HANG_EVIDENCE;
+  delete env.OPD_VERIFY_FIXED_SURFACE;
+  const cli = resolve(scripts, 'opd-verify.mjs');
+  const started = await run([cli, 'up'], env);
+  assert.equal(started.code, 0, started.output);
+  try {
+    const result = await run([cli, 'drive', 'map'], env);
+    await writeFile(resolve(home, 'drive.log'), result.output);
+    assert.match(result.output, /met11 handoff setup skipped/, 'ordinary drive ran the Meteosat-11 handoff setup');
+    assert.doesNotMatch(result.output, /pinned Meteosat-11 is the active source/);
+    assert.equal(result.signal, null, 'the drive must exit itself');
+    assert.equal(result.code, 0, `ordinary drive must pass without the hanging fixture\n${result.output}`);
   } finally {
     const stopped = await run([cli, 'down'], env);
     assert.equal(stopped.code, 0, stopped.output);
