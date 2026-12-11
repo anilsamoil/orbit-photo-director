@@ -139,26 +139,30 @@ describe('map legend disclosure', () => {
       const source = readFileSync(resolve('src/map-legend.ts'), 'utf8').replace('export function bindLegendDisclosure', 'function bindLegendDisclosure');
       const js = (await transformWithEsbuild(source, 'map-legend.ts', { loader: 'ts', target: 'es2022' })).code;
       await page.addScriptTag({ content: `${js}\nbindLegendDisclosure();` });
-      const state = await page.evaluate(async () => {
-        const badge = document.querySelector('.map-imagery-date') as HTMLElement;
-        const button = document.querySelector('#map-legend-toggle') as HTMLButtonElement;
-        const dot = () => button.querySelector('.map-legend-warning-dot') as HTMLElement;
-        const wait = () => new Promise((resolveWait) => setTimeout(resolveWait, 20));
-        badge.textContent = 'IR · GOES-East · feed unavailable';
-        await wait();
-        const shown = dot().hidden;
-        badge.innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
-        await wait();
-        const replaced = dot().hidden;
-        badge.textContent = 'Imagery: 2026-05-04 · ~1h old';
-        await wait();
-        return { shown, replaced, cleared: dot().hidden };
+      const warning = (text: string) => page.waitForFunction((expected) => {
+        const dot = document.querySelector('.map-legend-warning-dot') as HTMLElement | null;
+        const note = document.getElementById('map-legend-warning');
+        return !!dot && !dot.hidden && note?.textContent === expected;
+      }, text);
+      await page.evaluate(() => {
+        (document.querySelector('.map-imagery-date') as HTMLElement).textContent = 'IR · GOES-East · feed unavailable';
       });
-      expect(state.shown).toBe(false);
-      expect(state.replaced).toBe(false);
-      expect(state.cleared).toBe(true);
+      await warning('IR · GOES-East · feed unavailable');
+      await page.evaluate(() => {
+        (document.querySelector('.map-imagery-date') as HTMLElement).innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
+      });
+      await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
+      expect(await page.locator('#map-legend-warning').textContent()).toBe('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
+      await page.evaluate(() => {
+        (document.querySelector('.map-imagery-date') as HTMLElement).textContent = 'Imagery: 2026-05-04 · ~1h old';
+      });
+      await page.waitForFunction(() => {
+        const dot = document.querySelector('.map-legend-warning-dot') as HTMLElement | null;
+        const note = document.getElementById('map-legend-warning');
+        return !!dot && dot.hidden && note?.textContent === '';
+      });
     } finally {
       await browser.close();
     }
-  });
+  }, 20_000);
 });

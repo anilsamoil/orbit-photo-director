@@ -9,7 +9,6 @@ import { chromium, type Page } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { BUNDLED_ISS_TLE } from '../src/iss-tle';
-import { moduleReferences } from '../src/map-import';
 import { chromiumExecutablePath } from './chromium-executable';
 import { MANIFEST_FIXTURE, TRACK_FIXTURE } from './maplibre-double';
 
@@ -37,6 +36,14 @@ type FetchRecord = {
 
 type NetworkRecord = { url: string; resourceType: string; method: string };
 
+function moduleSpecifiers(code: string): { specifier: string; dynamic: boolean }[] {
+  const found: { specifier: string; dynamic: boolean }[] = [];
+  for (const match of code.matchAll(/import\s*\(\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: true });
+  for (const match of code.matchAll(/(?:^|[^\w$])import\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: false });
+  for (const match of code.matchAll(/from\s*["']([^"']+)["']/g)) found.push({ specifier: match[1] ?? '', dynamic: false });
+  return found.filter((reference) => reference.specifier.length > 0);
+}
+
 function graphPaths(origin: string, outDir: string, start: string, preserved: ReadonlySet<string>, includeDynamic: boolean): string[] {
   const seen = new Set<string>();
   const queue = [start];
@@ -47,8 +54,8 @@ function graphPaths(origin: string, outDir: string, start: string, preserved: Re
     seen.add(path);
     paths.push(path);
     const code = readFileSync(join(outDir, path.slice(1)), 'utf8');
-    for (const reference of moduleReferences(code)) {
-      if (!reference.specifier || (reference.dynamic && !includeDynamic)) continue;
+    for (const reference of moduleSpecifiers(code)) {
+      if (reference.dynamic && !includeDynamic) continue;
       const next = new URL(reference.specifier, `${origin}${path}`).pathname;
       if (!next.startsWith('/assets/') || !next.endsWith('.js')) continue;
       if (includeDynamic && preserved.has(next)) continue;
@@ -56,6 +63,15 @@ function graphPaths(origin: string, outDir: string, start: string, preserved: Re
     }
   }
   return paths;
+}
+
+function modulePreloads(html: string): string[] {
+  return [...html.matchAll(/<link\b[^>]*>/g)].flatMap((match) => {
+    const tag = match[0] ?? '';
+    if (!/\brel="modulepreload"/.test(tag)) return [];
+    const href = tag.match(/\bhref="([^"]+)"/)?.[1];
+    return href ? [href] : [];
+  });
 }
 
 function buildProduction(root: string, outDir: string): Promise<void> {
@@ -87,24 +103,26 @@ async function installFetchRecorder(page: Page): Promise<void> {
       if (value instanceof URLSearchParams) return value.toString();
       return `[${value.constructor?.name || 'body'}]`;
     };
-    const describe = (input: RequestInfo | URL, init?: RequestInit): FetchRecord => {
+    const carriedBody = async (request: Request | null, init?: RequestInit): Promise<string | null> => {
+      if (init && 'body' in init) return bodyText(init.body);
+      if (request?.body) return request.clone().text();
+      return null;
+    };
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : null;
       const url = request ? request.url : typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      const signal = init?.signal ?? null;
+      const signal = init && 'signal' in init ? init.signal ?? null : request?.signal ?? null;
       const record: FetchRecord = {
         url,
         method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
-        headers: [...new Headers(init?.headers ?? request?.headers).entries()],
+        headers: [...new Headers(init?.headers ?? request?.headers).entries()].sort(([left], [right]) => left.localeCompare(right)),
         cache: init?.cache ?? request?.cache ?? null,
-        body: bodyText(init?.body),
+        body: null,
         signal: Boolean(signal),
         aborted: false,
       };
       signal?.addEventListener('abort', () => { record.aborted = true; save(); });
-      return record;
-    };
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const record = describe(input, init);
+      record.body = await carriedBody(request, init);
       records.push(record);
       save();
       return native(input, init);
@@ -267,29 +285,58 @@ describe('production map Retry', () => {
         ...[...preserved].map((path) => recordFor(path, false)),
         ...discovered.map((path) => recordFor(path, true)),
       ].sort((left, right) => left.url.localeCompare(right.url));
-      const recovery = fetches.filter((row) => {
+      const moduleReads = fetches.filter((row) => {
         const url = new URL(row.url, origin);
-        return graph.has(url.pathname) && !url.searchParams.has('map-probe');
-      }).map((row) => ({ ...row, headers: [...row.headers].sort(([a], [b]) => a.localeCompare(b)) }))
+        return url.pathname.endsWith('.js') && !url.searchParams.has('map-probe');
+      }).map((row) => ({ ...row, headers: [...row.headers].sort(([left], [right]) => left.localeCompare(right)) }))
         .sort((left, right) => left.url.localeCompare(right.url));
-      expect(recovery).toEqual(expected);
+      expect(moduleReads).toEqual(expected);
+      const failedDocuments = 2;
+      const probeShape = {
+        pathname: mapEntry,
+        keys: ['map-probe'],
+        method: 'GET',
+        headers: [] as [string, string][],
+        cache: 'no-store',
+        body: null,
+        signal: true,
+      };
       const probes = fetches.filter((row) => new URL(row.url, origin).searchParams.has('map-probe'));
-      expect(probes.map((row) => row.url).sort()).toEqual(network.filter((row) => row.url.includes('map-probe')).map((row) => row.url).sort());
-      expect(probes.every((row) => {
+      expect(probes.map((row) => {
         const url = new URL(row.url, origin);
-        return graph.has(url.pathname)
-          && /^\d+$/.test(url.searchParams.get('map-probe') ?? '')
-          && row.method === 'GET'
-          && row.cache === 'no-store'
-          && row.body === null
-          && row.signal === true;
-      })).toBe(true);
-      const fetchUrls = new Set(fetches.map((row) => row.url));
-      const outsideFetch = network.filter((row) => {
-        const url = new URL(row.url, origin);
-        return graph.has(url.pathname) && !fetchUrls.has(row.url) && row.resourceType !== 'script';
+        expect(url.searchParams.get('map-probe')).toMatch(/^\d+$/);
+        return {
+          pathname: url.pathname,
+          keys: [...url.searchParams.keys()].sort(),
+          method: row.method,
+          headers: [...row.headers].sort(([left], [right]) => left.localeCompare(right)),
+          cache: row.cache,
+          body: row.body,
+          signal: row.signal,
+        };
+      })).toEqual([probeShape, probeShape]);
+      const documents = network.filter((row) => row.resourceType === 'document');
+      expect(documents).toHaveLength(failedDocuments + 1);
+      const pathnameOf = (url: string) => new URL(url).pathname;
+      expect(network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === shellSrc)).toHaveLength(documents.length);
+      const nativeMapImports = network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === mapEntry && !new URL(row.url).searchParams.has('map-retry'));
+      expect(nativeMapImports).toHaveLength(failedDocuments * 2);
+      expect(new Set(nativeMapImports.map((row) => pathnameOf(row.url)))).toEqual(new Set([mapEntry]));
+      expect(network.filter((row) => row.resourceType === 'script' && pathnameOf(row.url) === mapEntry && new URL(row.url).searchParams.has('map-retry'))).toHaveLength(0);
+      const preloads = modulePreloads(html);
+      expect(network.filter((row) => preloads.includes(pathnameOf(row.url)))).toHaveLength(preloads.length * documents.length);
+      expect(network.filter((row) => {
+        const url = new URL(row.url);
+        return row.resourceType === 'fetch' && graph.has(url.pathname) && !url.searchParams.has('map-probe');
+      }).map((row) => row.url).sort()).toEqual(expected.map((row) => row.url));
+      expect(network.filter((row) => new URL(row.url).searchParams.has('map-probe') && row.resourceType === 'fetch' && row.method === 'GET')).toHaveLength(failedDocuments);
+      await page.evaluate(async () => {
+        const controller = new AbortController();
+        await fetch(new Request('/api/browser/session?carried=1', { method: 'POST', body: 'carried-body', signal: controller.signal }));
       });
-      expect(outsideFetch).toEqual([]);
+      const carriedLog = await page.evaluate(() => (window as unknown as { __opdFetches: FetchRecord[] }).__opdFetches);
+      const carried = carriedLog.find((row) => row.url.includes('carried=1'));
+      expect(carried).toMatchObject({ method: 'POST', body: 'carried-body', signal: true, cache: 'default' });
       await page.locator('#tab-iss').click();
       await page.waitForSelector('[data-iss-fov-state="live"]', { timeout: 20000 });
       await page.locator('#tab-iss').focus();

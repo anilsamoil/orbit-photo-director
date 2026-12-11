@@ -51,11 +51,25 @@ async function settleNorth(page: Page): Promise<void> {
     const events = (window as unknown as { __inspectorEvents?: { trusted: boolean }[] }).__inspectorEvents;
     while (events?.length && events[events.length - 1]?.trusted === false) events.pop();
   });
-  await page.waitForFunction(() => {
-    const map = (window as unknown as { __opdMap: import('maplibre-gl').Map }).__opdMap;
-    const north = document.getElementById('bearing-north');
-    return north?.classList.contains('active') === true && !map.isMoving() && Math.abs(map.getBearing()) < 0.01;
-  });
+  try {
+    await page.waitForFunction(() => {
+      const map = (window as unknown as { __opdMap: import('maplibre-gl').Map }).__opdMap;
+      const north = document.getElementById('bearing-north');
+      return north?.classList.contains('active') === true && !map.isMoving() && Math.abs(map.getBearing()) < 0.01;
+    });
+  } catch (error) {
+    const snapshot = await page.evaluate(() => {
+      const map = (window as unknown as { __opdMap?: { isMoving(): boolean; getBearing(): number } }).__opdMap;
+      const north = document.getElementById('bearing-north');
+      return {
+        active: north?.classList.contains('active') === true,
+        moving: map?.isMoving() ?? null,
+        bearing: map?.getBearing() ?? null,
+      };
+    }).catch(() => null);
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`settleNorth timed out active=${snapshot?.active} moving=${snapshot?.moving} bearing=${snapshot?.bearing}: ${detail}`);
+  }
 }
 
 const longHeading = 'INTERNATIONALSPACESTATIONZARYAEXPEDITIONINTERNATIONALSPACEST';

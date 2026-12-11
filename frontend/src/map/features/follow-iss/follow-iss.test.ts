@@ -166,6 +166,7 @@ describe('bearing retarget while an ease is in flight', () => {
     const before = calls.length;
     north.click();
     expect(calls.length).toBe(before);
+    expect(vendor.bearing()).toBe(0);
   });
 
   it('reapplies active ISS-up after a gesture settles away from the commanded heading', () => {

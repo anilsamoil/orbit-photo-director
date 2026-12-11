@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
 import * as browserModule from '../src/host/browser';
-import { browserHost, installAdapterTransport, transportSlot } from '../src/host/browser';
+import { browserHost, installAdapterTransport } from '../src/host/browser';
+import { drainHostViolations } from './host-runtime-guard';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
 import { tileTemplate } from '../src/host/tiles';
@@ -230,6 +231,14 @@ describe('host boundary', () => {
     expect(slots.__opdAdapterTransport).toBeUndefined();
     expect((globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')]).toBeUndefined();
     expect((globalThis as { __opdPendingSlot?: unknown }).__opdPendingSlot).toBeUndefined();
+    expect('__opdUnderlying' in globalThis.fetch).toBe(false);
+    expect(Object.keys(browserModule)).not.toContain('transportSlot');
+    expect(Object.keys(browserModule)).not.toContain('adoptTransportSlot');
+    const adapterSource = readFileSync(resolve(__dirname, '../src/host/browser.ts'), 'utf8');
+    expect(adapterSource.includes('__opdPendingSlot')).toBe(false);
+    expect(adapterSource.includes('__opdUnderlying')).toBe(false);
+    expect(adapterSource.includes('transportSlot')).toBe(false);
+    expect(adapterSource.includes('adoptTransportSlot')).toBe(false);
     for (const symbol of Object.getOwnPropertySymbols(globalThis)) {
       const value = (globalThis as Record<symbol, { native?: unknown; current?: unknown; call?: unknown; replace?: unknown; bind?: unknown }>)[symbol];
       const transport = typeof value?.call === 'function' && typeof value?.replace === 'function' && typeof value?.bind === 'function';
@@ -257,21 +266,28 @@ describe('host boundary', () => {
 
   it('delivers a request to the recorder after the host is reinstalled', async () => {
     const seen: string[] = [];
-    const slot = transportSlot();
     installAdapterTransport(async (input: string) => {
       seen.push(input);
       return new Response('ok');
     });
     vi.resetModules();
     delete (globalThis as { __opdHostFactory?: unknown }).__opdHostFactory;
+    expect((globalThis as { __opdPendingSlot?: unknown }).__opdPendingSlot).toBeUndefined();
     const browser = await import('../src/host/browser');
-    browser.adoptTransportSlot(slot);
+    expect(Object.keys(browser)).not.toContain('adoptTransportSlot');
+    expect(Object.keys(browser)).not.toContain('transportSlot');
     await import('../src/host/install-browser');
     const facade = await import('../src/host/facade');
     await facade.hostRequest('/manifest.json');
     expect(seen).toEqual(['/manifest.json']);
-    const port = facade.installedHost() as unknown as Record<symbol, unknown>;
-    expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
+  });
+
+  it('records a direct fetch when a planted underlying fetch is present', async () => {
+    const planted = vi.fn(async () => new Response('skipped'));
+    Object.defineProperty(globalThis.fetch, '__opdUnderlying', { value: planted, configurable: true });
+    expect(() => { globalThis.fetch('/api/browser/session'); }).toThrow(/blocked fetch outside the host adapter/);
+    expect(planted).not.toHaveBeenCalled();
+    drainHostViolations();
   });
 
   it('refuses a kind read through a Host reference outside the seam', () => {
