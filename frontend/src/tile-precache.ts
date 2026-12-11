@@ -299,10 +299,17 @@ export function fillTileUrl(pattern: string, z: number, x: number, y: number): s
  *  fetch slots). */
 export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: string): string[] {
   const urls: string[] = [];
-  const eligible = passes.filter((pass) => !pass.target_id.startsWith('personal:') && !pass.target_id.startsWith('launch:'));
-  const top = eligible.slice(0, PRECACHE_TARGET_COUNT);
-  for (const p of top) {
-    if (!Number.isFinite(p.target_lat) || !Number.isFinite(p.target_lon)) continue;
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push(pass);
+    if (eligible.length === PRECACHE_TARGET_COUNT) break;
+  }
+  for (const p of eligible) {
     for (const z of PRECACHE_ZOOM_LEVELS) {
       const { x, y } = lonLatToTile(p.target_lon, p.target_lat, z);
       urls.push(darkBasemapTileUrl(z, x, y));

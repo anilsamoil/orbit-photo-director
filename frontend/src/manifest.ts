@@ -205,8 +205,23 @@ export async function fetchIosPasses(
   baseUrl = '',
   profileName?: string,
 ): Promise<PassEntry[] | null> {
-  if (!resolveArtifactEntry(manifest, 'ios_passes', profileName)) return null;
-  return fetchArtifact<PassEntry[]>(manifest, 'ios_passes', baseUrl, profileName);
+  if (profileName) {
+    const profiles = manifest.artifacts.profiles;
+    const block = profiles && typeof profiles === 'object' && !('path' in profiles)
+      ? (profiles as Record<string, { ios_passes?: ArtifactEntry }>)[profileName]
+      : undefined;
+    const entry = block?.ios_passes;
+    if (!entry || !('path' in entry)) return null;
+    const response = await fetch(
+      `${baseUrl}/api/profiles/${encodeURIComponent(profileName)}/ios-passes?version=${encodeURIComponent(manifest.version)}`,
+      { cache: 'no-store' },
+    );
+    if (!response.ok) return null;
+    const body = await response.json() as PassEntry[] | { passes?: PassEntry[] };
+    return Array.isArray(body) ? body : body.passes ?? null;
+  }
+  if (!resolveArtifactEntry(manifest, 'ios_passes')) return null;
+  return fetchArtifact<PassEntry[]>(manifest, 'ios_passes', baseUrl);
 }
 
 /** Cupola keepsake windows — daylit + low-cloud + land/ocean-mix moments for

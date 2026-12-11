@@ -2,6 +2,7 @@ import type { PassEntry } from './types';
 import {
   appendCatalogueCredit,
   hostKind,
+  presentedScore,
   restrictedCloudSource,
   showLightningSource,
   surfaceCredit,
@@ -233,18 +234,16 @@ export function renderCard(
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
     if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
-      appendCatalogueCredit(meta, 'snap-forecast-cloud', 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.');
+      appendCatalogueCredit(meta, 'open-meteo-gfs', 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.');
     }
   }
 
-  const scoreWithheld = hostKind() === 'ios' && (
-    p.score_withheld === true
-    || restrictedCloudSource(p.cloud_source)
-    || p.lightning_source === 'blitzortung'
-  );
-  const score = scoreWithheld
+  const shown = presentedScore(p);
+  const score = shown.withheld
     ? makeTag('obs-noobs', 'score withheld')
-    : renderScoreWithBreakdown(p);
+    : shown.components
+      ? renderScoreWithBreakdown(p)
+      : renderScoreValue(shown.score ?? p.score);
 
   // v2 — 🌍 CEO zoom imagery button (Jack feedback 2026-05-27). v3.2
   // (Anil 2026-05-26) — offered on EVERY card, not just personal targets:
@@ -606,6 +605,17 @@ function buildBreakdownHeader(stars: number, rawScore: number): HTMLElement {
   text.textContent = ` ${starsToLabel(stars)} · score ${formatScore(rawScore)}`;
   header.appendChild(text);
   return header;
+}
+
+function renderScoreValue(score: number): HTMLElement {
+  const line = document.createElement('div');
+  line.className = 'score-line';
+  line.append(renderStarBlock(scoreToStars(score)));
+  const text = document.createElement('span');
+  text.className = 'score-label';
+  text.textContent = `score ${formatScore(score)}`;
+  line.append(text);
+  return line;
 }
 
 function buildBreakdownTable(p: PassEntry): HTMLElement {

@@ -1,6 +1,6 @@
 import { addProtocol } from 'maplibre-gl';
 
-import { hostKind, iosTileRequest } from '../../../host/catalogue';
+import { hostKind, nightLightsTileRequest } from '../../../host/catalogue';
 import { nightLightsFade, nightLightsMinute } from '../../../night-lights';
 import { subsolarPoint } from '../../../terminator';
 
@@ -105,14 +105,15 @@ export function createViirsAlphaHandler(viewMs: () => number, transform: TileTra
     const tile = { z: Number(coordinates[1]), y: Number(coordinates[2]), x: Number(coordinates[3]), atMs: nightLightsMinute(viewMs()) };
     request.searchParams.delete('night');
     const upstream = request.href;
-    if (hostKind() === 'ios' && !iosTileRequest(upstream)) throw new Error('tile not admitted');
+    const admitted = nightLightsTileRequest(upstream, hostKind());
+    if (hostKind() === 'ios' && !admitted) throw new Error('tile not admitted');
     let bytes = cache.get(upstream);
     const alreadyCached = bytes !== undefined;
     if (bytes) {
       cache.delete(upstream);
       cache.set(upstream, bytes);
     } else {
-      const response = await fetch(upstream, { signal });
+      const response = await fetch(upstream, { signal, cache: admitted?.cache, headers: admitted?.headers });
       if (!response.ok) throw new Error(`viirs-alpha upstream fetch failed: ${response.status}`);
       bytes = await response.arrayBuffer();
       signal.throwIfAborted();

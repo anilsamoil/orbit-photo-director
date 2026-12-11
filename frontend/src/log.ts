@@ -24,25 +24,8 @@ export interface LogEntry {
   received_at?: string;
 }
 
-const PERMITTED_PROVENANCE = new Set(['gibs', 'satcorps', 'gfs-forecast', 'open-meteo', 'goes']);
-
-export function permittedScoreProvenance(value: string | undefined): boolean {
-  if (!value?.startsWith('verified ')) return false;
-  const fields = new Map<string, string>();
-  for (const part of value.slice('verified '.length).split(' ')) {
-    const splitAt = part.indexOf('=');
-    if (splitAt <= 0) return false;
-    fields.set(part.slice(0, splitAt), part.slice(splitAt + 1));
-  }
-  if ([...fields.keys()].sort().join() !== 'cloud,lightning') return false;
-  const cloud = fields.get('cloud') ?? '';
-  const lightning = fields.get('lightning') ?? '';
-  if (cloud.includes('nict') || cloud.includes('eumetsat') || cloud.includes('himawari') || cloud.includes('blitzortung')) return false;
-  if (lightning.includes('blitzortung') || lightning.includes('nict') || lightning.includes('eumetsat')) return false;
-  const cloudOk = PERMITTED_PROVENANCE.has(cloud)
-    || (cloud.startsWith('geo-ir-') && !cloud.endsWith('-nodata') && !cloud.endsWith('-no-coverage'));
-  const lightningOk = lightning === 'none' || lightning === 'glm' || lightning === 'gfs-cape' || lightning === 'placeholder';
-  return cloudOk && lightningOk;
+export function permittedScoreProvenance(_value: string | undefined): boolean {
+  return false;
 }
 
 function historicalScoreVisible(row: { score_at_time?: number; score_provenance?: string }): boolean {

@@ -62,6 +62,7 @@ interface LogRequest {
    *  to the implicit "anil" profile. Same regex as /api/profiles/<name>.
    *  Rejected with 400 if present but malformed. */
   profile?: string;
+  score_provenance?: string;
 }
 
 /** Default profile assigned to records that lack the `profile` field.
@@ -316,8 +317,9 @@ async function handleLog(request: Request, env: Env): Promise<Response> {
     // ("anil") so historical reads return naturally when scoped to that
     // profile. Per-profile reads filter on this field; multi-tenant
     // isolation depends on it being on every record.
+    const { score_provenance: _droppedProvenance, ...storedPayload } = payload;
     const record = {
-      ...payload,
+      ...storedPayload,
       profile: payload.profile ?? LEGACY_DEFAULT_PROFILE,
       received_at: now.toISOString().replace(/\.\d+Z$/, 'Z'),
     };
@@ -720,7 +722,11 @@ export default {
             resolved.profiles.some((profile) => profile.name === requested) ? requested : resolved.profiles[0]?.name ?? null,
             requested,
             async (name) => {
-              const object = await env.SITE.get(`private/${name}/ios_passes.json`);
+              const version = url.searchParams.get('version');
+              const key = version
+                ? `v/${version}/private/${name}/ios_passes.json`
+                : `private/${name}/ios_passes.json`;
+              const object = await env.SITE.get(key);
               return object ? await object.text() : null;
             },
           );

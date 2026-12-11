@@ -65,14 +65,23 @@ export function saveSnapshot(snapshot: Snapshot): boolean {
  *  Validates the load-bearing fields (manifest, track, top5, top_24h, savedAt)
  *  so downstream consumers like renderOfflineBanner can deref snap.track.X
  *  without needing their own null guards. */
+function snapshotShape(parsed: Snapshot): boolean {
+  return Boolean(parsed && typeof parsed === 'object'
+    && parsed.manifest && typeof parsed.manifest === 'object'
+    && typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
+    && parsed.track && typeof parsed.track === 'object'
+    && Array.isArray(parsed.top5) && Array.isArray(parsed.top_24h));
+}
+
 export function readSnapshot(): Snapshot | null {
+  const destinationKey = snapshotKey();
+  let sourceKey = destinationKey;
   let raw: string | null;
   try {
-    raw = localStorage.getItem(snapshotKey());
-    // Only the server-verified legacy owner may resume the pre-account cache.
-    // Keep it intact; subsequent saves use the account's own namespace.
+    raw = localStorage.getItem(sourceKey);
     if (raw === null && getAccountProfile()?.name === 'anil') {
-      raw = localStorage.getItem(SNAPSHOT_KEY);
+      sourceKey = SNAPSHOT_KEY;
+      raw = localStorage.getItem(sourceKey);
     }
   } catch {
     return null;
@@ -80,18 +89,23 @@ export function readSnapshot(): Snapshot | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Snapshot;
-    if (!parsed || typeof parsed !== 'object') return null;
-    if (!parsed.manifest || typeof parsed.manifest !== 'object') return null;
-    if (typeof parsed.savedAt !== 'number' || !Number.isFinite(parsed.savedAt)) return null;
-    if (!parsed.track || typeof parsed.track !== 'object') return null;
-    if (!Array.isArray(parsed.top5) || !Array.isArray(parsed.top_24h)) return null;
+    if (!snapshotShape(parsed)) return null;
     if (hostKind() !== 'ios') return parsed;
-    const accountKey = snapshotKey();
-    if (raw !== null && accountKey !== SNAPSHOT_KEY && localStorage.getItem(SNAPSHOT_KEY) === raw) {
-      takeLegacySnapshot(SNAPSHOT_KEY, accountKey);
-    }
     const sanitized = sanitizeSnapshot(parsed);
-    if (JSON.stringify(sanitized) !== raw) localStorage.setItem(accountKey, JSON.stringify(sanitized));
+    const text = JSON.stringify(sanitized);
+    try {
+      localStorage.setItem(sourceKey, text);
+    } catch {
+      return sanitized;
+    }
+    if (sourceKey !== destinationKey) {
+      try {
+        localStorage.setItem(destinationKey, text);
+        localStorage.removeItem(sourceKey);
+      } catch {
+        return sanitized;
+      }
+    }
     return sanitized;
   } catch {
     return null;

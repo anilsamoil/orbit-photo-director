@@ -1402,8 +1402,8 @@ def _run_tick_body(settings: Settings, n: datetime) -> dict[str, Any]:
     return json.loads(manifest_path.read_text())
 
 
-def profile_plan_path(out_dir: Path, profile_name: str) -> Path:
-    return out_dir / "private" / profile_name / "ios_passes.json"
+def profile_plan_path(out_dir: Path, version: str, profile_name: str) -> Path:
+    return out_dir / "v" / version / "private" / profile_name / "ios_passes.json"
 
 
 def authorize_profile_plan(caller: str | None, requested: str) -> bool:
@@ -1546,7 +1546,7 @@ def _write_view_artifacts(
         ios_path.write_text(json.dumps(ios_passes, indent=2))
         published["ios_passes"] = ios_path
     else:
-        private = profile_plan_path(settings.out_dir, profile_name)
+        private = profile_plan_path(settings.out_dir, version, profile_name)
         private.parent.mkdir(parents=True, exist_ok=True)
         private.write_text(json.dumps(ios_passes, indent=2))
     return published

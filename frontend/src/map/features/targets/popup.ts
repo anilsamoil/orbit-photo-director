@@ -1,5 +1,5 @@
 import { isTleStale } from '../../../banner';
-import { appendCatalogueCredit, hostKind, presentPass, restrictedCloudSource } from '../../../host/catalogue';
+import { appendCatalogueCredit, hostKind, pointCreditId, presentPass, restrictedCloudSource } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -140,14 +140,10 @@ export function buildTargetPopupContent(
     addRow('map-popup-weather', cloudText, 'margin-top:2px');
     const weather = body.querySelector<HTMLElement>('.map-popup-weather');
     if (hostKind() === 'ios' && weather && !hideRestrictedCloud && atPass != null) {
-      const gfs = props.cloud_source === 'gfs-forecast';
-      appendCatalogueCredit(
-        weather,
-        gfs ? 'snap-forecast-cloud' : 'open-meteo-observed',
-        gfs
-          ? 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.'
-          : 'Rounded to the nearest percent.',
-      );
+      const creditId = pointCreditId(props.cloud_source);
+      if (creditId) {
+        appendCatalogueCredit(weather, creditId, 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.');
+      }
     }
   }
 
@@ -240,13 +236,9 @@ export function patchPopupWeather(
   if (hostKind() !== 'ios') return;
   if (nowPct != null) appendCatalogueCredit(row, 'open-meteo-observed', 'Rounded to the nearest percent.');
   if (atPass != null) {
-    const gfs = shown.cloud_source === 'gfs-forecast';
-    appendCatalogueCredit(
-      row,
-      gfs ? 'snap-forecast-cloud' : 'open-meteo-observed',
-      gfs
-        ? 'Nearest forecast-grid sample, warped to Web Mercator and drawn as cloud opacity.'
-        : 'Rounded to the nearest percent.',
-    );
+    const creditId = pointCreditId(shown.cloud_source);
+    if (creditId) {
+      appendCatalogueCredit(row, creditId, 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.');
+    }
   }
 }

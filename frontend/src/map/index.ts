@@ -386,7 +386,8 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   const passes = hostKind() === 'ios'
     ? await (async () => {
       const iosPasses = await fetchIosPasses(manifest, '', profileName);
-      if (!iosPasses) return [];
+      container.dataset.passPool = iosPasses === null ? 'unavailable' : 'ready';
+      if (iosPasses === null) return [];
       return selectIosPool(ingestPasses(iosPasses), clock.now()).map;
     })()
     : await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);

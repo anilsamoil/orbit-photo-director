@@ -17,6 +17,7 @@ describe('private ios passes', () => {
   it('returns the body only for the same profile', async () => {
     const response = await privatePlanResponse('jack', 'jack', async () => '{"passes":[{"target_id":"reef"}]}');
     expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(await response.json()).toEqual({ passes: [{ target_id: 'reef' }] });
   });
 });

@@ -311,3 +311,34 @@ def test_cli_keeps_independent_pins_and_rejects_a_symlinked_ancestor(tmp_path: P
     )
     assert ancestor.returncode == 1
     assert ancestor.stderr.strip() == "symlink"
+    missing_pins = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "app.tiles.lockcheck", "--lock", str(lock_path), "--catalogue", str(catalogue)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert missing_pins.returncode == 1
+    assert missing_pins.stderr.strip() == "unpinned-source"
+    (out / "blue-marble.source").write_bytes(source)
+    document["assets"][0]["source_sha256"] = hashlib.sha256(b"other-source").hexdigest()
+    (out / "blue-marble.source").write_bytes(b"other-source")
+    lock_path.write_text(json.dumps(document), encoding="utf-8")
+    assert pins_path.read_text(encoding="utf-8") == pins_text
+    moved = subprocess.run(command, check=False, capture_output=True, text=True)  # noqa: S603
+    assert moved.returncode == 1
+    assert "unpinned-source" in moved.stderr or "source-mismatch" in moved.stderr
+    deep_real = tmp_path / "deep-real"
+    (deep_real / "inner").mkdir(parents=True)
+    (deep_real / "inner" / "pack.lock.json").write_text("not-json", encoding="utf-8")
+    nest = tmp_path / "nest"
+    nest.mkdir()
+    deep_link = nest / "child"
+    deep_link.symlink_to(deep_real, target_is_directory=True)
+    deep = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "app.tiles.lockcheck", "--lock", str(deep_link / "inner" / "pack.lock.json"), "--pins", str(pins_path), "--catalogue", str(catalogue)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert deep.returncode == 1
+    assert deep.stderr.strip() == "symlink"

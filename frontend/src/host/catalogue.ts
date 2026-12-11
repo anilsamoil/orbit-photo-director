@@ -93,30 +93,42 @@ export function iosTileRequest(url: string, host: HostKind = hostKind()): IosTil
   return { url };
 }
 
-const SESSION_TILES = new Map<string, Blob>();
+const SESSION_TILES = new Map<string, { blob: Blob; at: number }>();
 const SESSION_TILE_LIMIT = 8;
+const SESSION_TILE_MS = 30 * 60 * 1000;
+
+export const BLACK_MARBLE_IDS = ['black-marble-2016-baseline', 'black-marble-2016-earth-pack'] as const;
+
+export function nightLightsTileRequest(url: string, host: HostKind = hostKind()): IosTileRequest | null {
+  if (host !== 'ios') return { url };
+  const layer = layerForUrl(url);
+  if (!layer || !BLACK_MARBLE_IDS.includes(layer.id as typeof BLACK_MARBLE_IDS[number])) return null;
+  return iosTileRequest(url, host);
+}
 
 export async function loadIosTile(
   url: string,
   host: HostKind = hostKind(),
   fetchImpl: typeof fetch = fetch,
+  nowMs: number = Date.now(),
 ): Promise<Blob | null> {
   const request = iosTileRequest(url, host);
   if (!request) return null;
   const session = host === 'ios' && layerForUrl(url)?.storage_policy === 'session';
   if (session) {
     const hit = SESSION_TILES.get(url);
-    if (hit) {
+    if (hit && nowMs - hit.at < SESSION_TILE_MS) {
       SESSION_TILES.delete(url);
       SESSION_TILES.set(url, hit);
-      return hit;
+      return hit.blob;
     }
+    if (hit) SESSION_TILES.delete(url);
   }
   const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers });
   if (!response.ok) return null;
   const blob = await response.blob();
   if (session) {
-    SESSION_TILES.set(url, blob);
+    SESSION_TILES.set(url, { blob, at: nowMs });
     while (SESSION_TILES.size > SESSION_TILE_LIMIT) {
       const oldest = SESSION_TILES.keys().next().value;
       if (!oldest) break;
@@ -126,12 +138,29 @@ export async function loadIosTile(
   return blob;
 }
 
-export function iosMapRequest(url: string, resourceType?: string, host: HostKind = hostKind()): IosTileRequest {
+export async function iosMapRequest(
+  url: string,
+  resourceType?: string,
+  host: HostKind = hostKind(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<IosTileRequest> {
   if (host !== 'ios' || (resourceType !== undefined && resourceType !== 'Tile')) return { url };
   if (url.startsWith('viirs-alpha://')) return { url };
+  const layer = layerForUrl(url);
+  if (host === 'ios' && layer?.storage_policy === 'session') {
+    const blob = await loadIosTile(url, host, fetchImpl);
+    if (!blob) throw new Error('tile not admitted');
+    return { url: URL.createObjectURL(blob), cache: 'no-store', headers: { 'Cache-Control': 'no-store' } };
+  }
   const request = iosTileRequest(url, host);
   if (!request) throw new Error('tile not admitted');
   return request;
+}
+
+export function pointCreditId(source: string | undefined): string | null {
+  if (source === 'gfs-forecast') return 'open-meteo-gfs';
+  if (source === 'gibs' || source?.startsWith('geo-ir-')) return source === 'gibs' ? 'gibs-viirs-true-color' : 'gibs-goes-east-ir';
+  return null;
 }
 
 export function appendCatalogueCredit(parent: HTMLElement, id: string, disclosure: string): void {
@@ -139,8 +168,9 @@ export function appendCatalogueCredit(parent: HTMLElement, id: string, disclosur
   if (!layer) return;
   const credit = document.createElement('p');
   credit.className = 'weather-credit';
+  const openMeteo = id === 'open-meteo-gfs' || id === 'open-meteo-observed' || id === 'snap-forecast-cloud';
   const home = document.createElement('a');
-  home.href = 'https://open-meteo.com/';
+  home.href = openMeteo ? 'https://open-meteo.com/' : (layer.terms_url ?? '');
   home.textContent = layer.attribution;
   if (layer.terms_url) {
     const licence = document.createElement('a');
@@ -204,6 +234,35 @@ export function admittedTileUrl(url: string, host: HostKind = hostKind()): strin
   const layer = layerForUrl(url);
   if (!layer || !layer.enabled_on_ios) throw new Error('tile not admitted');
   return url;
+}
+
+export interface PresentedScore {
+  withheld: boolean;
+  score?: number;
+  components?: {
+    p_unobstructed: number;
+    regime_fit: number;
+    nadir_proximity: number;
+    priority_weight: number;
+    tle_freshness: number;
+  };
+}
+
+export function presentedScore(pass: {
+  score?: number;
+  score_withheld?: boolean;
+  score_components?: PresentedScore['components'];
+  cloud_source?: string;
+  lightning_source?: string;
+}): PresentedScore {
+  if (hostKind() === 'ios' && (
+    pass.score_withheld === true
+    || restrictedCloudSource(pass.cloud_source)
+    || pass.lightning_source === 'blitzortung'
+  )) {
+    return { withheld: true };
+  }
+  return { withheld: false, score: pass.score, components: pass.score_components };
 }
 
 export function restrictedCloudSource(source: string | undefined): boolean {

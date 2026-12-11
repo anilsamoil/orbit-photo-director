@@ -52,7 +52,7 @@ while IFS= read -r FILE; do
     --cache-control "public, max-age=3600, immutable" \
     --remote >/dev/null 2>&1
   COUNT=$((COUNT + 1))
-done < <(find "$V_DIR" -type f)
+done < <(find "$V_DIR" -type f ! -path '*/private/*' ! -name 'ios_passes_*.json')
 echo "==> Uploaded $COUNT version artifacts"
 
 # 2. Atomic pointer flip: copy manifest.json LAST.

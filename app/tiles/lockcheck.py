@@ -21,8 +21,14 @@ def check_lock(
     catalogue_path: Path | None = None,
     pins_path: Path | None = None,
 ) -> list[str]:
-    if _through_symlink(lock_path) or (pins_path is not None and _through_symlink(pins_path)):
+    if pins_path is None:
+        return ["unpinned-source"]
+    if _through_symlink(lock_path) or _through_symlink(pins_path) or (
+        catalogue_path is not None and _through_symlink(catalogue_path)
+    ):
         return ["symlink"]
+    if lock_path.absolute() == pins_path.absolute():
+        return ["unpinned-source"]
     if not lock_path.is_file():
         return ["missing-lock"]
     reviewed = _reviewed_pins(pins_path)
@@ -146,12 +152,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path("frontend/src/host/tile-layers.json"),
     )
-    parser.add_argument(
-        "--pins",
-        type=Path,
-        default=Path("app/tiles/reviewed-source-pins.json"),
-    )
+    parser.add_argument("--pins", type=Path, default=None)
     args = parser.parse_args(argv)
+    if args.pins is None:
+        print("unpinned-source", file=sys.stderr)
+        return 1
     errors = check_lock(args.lock, args.catalogue, args.pins)
     for error in errors:
         print(error, file=sys.stderr)
@@ -160,9 +165,13 @@ def main(argv: list[str] | None = None) -> int:
 
 def _through_symlink(path: Path) -> bool:
     cursor = path
-    if cursor.is_symlink() or cursor.parent.is_symlink():
-        return True
-    return False
+    while True:
+        if cursor.is_symlink():
+            return True
+        parent = cursor.parent
+        if parent == cursor:
+            return False
+        cursor = parent
 
 
 def _relative_symlink(root: Path, relative: str) -> bool:

@@ -66,6 +66,7 @@ export function makeFixture(tle) {
   };
   const values = {
     passes: [pass], top5: [pass], top_24h: [{ ...pass, target_id: 'g1-later', closest_approach: iso(120 * 60_000) }],
+    ios_passes: [pass, { ...pass, target_id: 'g1-later', closest_approach: iso(120 * 60_000) }],
     targets: [{ id: pass.target_id, name: pass.target_name, geom: { type: 'point', lat: 28, lon: -97 }, regime: 'day', priority: 3 }],
     track: {
       iss_polynomial: { start: iso(-60_000), duration_seconds: 14_400, lat_coeffs: [-0.001, 28], lon_coeffs: [0.012, -97], polynomial_order: 1 },

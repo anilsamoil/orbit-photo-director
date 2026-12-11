@@ -15,9 +15,9 @@ def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
 
 
 def test_profile_plans_stay_off_the_public_artifact_path() -> None:
-    path = profile_plan_path(Path("out"), "jack")
-    assert path.as_posix() == "out/private/jack/ios_passes.json"
-    assert "v/" not in path.as_posix()
+    path = profile_plan_path(Path("out"), "20241017T120000Z", "jack")
+    assert path.as_posix() == "out/v/20241017T120000Z/private/jack/ios_passes.json"
+    assert path.as_posix().endswith("/private/jack/ios_passes.json")
     assert authorize_profile_plan("jack", "chris") is False
     assert authorize_profile_plan("jack", "jack") is True
     assert authorize_profile_plan(None, "jack") is False

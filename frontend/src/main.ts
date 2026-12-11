@@ -609,6 +609,7 @@ function renderQueue(): void {
     cards.replaceChildren();
     empty.textContent = 'The complete pass list is unavailable.';
     empty.hidden = false;
+    renderUpcoming(now, stale);
     return;
   }
   const pool = hostKind() === 'ios' ? iosQueue ?? [] : currentTop5;
