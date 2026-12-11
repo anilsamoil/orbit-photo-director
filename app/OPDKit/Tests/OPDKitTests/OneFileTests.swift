@@ -1163,26 +1163,22 @@ func sweepDuringTheSidecarWriteKeepsTheTemp() async throws {
     account: account,
     profile: profile
   )
-  let releaseWriter = DispatchSemaphore(value: 0)
-  let waiting = Mutex(false)
+  let once = Mutex(false)
+  let busy = Mutex(false)
   opened.root.probe.set { event in
-    if case .bytes(let path) = event, path.contains("/diagnostic."), !waiting.withLock({ $0 }) {
-      waiting.withLock { $0 = true }
-      releaseWriter.wait()
+    if case .bytes(let path) = event, path.contains("/diagnostic."), !once.withLock({ $0 }) {
+      once.withLock { $0 = true }
+      let release = DispatchSemaphore(value: 0)
+      DispatchQueue.global().async {
+        if opened.root.lockIsBusy("authorization") { busy.withLock { $0 = true } }
+        release.signal()
+      }
+      release.wait()
     }
   }
   let syncing = Task { try await engine.sync(.timer) }
-  var busy = false
-  for _ in 0..<50 {
-    if waiting.withLock({ $0 }) && opened.root.lockIsBusy("authorization") {
-      busy = true
-      break
-    }
-    try await Task.sleep(for: .milliseconds(20))
-  }
-  #expect(busy)
-  releaseWriter.signal()
   #expect(try await syncing.value == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(busy.withLock { $0 })
 }
 
 @Test("a failed trash deletion keeps the journal destination for the retry")
@@ -2426,7 +2422,9 @@ func directoryReplacedAfterVerificationIsNotDeleted() async throws {
   opened.root.probe.set { event in
     if case .beforeRemove(let path) = event, path == destination, !replaced.withLock({ $0 }) {
       replaced.withLock { $0 = true }
-      try opened.root.remove(destination)
+      let from = opened.url.appendingPathComponent(destination)
+      let aside = opened.url.appendingPathComponent("\(destination)-aside")
+      try FileManager.default.moveItem(at: from, to: aside)
       try opened.root.write(Data("replacement".utf8), to: "\(destination)/kept.txt")
     }
   }
