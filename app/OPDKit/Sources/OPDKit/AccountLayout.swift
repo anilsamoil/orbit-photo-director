@@ -57,6 +57,10 @@ public enum AccountLayout {
     "trash/\(name)"
   }
 
+  static func pathToken(_ value: String) -> String {
+    String(SHA256.hex(of: Data(value.utf8)).prefix(32))
+  }
+
   static func outcome(
     _ account: AccountID,
     kind: String,
@@ -65,7 +69,14 @@ public enum AccountLayout {
     profile: String,
     revision: String
   ) -> String {
-    "\(accountDirectory(account))/\(encode(kind)).\(encode(installation)).\(generation).\(encode(profile)).\(encode(revision)).json"
+    let name = "\(pathToken(kind)).\(pathToken(installation)).\(generation).\(pathToken(profile)).\(pathToken(revision)).json"
+    return "\(accountDirectory(account))/\(name)"
+  }
+
+  static func sessionOwner() -> String { "authorization/session" }
+
+  static func planTransition(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/.plan-transition"
   }
 
   static func diagnostic(_ account: AccountID) -> String {
