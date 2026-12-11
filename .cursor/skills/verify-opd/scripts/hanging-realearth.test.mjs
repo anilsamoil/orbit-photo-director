@@ -199,6 +199,11 @@ test('stock full Map drive passes while RealEarth requests remain pending', { ti
     assert.ok(handoff.products.length > 0 && handoff.pendingBefore.length > 0, `designated handoff is empty ${JSON.stringify(handoff)}`);
     const pinned = handoff.pendingBefore.filter((entry) => entry.product === requests.pinnedProduct && handoff.pendingAfter.some((later) => later.id === entry.id));
     assert.ok(pinned.length > 0, `pinned request did not bracket the active-source read ${JSON.stringify(handoff)}`);
+    const stayed = handoff.pendingBefore.filter((entry) => handoff.pendingAfter.some((later) => later.id === entry.id));
+    const stayedProducts = [...new Set(stayed.map((entry) => entry.product))].sort();
+    const active = [...new Set(handoff.products)].sort();
+    const overlap = active.filter((product) => stayedProducts.includes(product)).sort();
+    assert.deepEqual(overlap, stayedProducts, `handoff overlap ${JSON.stringify(handoff)}`);
     assert.equal(result.signal, null, 'the drive must exit itself');
     assert.equal(result.code, 0, `stock drive must pass with hanging RealEarth tiles\n${result.output}`);
   } finally {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -333,12 +333,22 @@ async function runBlackhole(page, origin) {
   console.log(`gibs ir blackhole ${surface} missed map-ready for 45s`);
 }
 
+function chromiumLaunchOptions() {
+  const override = process.env.OPD_VERIFY_CHROME;
+  if (typeof override !== 'string' || override.length === 0) return {};
+  try {
+    if (!statSync(override).isFile()) return {};
+    accessSync(override, constants.X_OK);
+  } catch {
+    return {};
+  }
+  return { executablePath: override };
+}
+
 const served = await serveSnap();
 let browser;
 try {
-  const chromeOverride = process.env.OPD_VERIFY_CHROME;
-  const chromiumOptions = chromeOverride && existsSync(chromeOverride) ? { executablePath: chromeOverride } : {};
-  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch(chromiumOptions);
+  browser = spec.engine === 'webkit' ? await webkit.launch() : await chromium.launch(chromiumLaunchOptions());
   installGibsRoute(browser, served.url);
   if (probe === 'blackhole') control.policy = 'blackhole';
   const context = await browser.newContext(contextOptions());
