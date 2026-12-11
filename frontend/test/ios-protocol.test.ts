@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const registered: unknown[][] = vi.hoisted(() => []);
-const constructed: { transformRequest?: (url: string, kind?: string) => Promise<{ url: string; cache?: RequestCache }> }[] = vi.hoisted(() => []);
+const constructed: {
+  style?: { sources?: Record<string, { data?: string }> };
+  transformRequest?: (url: string, kind?: string) => Promise<{ url: string; cache?: RequestCache }>;
+}[] = vi.hoisted(() => []);
 
 vi.mock('maplibre-gl', async (importOriginal) => {
   const actual = await importOriginal<typeof import('maplibre-gl')>();
@@ -9,19 +12,29 @@ vi.mock('maplibre-gl', async (importOriginal) => {
     ...actual,
     addProtocol: (name: string, loader: unknown) => { registered.push([name, loader]); },
     Map: class {
-      constructor(options: { transformRequest?: (url: string, kind?: string) => Promise<{ url: string; cache?: RequestCache }> }) {
+      constructor(options: {
+        style?: { sources?: Record<string, { data?: string }> };
+        transformRequest?: (url: string, kind?: string) => Promise<{ url: string; cache?: RequestCache }>;
+      }) {
         constructed.push(options);
       }
-      addControl(): void { throw new Error('halt after registration'); }
+      addControl(): void {}
       on(): void {}
       once(): void {}
+      dragRotate = { disable() {} };
+      touchZoomRotate = { disableRotation() {} };
+      resize(): void {}
+      isStyleLoaded(): boolean { return false; }
+      getCanvas(): HTMLCanvasElement { return document.createElement('canvas'); }
+      getContainer(): HTMLElement { return document.createElement('div'); }
     },
   };
 });
 
+import { buildStyle } from '../src/map';
 import { createVendorMap, sessionTileProtocol } from '../src/map/adapters/maplibre';
-import { INSET_GLYPH_RANGE } from '../src/map/adapters/maplibre/track-inset';
-import { catalogueTileTemplate, iosMapRequest, layerById, loadIosTile } from '../src/host/catalogue';
+import { createTrackInset, INSET_GLYPH_RANGE } from '../src/map/adapters/maplibre/track-inset';
+import { layerById } from '../src/host/catalogue';
 
 const NOW = Date.parse('2024-10-17T12:00:00Z');
 
@@ -35,51 +48,85 @@ afterEach(() => {
 });
 
 describe('registered session protocol', () => {
-  it('requests the inset glyph and coastline paths unchanged', async () => {
+  it('fetches the inset glyph and asks the map for the coastline', async () => {
     ios();
-    expect(await iosMapRequest(INSET_GLYPH_RANGE, 'Glyphs', 'ios')).toEqual({ url: INSET_GLYPH_RANGE });
-    expect(await iosMapRequest(catalogueTileTemplate('natural-earth-lines-labels'), 'Source', 'ios')).toEqual({
-      url: '/ne_110m_coastline.geojson',
+    registered.length = 0;
+    constructed.length = 0;
+    const fetches: string[] = [];
+    vi.stubGlobal('fetch', (async (url: string) => {
+      fetches.push(String(url));
+      return new Response(new Uint8Array(10001));
+    }) as unknown as typeof fetch);
+    createTrackInset(document.createElement('div'), document.createElement('div'));
+    expect(fetches).toContain(INSET_GLYPH_RANGE);
+    const style = buildStyle('2024-10-16');
+    createVendorMap({
+      container: document.createElement('div'),
+      style,
+      camera: { center: [0, 0], zoom: 2 },
     });
+    const coastline = constructed.at(-1)?.style?.sources?.['ne-coastline']?.data;
+    expect(coastline).toBe('/ne_110m_coastline.geojson');
+    const transform = constructed.at(-1)?.transformRequest;
+    expect(transform).toBeTypeOf('function');
+    expect((await transform!(coastline!, 'Source')).url).toBe('/ne_110m_coastline.geojson');
   });
 
-  it('serves GOES bytes through the map protocol and refetches Esri', async () => {
+  it('serves GOES and Esri through the registered map protocol', async () => {
     ios();
-    const container = document.createElement('div');
-    expect(() => createVendorMap({
-      container,
-      style: { version: 8, sources: {}, layers: [] } as never,
+    constructed.length = 0;
+    createVendorMap({
+      container: document.createElement('div'),
+      style: buildStyle('2024-10-16'),
       camera: { center: [0, 0], zoom: 2 },
-    })).toThrow(/halt after registration/);
+    });
     expect(registered).toContainEqual(['opdtile', sessionTileProtocol]);
-    const goes = layerById('gibs-goes-east-ir')!.url!
-      .replace('{z}', '3').replace('{x}', '0').replace('{y}', '0').replace('{time}', '2024-10-17T00_00');
+    const handler = registered.find((row) => row[0] === 'opdtile')?.[1] as typeof sessionTileProtocol;
+    const transform = constructed.at(-1)?.transformRequest;
+    const tile = (template: string, x: string) => template.replace('{z}', '4').replace('{x}', x).replace('{y}', '0').replace('{time}', '2024-10-17T00_00');
+    const goes = tile(layerById('gibs-goes-east-ir')!.url!, '0');
     const esri = layerById('esri-world-imagery')!.url!.replace('{z}', '3').replace('{y}', '2').replace('{x}', '1');
-    const transform = constructed[0]?.transformRequest;
-    expect(transform).toBeTypeOf('function');
     expect((await transform!(goes, 'Tile')).url).toBe(`opdtile://${encodeURIComponent(goes)}`);
     expect((await transform!(esri, 'Tile')).cache).toBe('no-store');
     const fetches: string[] = [];
+    let releaseFetch: (() => void) | null = null;
     const fetchImpl = (async (url: string, init?: RequestInit) => {
-      if (init?.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       fetches.push(String(url));
+      if (init?.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      const pending = releaseFetch;
+      if (pending) {
+        releaseFetch = null;
+        await new Promise<void>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+        });
+      }
       return { ok: true, blob: async () => new Blob([String(url)]) };
     }) as unknown as typeof fetch;
     vi.stubGlobal('fetch', fetchImpl);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
-    const first = await sessionTileProtocol({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
-    const second = await sessionTileProtocol({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    const first = await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    const second = await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
     expect(new TextDecoder().decode(first.data)).toBe(goes);
     expect(second.data.byteLength).toBe(first.data.byteLength);
     expect(fetches.filter((url) => url === goes)).toEqual([goes]);
     vi.spyOn(Date, 'now').mockReturnValue(NOW + 31 * 60 * 1000);
-    await sessionTileProtocol({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
     expect(fetches.filter((url) => url === goes)).toEqual([goes, goes]);
-    await loadIosTile(esri, 'ios', fetchImpl, NOW);
-    await loadIosTile(esri, 'ios', fetchImpl, NOW + 1);
+    for (let index = 1; index <= 8; index += 1) {
+      const url = tile(layerById('gibs-goes-east-ir')!.url!, String(index));
+      await handler({ url: `opdtile://${encodeURIComponent(url)}` }, new AbortController());
+    }
+    const before = fetches.filter((url) => url === goes).length;
+    await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    expect(fetches.filter((url) => url === goes).length).toBe(before + 1);
+    await handler({ url: (await transform!(esri, 'Tile')).url }, new AbortController());
+    await handler({ url: (await transform!(esri, 'Tile')).url }, new AbortController());
     expect(fetches.filter((url) => url === esri)).toEqual([esri, esri]);
+    releaseFetch = () => {};
     const controller = new AbortController();
+    const pending = handler({ url: `opdtile://${encodeURIComponent(tile(layerById('gibs-goes-east-ir')!.url!, '9'))}` }, controller);
+    await vi.waitFor(() => expect(fetches.some((url) => url.includes('/9'))).toBe(true));
     controller.abort();
-    await expect(sessionTileProtocol({ url: `opdtile://${encodeURIComponent(goes)}` }, controller)).rejects.toThrow(/aborted/i);
+    await expect(pending).rejects.toThrow(/aborted/i);
   });
 });

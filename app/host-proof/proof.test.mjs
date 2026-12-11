@@ -23,10 +23,8 @@ test('fixture artifacts carry matching lengths and SHA-256 digests', () => {
   assert.equal(accountPlan.path, 'v/g1/private/g1-fixture/ios_passes.json');
   const passes = JSON.parse(files[`/${accountPlan.path}`]);
   const now = Date.parse('2026-11-10T00:30:00Z');
-  const near = passes.filter((row) => Date.parse(row.closest_approach) - now <= 90 * 60_000);
-  const later = passes.filter((row) => Date.parse(row.closest_approach) - now > 90 * 60_000);
-  assert.deepEqual(near.map((row) => row.target_id), ['g1-account']);
-  assert.deepEqual(later.map((row) => row.target_id), ['g1-account-later']);
+  assert.deepEqual(passes.map((row) => row.target_id), ['g1-account', 'g1-account-later']);
+  assert.deepEqual(passes.map((row) => Date.parse(row.closest_approach) - now <= 90 * 60_000), [true, false]);
   const ranked = ['/v/g1/ios_passes.json', '/v/g1/top5.json', '/v/g1/top_24h.json', '/v/g1/passes.json']
     .flatMap((path) => JSON.parse(files[path]).map((row) => row.target_id));
   assert.equal(ranked.includes('g1-account'), false);

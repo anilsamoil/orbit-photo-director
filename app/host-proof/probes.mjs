@@ -559,8 +559,17 @@ export function createProof({ rawFetch, tile, workers, localTiles, offline, fixt
       },
     },
     6: {
-      timeoutMs: 15_000,
+      timeoutMs: 60_000,
       async run() {
+        if (proof.expectsAccountPlan) {
+          await proof.fixtureReady;
+          const plan = proof.fixtureEvidence?.accountPlan;
+          requireValue(plan?.path === '/v/g1/private/g1-fixture/ios_passes.json', 'Private plan request was not recorded');
+          requireValue(plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+          requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+          requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+          requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
+        }
         const plugin = native();
         const verbs = [];
         for (const request of BRIDGE_REQUESTS) {

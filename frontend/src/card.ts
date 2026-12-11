@@ -3,7 +3,8 @@ import {
   appendPointCredit,
   hostKind,
   pointCredit,
-  presentedScore,
+  noObservationSource,
+  readScoreState,
   restrictedCloudSource,
   showLightningSource,
   surfaceCredit,
@@ -213,7 +214,7 @@ export function renderCard(
   const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(p.cloud_source);
   if (hideRestrictedCloud) {
     meta.appendChild(makeTag('obs-noobs', 'cloud withheld'));
-  } else if (isNoObservationSource(p.cloud_source)) {
+  } else if (noObservationSource(p.cloud_source)) {
     // Tell the user the cloud score is a placeholder, not a real measurement.
     meta.appendChild(makeTag('obs-noobs', 'no cloud obs'));
   } else if (p.sample_time) {
@@ -240,14 +241,14 @@ export function renderCard(
     }
   }
 
-  const shown = p.scoreState ?? presentedScore(p);
+  const shown = readScoreState(p);
   const score = shown.kind === 'withheld'
     ? makeTag('obs-noobs', 'score withheld')
     : shown.kind === 'missing'
       ? makeTag('obs-noobs', 'score unavailable')
-      : shown.components
-        ? renderScoreWithBreakdown(p)
-        : renderScoreValue(shown.score);
+      : shown.kind === 'available' && p.score_components && p.p_unobstructed !== undefined
+        ? renderScoreWithBreakdown({ ...p, score: shown.score })
+        : renderScoreValue(shown.kind === 'available' ? shown.score : 0);
 
   // v2 — 🌍 CEO zoom imagery button (Jack feedback 2026-05-27). v3.2
   // (Anil 2026-05-26) — offered on EVERY card, not just personal targets:
@@ -470,21 +471,6 @@ function obstructionClass(c: string): string {
   if (c === 'cloudy') return 'obs-cloudy';
   if (c === 'sun-glint risk') return 'obs-glint';
   return '';
-}
-
-const NO_OBSERVATION_SOURCES = new Set([
-  'combined-no-coverage',
-  'gibs-no-obs',
-  'gibs-nodata',
-  'geo-ir-no-coverage',
-  'geo-ir-nodata',
-  'himawari-no-coverage',
-  'himawari-night',
-  'mock',
-]);
-
-function isNoObservationSource(source: string): boolean {
-  return NO_OBSERVATION_SOURCES.has(source);
 }
 
 /** Render the launch's NET (No Earlier Than) window half-width as a

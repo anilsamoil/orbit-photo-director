@@ -57,6 +57,9 @@ export interface PassEntry {
   target_priority: number;
   target_lat: number;
   target_lon: number;
+  /** `public-catalog` is stamped only on the canonical plan. A profile plan
+   *  uses `account`, including a same-id override of a public target. */
+  provenance?: 'public-catalog' | 'account';
   /** Curated target category (e.g. 'big-terrain', 'volcano'). Drives the
    *  golden-hour condition row (Unit 4). Absent on personal/launch targets. */
   category?: string;

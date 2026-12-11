@@ -410,6 +410,12 @@ function stripPrivatePlanDescriptors(raw: string): string {
   }
 }
 
+async function projectedEtag(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `"${hex}"`;
+}
+
 async function handleStatic(pathname: string, env: Env): Promise<Response> {
   const key = pathToKey(pathname);
   // Defense-in-depth: never serve internal calibration prefixes from the SITE bucket
@@ -434,7 +440,7 @@ async function handleStatic(pathname: string, env: Env): Promise<Response> {
       headers: {
         'content-type': 'application/json',
         'cache-control': cacheControlFor(key, obj.httpMetadata?.cacheControl),
-        etag: obj.httpEtag,
+        etag: await projectedEtag(text),
       },
     });
   }

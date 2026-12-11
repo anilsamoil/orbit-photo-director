@@ -9,10 +9,12 @@ const offline = {
   policy: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? null,
   serviceWorkerControlled: null,
   fixtureResponses: 0, deniedFetches: 0, blockedResources: 0,
+  served: [],
 };
 const local = new URL(location.href);
 const renderersEnabled = globalThis.__opdG1RenderersDisabled !== true;
 const proof = createProof({ rawFetch, tile, workers, localTiles, offline, fixture, renderersEnabled });
+proof.expectsAccountPlan = true;
 window.__opdG1 = proof;
 
 async function fixtureFetch(input, init) {
@@ -24,6 +26,7 @@ async function fixtureFetch(input, init) {
     const body = fixture.files[url.pathname];
     if (Object.hasOwn(fixture.files, url.pathname)) {
       offline.fixtureResponses++;
+      offline.served.push(url.pathname);
       return new Response(body, { headers: { 'content-type': 'application/json' } });
     }
     if (/^\/(assets|fonts|glyphs)\//.test(url.pathname) || url.pathname === '/ne_110m_coastline.geojson') {
@@ -103,15 +106,37 @@ proof.fixtureReady = withDeadline(async () => {
     const active = main.getCurrentManifest();
     return active?.version === 'g1-fixture' && active;
   }, 'active fixture plan');
+  const accountPath = '/v/g1/private/g1-fixture/ios_passes.json';
+  await waitFor(() => offline.served.includes(accountPath), 'private account plan request');
   const card = await waitFor(() => {
     const name = document.querySelector('#cards [data-target-id="g1-account"] .card-name')?.textContent;
     return name === 'Account proof target' && name;
   }, 'fixture queue card');
+  const upcoming = await waitFor(() => {
+    const name = document.querySelector('#upcoming-cards [data-target-id="g1-account-later"] .card-name')?.textContent;
+    return name === 'Account later target' && name;
+  }, 'fixture upcoming card');
+  if (document.querySelector('#cards [data-target-id="g1-account-later"]')) {
+    throw new Error('later account row is in Queue');
+  }
+  const encoded = new TextEncoder().encode(fixture.files[accountPath]);
+  const digestBytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoded));
+  const digest = Array.from(digestBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const expectedDigest = manifest.artifacts.profiles['g1-fixture'].ios_passes.sha256;
+  if (digest !== expectedDigest) throw new Error('private plan digest does not match the descriptor');
   proof.fixtureEvidence = {
     version: manifest.version,
     generatedAt: manifest.generated_at,
     trackSHA256: manifest.artifacts.track.sha256,
     queueCard: card,
+    accountPlan: {
+      path: accountPath,
+      digest,
+      expectedDigest,
+      queueCard: card,
+      laterInQueue: false,
+      upcomingCard: upcoming,
+    },
   };
   if (recoveredTab === 'tab-iss') {
     await waitFor(() => proof.state().tab === recoveredTab, 'restored ISS tab');

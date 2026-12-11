@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderCard } from '../card';
 import { buildTargetPopupContent, patchPopupWeather } from '../map/features/targets/popup';
-import { readScoreState, targetPinProperties } from '../map/features/targets';
+import { pickTargetAtTap, readScoreState, targetPinProperties } from '../map/features/targets';
 import { publicPrefetchPasses } from '../tile-precache';
 import type { PassEntry } from '../types';
 import {
@@ -53,6 +53,8 @@ describe('score states', () => {
     expect(targetPinProperties(withheld, true).scoreState.kind).toBe('withheld');
     expect('score' in targetPinProperties(withheld, true)).toBe(false);
     expect(targetPinProperties(missing, true).scoreState.kind).toBe('missing');
+    expect(targetPinProperties(missing, true).cloud_fraction).toBe(12);
+    expect(targetPinProperties(missing, true).score_missing).toBe(true);
     expect(targetPinProperties(available, true).score).toBe(64);
     const popup = (state: typeof available) => buildTargetPopupContent({
       target_name: 'Tokyo', has_pass: true, cloud_fraction: 12, cloud_source: 'gibs', scoreState: state.scoreState,
@@ -62,6 +64,16 @@ describe('score states', () => {
     expect(popup(missing)).toContain('score unavailable');
     expect(readScoreState({ scoreState: { kind: 'available' } }).kind).toBe('missing');
     expect(readScoreState({ scoreState: { kind: 'available', score: 12 } })).toMatchObject({ kind: 'available', score: 12 });
+    expect(readScoreState({ score: 72 })).toMatchObject({ kind: 'available', score: 72 });
+    expect(readScoreState({ score: 72, score_withheld: true }).kind).toBe('withheld');
+    expect(readScoreState({ score: 72, scoreState: null }).kind).toBe('missing');
+    expect(readScoreState({ score: 72, scoreState: { kind: 'unknown' } }).kind).toBe('missing');
+    expect(readScoreState({ score: 72, scoreState: { kind: 'available', score: '72' } }).kind).toBe('missing');
+    const legacy = renderCard(pass({ score: 72 }), NOW, false, () => undefined);
+    expect(legacy.textContent).toContain('72');
+    const withheldCard = renderCard({ ...pass({ score: 72 }), score_withheld: true }, NOW, false, () => undefined);
+    expect(withheldCard.textContent).toContain('score withheld');
+    expect(withheldCard.textContent).not.toContain('72');
   });
 
   it('keeps an allowed cloud sample when only Blitzortung withholds the score', () => {
@@ -113,8 +125,35 @@ describe('sampler credits', () => {
     patchPopupWeather(live, null, { has_pass: true, cloud_fraction: 50, cloud_source: 'gibs-no-obs' });
     expect(live.textContent).toContain('Cloud: no observation');
     expect(live.textContent).not.toContain('at pass 50%');
+    const hit = pickTargetAtTap([{
+      properties: {
+        target_id: 'goes-east', target_name: 'East', has_pass: true, score: 72,
+        cloud_fraction: 22, cloud_source: 'geo-ir-goes-e',
+      },
+      geometry: { type: 'Point', coordinates: [5, 5] },
+    }], { x: 5, y: 5 }, (point) => ({ x: point[0], y: point[1] }));
+    const tapped = buildTargetPopupContent(hit!.props, NOW);
+    expect(tapped.textContent).toContain('NASA GIBS');
+    expect(tapped.textContent).toContain('GOES-East');
     expect(layerById('gibs-goes-east-ir')?.attribution).toContain('NASA GIBS');
     expect(catalogueTileTemplate('natural-earth-lines-labels')).toBe('/ne_110m_coastline.geojson');
+  });
+
+  it('keeps the at-pass state after a live weather reading', () => {
+    ios();
+    const sources = ['geo-ir-goes-e', 'geo-ir-goes-w', 'gibs', 'gfs-forecast', 'gibs-no-obs', 'mock', 'himawari-night'];
+    for (const source of sources) {
+      const props = {
+        target_name: source, has_pass: true, cloud_fraction: 22, cloud_source: source,
+        scoreState: { kind: 'available' as const, score: 50 },
+      };
+      const body = buildTargetPopupContent(props, NOW);
+      const gap = source === 'gibs-no-obs' || source === 'mock' || source === 'himawari-night';
+      expect(body.textContent).toContain(gap ? 'Cloud: no observation' : 'at pass 22%');
+      patchPopupWeather(body, 15, props);
+      expect(body.textContent).toContain('now 15%');
+      expect(body.textContent).toContain(gap ? 'no observation' : 'at pass 22%');
+    }
   });
 });
 
@@ -127,12 +166,14 @@ describe('catalogue prefetch', () => {
       { id: 'delta', geom: { lat: 13, lon: 23 } },
     ];
     const rows = [
-      pass({ target_id: 'alpha', target_lat: 44, target_lon: 55 }),
-      pass({ target_id: 'personal:me', target_lat: 10, target_lon: 20 }),
-      pass({ target_id: 'beta', target_lat: 11, target_lon: 21 }),
+      pass({ target_id: 'alpha', target_lat: 44, target_lon: 55, provenance: 'public-catalog' }),
+      pass({ target_id: 'personal:me', target_lat: 10, target_lon: 20, provenance: 'public-catalog' }),
+      pass({ target_id: 'beta', target_lat: 11, target_lon: 21, provenance: 'public-catalog' }),
+      pass({ target_id: 'beta', target_lat: 11, target_lon: 21, provenance: 'account' }),
       pass({ target_id: 'unlisted', target_lat: 1, target_lon: 2 }),
-      pass({ target_id: 'gamma', target_lat: 12, target_lon: 22 }),
-      pass({ target_id: 'delta', target_lat: 13, target_lon: 23 }),
+      pass({ target_id: 'gamma', target_lat: Number.NaN, target_lon: 22, provenance: 'public-catalog' }),
+      pass({ target_id: 'gamma', target_lat: 12, target_lon: 22, provenance: 'public-catalog' }),
+      pass({ target_id: 'delta', target_lat: 13, target_lon: 23, provenance: 'public-catalog' }),
     ];
     const admitted = publicPrefetchPasses(rows, catalog, 2);
     expect(admitted.map((row) => row.target_id)).toEqual(['beta', 'gamma']);

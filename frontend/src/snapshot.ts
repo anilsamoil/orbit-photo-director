@@ -3,6 +3,14 @@ import type { Manifest, PassEntry, Status, Track } from './types';
 import { getAccountProfile } from './profile-session';
 
 export const SNAPSHOT_KEY = 'opd-snapshot';
+export const IOS_POOL_KEY = 'opd-ios-pool';
+
+export interface IosPoolRecord {
+  version: string;
+  account: string;
+  state: 'ready' | 'empty' | 'unavailable';
+  passes?: PassEntry[];
+}
 
 function snapshotKey(): string {
   const account = getAccountProfile();
@@ -143,3 +151,42 @@ export function clearSnapshot(): void {
 
 /** @deprecated use clearSnapshot — kept for the existing test imports. */
 export const _clearSnapshotForTests = clearSnapshot;
+
+function poolKey(): string {
+  const account = getAccountProfile();
+  return account ? `${IOS_POOL_KEY}:${account.name}` : IOS_POOL_KEY;
+}
+
+/** The pass pool is stored on its own, so a ranked-artifact failure cannot
+ *  stamp an older track with the new manifest version. */
+export function saveIosPool(record: IosPoolRecord): boolean {
+  try {
+    localStorage.setItem(poolKey(), JSON.stringify(record));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readIosPool(): IosPoolRecord | null {
+  try {
+    const raw = localStorage.getItem(poolKey());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as IosPoolRecord;
+    if (!parsed || typeof parsed.version !== 'string' || typeof parsed.account !== 'string') return null;
+    if (parsed.state !== 'ready' && parsed.state !== 'empty' && parsed.state !== 'unavailable') return null;
+    if (parsed.state === 'ready' && !Array.isArray(parsed.passes)) return null;
+    if (parsed.state !== 'ready' && parsed.passes !== undefined && !Array.isArray(parsed.passes)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** A stored pool is usable only for this account, and only when it is not
+ *  older than the manifest being restored. */
+export function applicableIosPool(manifestVersion: string, account: string): IosPoolRecord | null {
+  const pool = readIosPool();
+  if (!pool || pool.account !== account || pool.version < manifestVersion) return null;
+  return pool;
+}

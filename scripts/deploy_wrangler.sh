@@ -55,21 +55,21 @@ while IFS= read -r FILE; do
 done < <(find "$V_DIR" -type f ! -path '*/private/*' ! -name 'ios_passes_*.json')
 echo "==> Uploaded $COUNT version artifacts"
 
+PRIVATE_LIST=$(mktemp)
+if ! find "$V_DIR" -type f -path '*/private/*' -print > "$PRIVATE_LIST"; then
+  echo "ERROR: listing private plan bodies failed" >&2
+  exit 1
+fi
 while IFS= read -r FILE; do
+  [ -n "$FILE" ] || continue
   REL_PATH="protected/${FILE#$OUT_DIR/}"
   wrangler r2 object put "$BUCKET/$REL_PATH" \
     --file "$FILE" \
     --content-type "application/json" \
     --cache-control "private, no-store" \
     --remote >/dev/null 2>&1
-done < <(find "$V_DIR" -type f -path '*/private/*')
-if [ -f "$OUT_DIR/protected/manifest.json" ]; then
-  wrangler r2 object put "$BUCKET/protected/manifest.json" \
-    --file "$OUT_DIR/protected/manifest.json" \
-    --content-type "application/json" \
-    --cache-control "private, no-store" \
-    --remote >/dev/null 2>&1
-fi
+done < "$PRIVATE_LIST"
+rm -f "$PRIVATE_LIST"
 
 # 2. Atomic pointer flip: copy manifest.json LAST.
 #
@@ -80,22 +80,57 @@ fi
 # would 404 every client and trip their one-way session fallback. Strip
 # the key before flipping: clients gracefully stay on the observed layer
 # (locked A4) until an rclone deploy publishes the frames.
+echo "==> Verifying the protected pointer's declared bodies"
+OUT_DIR="$OUT_DIR" python3 - <<'PY'
+import json, os, sys
+out = os.environ["OUT_DIR"]
+pointer = os.path.join(out, "protected", "manifest.json")
+if not os.path.isfile(pointer):
+    print("ERROR: protected/manifest.json was not written", file=sys.stderr)
+    sys.exit(1)
+manifest = json.load(open(pointer))
+public = json.load(open(os.path.join(out, "manifest.json")))
+if manifest.get("version") != public.get("version"):
+    print("ERROR: protected pointer version does not match the public manifest", file=sys.stderr)
+    sys.exit(1)
+missing = []
+for block in (manifest.get("artifacts") or {}).get("profiles", {}).values():
+    described = block.get("ios_passes") if isinstance(block, dict) else None
+    if not isinstance(described, dict):
+        continue
+    path = os.path.join(out, str(described.get("path", "")))
+    if not os.path.isfile(path) or os.path.getsize(path) != described.get("bytes"):
+        missing.append(str(described.get("path")))
+if missing:
+    print("ERROR: protected bodies missing or incomplete: " + ", ".join(missing), file=sys.stderr)
+    sys.exit(1)
+PY
 MANIFEST_TO_FLIP="$OUT_DIR/manifest.json"
+PROTECTED_TO_FLIP="$OUT_DIR/protected/manifest.json"
 if python3 -c "import json,sys; sys.exit(0 if 'forecast_clouds' in json.load(open('$OUT_DIR/manifest.json')) else 1)" 2>/dev/null; then
-  echo "WARN: wrangler fallback cannot upload forecast cloud frames — stripping forecast_clouds from the published manifest (observed-layer fallback)" >&2
+  echo "WARN: wrangler fallback cannot upload forecast cloud frames — stripping forecast_clouds from both published manifests" >&2
   MANIFEST_TO_FLIP=$(mktemp)
-  python3 -c "
-import json
-m = json.load(open('$OUT_DIR/manifest.json'))
-m.pop('forecast_clouds', None)
-open('$MANIFEST_TO_FLIP', 'w').write(json.dumps(m, indent=2, sort_keys=True))
+  PROTECTED_TO_FLIP=$(mktemp)
+  OUT_DIR="$OUT_DIR" MANIFEST_TO_FLIP="$MANIFEST_TO_FLIP" PROTECTED_TO_FLIP="$PROTECTED_TO_FLIP" python3 -c "
+import json, os
+out = os.environ['OUT_DIR']
+public_dest, protected_dest = os.environ['MANIFEST_TO_FLIP'], os.environ['PROTECTED_TO_FLIP']
+for source, dest in (('manifest.json', public_dest), ('protected/manifest.json', protected_dest)):
+    manifest = json.load(open(os.path.join(out, source)))
+    manifest.pop('forecast_clouds', None)
+    open(dest, 'w').write(json.dumps(manifest, indent=2, sort_keys=True))
 "
 fi
-echo "==> Atomic flip: writing manifest.json"
+echo "==> Atomic flip: public manifest, then the protected pointer"
 wrangler r2 object put "$BUCKET/manifest.json" \
   --file "$MANIFEST_TO_FLIP" \
   --content-type "application/json" \
   --cache-control "public, max-age=10" \
+  --remote >/dev/null 2>&1
+wrangler r2 object put "$BUCKET/protected/manifest.json" \
+  --file "$PROTECTED_TO_FLIP" \
+  --content-type "application/json" \
+  --cache-control "private, no-store" \
   --remote >/dev/null 2>&1
 
 echo "==> Deploy complete. Live at https://map.astroanil.dev"

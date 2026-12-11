@@ -500,23 +500,10 @@ export class AccountGate {
   }
 
   private async chooseArtifact(admitted: Admission, key: string, version: string): Promise<'ok' | 'missing' | 'unavailable'> {
-    let object: R2ObjectBody | null = null;
-    try {
-      object = await this.env.SITE.get('protected/manifest.json') ?? await this.env.SITE.get('manifest.json');
-    } catch {
-      return 'unavailable';
-    }
-    if (!this.matches(admitted)) {
-      await cancelBody(object);
-      return 'missing';
-    }
-    let raw: unknown = null;
-    try {
-      raw = object ? await object.json() : null;
-    } catch {
-      return 'unavailable';
-    }
-    const projected = raw ? projectManifest(raw, [admitted.name]) : null;
+    const raw = await this.planManifest(admitted);
+    if (raw === 'unavailable') return 'unavailable';
+    if (raw === 'missing') return 'missing';
+    const projected = projectManifest(raw, [admitted.name]);
     if (!projected || projected.version !== version || !allowedPaths(projected).has(key)) return 'missing';
     return this.matches(admitted) ? 'ok' : 'missing';
   }
@@ -544,23 +531,9 @@ export class AccountGate {
   private async emitManifest(body: Record<string, unknown>): Promise<Response> {
     const admitted = this.transition(() => this.admitRelease(String(body.realm), String(body.deviceId), null));
     if (!admitted) return this.denial(404);
-    let object: R2ObjectBody | null = null;
-    try {
-      object = await this.env.SITE.get('protected/manifest.json') ?? await this.env.SITE.get('manifest.json');
-    } catch {
-      return this.denial(503);
-    }
-    if (!this.matches(admitted)) {
-      await cancelBody(object);
-      return this.denial(404);
-    }
-    let raw: unknown = null;
-    try {
-      raw = object ? await object.json() : null;
-    } catch {
-      return this.denial(503);
-    }
-    if (!raw || !this.matches(admitted)) return this.denial(404);
+    const raw = await this.planManifest(admitted);
+    if (raw === 'unavailable') return this.denial(503);
+    if (raw === 'missing' || !this.matches(admitted)) return this.denial(404);
     const projected = projectManifest(raw, [admitted.name]);
     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
@@ -595,7 +568,7 @@ export class AccountGate {
       } catch {
         return this.denial(503);
       }
-      if (!described?.httpEtag) return this.denial(404);
+      if (!described?.httpEtag || !this.matches(admitted)) return this.denial(404);
       return await this.describedResponse(inbound, described, null, admitted);
     }
     let object: R2ObjectBody | null;
@@ -604,11 +577,41 @@ export class AccountGate {
     } catch {
       return this.denial(503);
     }
-    if (!object?.httpEtag) {
+    if (!object?.httpEtag || !this.matches(admitted)) {
       await cancelBody(object);
       return this.denial(404);
     }
     return await this.describedResponse(inbound, object, object, admitted);
+  }
+
+  private async planManifest(admitted: Admission): Promise<unknown | 'missing' | 'unavailable'> {
+    let publicObject: R2ObjectBody | null = null;
+    let protectedObject: R2ObjectBody | null = null;
+    try {
+      publicObject = await this.env.SITE.get('manifest.json');
+      protectedObject = await this.env.SITE.get('protected/manifest.json');
+    } catch {
+      await cancelBody(publicObject);
+      await cancelBody(protectedObject);
+      return 'unavailable';
+    }
+    if (!this.matches(admitted)) {
+      await cancelBody(publicObject);
+      await cancelBody(protectedObject);
+      return 'missing';
+    }
+    let publicRaw: unknown = null;
+    let protectedRaw: unknown = null;
+    try {
+      publicRaw = publicObject ? await publicObject.json() : null;
+      protectedRaw = protectedObject ? await protectedObject.json() : null;
+    } catch {
+      return 'unavailable';
+    }
+    if (!this.matches(admitted)) return 'missing';
+    const publicVersion = manifestVersion(publicRaw);
+    if (protectedRaw && publicVersion !== null && manifestVersion(protectedRaw) === publicVersion) return protectedRaw;
+    return publicRaw ?? 'missing';
   }
 
   private async describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, admitted: Admission): Promise<Response> {
@@ -617,14 +620,24 @@ export class AccountGate {
     headers.set('etag', described.httpEtag);
     if (described.uploaded) headers.set('last-modified', httpDate(described.uploaded));
     const offered = inbound.get('if-none-match');
+    if (!this.matches(admitted)) {
+      await cancelBody(object);
+      return this.denial(404);
+    }
     if (offered !== null) {
       if (offered.length > 0 && weakMatch(offered, described.httpEtag)) {
         await cancelBody(object);
+        if (!this.matches(admitted)) return this.denial(404);
         return new Response(null, { status: 304, headers });
       }
     } else if (notModifiedSince(inbound.get('if-modified-since'), described.uploaded)) {
       await cancelBody(object);
+      if (!this.matches(admitted)) return this.denial(404);
       return new Response(null, { status: 304, headers });
+    }
+    if (!this.matches(admitted)) {
+      await cancelBody(object);
+      return this.denial(404);
     }
     if (!object) return new Response(null, { status: 200, headers });
     return new Response(this.guarded(readerFrom(object), admitted), { status: 200, headers });
@@ -722,6 +735,12 @@ function artifactEntry(value: unknown): value is { path: string; sha256: string;
   const record = value as Record<string, unknown>;
   return typeof record.path === 'string' && typeof record.sha256 === 'string' && typeof record.bytes === 'number'
     && Object.keys(record).every((key) => key === 'path' || key === 'sha256' || key === 'bytes');
+}
+
+function manifestVersion(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const version = (raw as { version?: unknown }).version;
+  return typeof version === 'string' ? version : null;
 }
 
 function projectManifest(raw: unknown, names: string[]): Record<string, unknown> | null {

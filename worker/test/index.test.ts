@@ -741,6 +741,26 @@ describe('handleStatic (R2 fallback)', () => {
     expect(head.status).toBe(200);
     expect(await head.text()).toBe('');
     expect(head.headers.get('content-type')).toContain('application/json');
+    expect(head.headers.get('etag')).toBe(read.headers.get('etag'));
+    await env.SITE.put('manifest.json', JSON.stringify({
+      version: 'v',
+      artifacts: {
+        profiles: {
+          jack: { ios_passes: { path: 'v/v/private/jack/ios_passes.json', sha256: 'ff', bytes: 9 } },
+          chris: { passes: { path: 'v/v/passes_chris.json', sha256: 'cd', bytes: 2 } },
+        },
+      },
+    }));
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ACCESS_EMAIL));
+    const emailKey = `email:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    env.ACCESS_PROFILE_GRANTS = JSON.stringify({ [emailKey]: [] });
+    const again = await fetchWorker(env, '/manifest.json');
+    const againHead = await fetchWorker(env, '/manifest.json', { method: 'HEAD' });
+    expect(await again.text()).toBe(body);
+    expect(again.headers.get('etag')).toBe(read.headers.get('etag'));
+    expect(againHead.headers.get('etag')).toBe(again.headers.get('etag'));
+    expect(await againHead.text()).toBe('');
+    expect(againHead.headers.get('etag')).not.toBe('"public-raw"');
   });
 
   it('refuses a versioned private plan on the public site route', async () => {

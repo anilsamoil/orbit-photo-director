@@ -1410,13 +1410,21 @@ def authorize_profile_plan(caller: str | None, requested: str) -> bool:
     return caller is not None and caller == requested
 
 
-def ios_candidate_passes(passes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Time-ordered ground passes. Score does not decide membership."""
+def ios_candidate_passes(
+    passes: list[dict[str, Any]], *, provenance: str = "public-catalog",
+) -> list[dict[str, Any]]:
+    """Time-ordered ground passes. Score does not decide membership.
+
+    ``provenance`` is stamped by the writer. The canonical plan uses
+    ``public-catalog``. A profile plan uses ``account``, so a same-id override
+    is not treated as the public catalogue row.
+    """
     ground = [
         p for p in passes
         if not p.get("launch") and not str(p.get("target_id", "")).startswith("launch:")
     ]
-    return sorted(ground, key=lambda p: p.get("closest_approach", ""))
+    ordered = sorted(ground, key=lambda p: p.get("closest_approach", ""))
+    return [{**p, "provenance": provenance} for p in ordered]
 
 
 def _write_view_artifacts(
@@ -1466,7 +1474,9 @@ def _write_view_artifacts(
     next_90 = _reserve_launch_slot_in_queue(
         next_90, launch_pass_entries, n, queue_horizon_minutes=90,
     )
-    ios_passes = ios_candidate_passes(all_passes)
+    ios_passes = ios_candidate_passes(
+        all_passes, provenance="account" if profile_name else "public-catalog",
+    )
 
     top25 = top_n(all_passes, DEFAULT_TOP_MAP)
 

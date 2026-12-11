@@ -306,6 +306,8 @@ export function publicPrefetchPasses(
   const seen = new Set<string>();
   const eligible: PassEntry[] = [];
   for (const pass of passes) {
+    if (pass.provenance !== 'public-catalog') continue;
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
     if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
     const row = byId.get(pass.target_id);
     const lat = row?.geom?.lat;

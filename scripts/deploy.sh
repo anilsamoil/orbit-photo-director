@@ -45,18 +45,21 @@ rclone copy "$OUT_DIR/v/" "$REMOTE/v/" \
   --header-upload "Cache-Control: public, max-age=3600, immutable" \
   $VERBOSE_FLAG
 
-echo "==> Uploading private plan bodies to protected storage"
+echo "==> Uploading the current version's private plan bodies"
+VERSION=$(python3 -c "import json; print(json.load(open('$OUT_DIR/manifest.json'))['version'])")
+PRIVATE_LIST=$(mktemp)
+if ! find "$OUT_DIR/v/$VERSION" -type f -path '*/private/*' -print > "$PRIVATE_LIST"; then
+  echo "ERROR: listing private plan bodies failed" >&2
+  exit 1
+fi
 while IFS= read -r FILE; do
+  [ -n "$FILE" ] || continue
   REL_PATH="${FILE#$OUT_DIR/}"
   rclone copyto "$FILE" "$REMOTE/protected/$REL_PATH" \
     --header-upload "Cache-Control: private, no-store" \
     $VERBOSE_FLAG
-done < <(find "$OUT_DIR/v" -type f -path '*/private/*' 2>/dev/null || true)
-if [ -f "$OUT_DIR/protected/manifest.json" ]; then
-  rclone copyto "$OUT_DIR/protected/manifest.json" "$REMOTE/protected/manifest.json" \
-    --header-upload "Cache-Control: private, no-store" \
-    $VERBOSE_FLAG
-fi
+done < "$PRIVATE_LIST"
+rm -f "$PRIVATE_LIST"
 
 # V4-P2 forecast cloud frames (additive copy BEFORE the manifest flip, same
 # rationale as /v/: the manifest must never reference a frame set that isn't
@@ -75,9 +78,38 @@ if [ -n "$FCST_PREFIX" ] && [ -d "$OUT_DIR/$FCST_PREFIX" ]; then
     $VERBOSE_FLAG
 fi
 
-echo "==> Atomic pointer flip: copying manifest.json LAST"
+echo "==> Verifying the protected pointer's declared bodies"
+OUT_DIR="$OUT_DIR" python3 - <<'PY'
+import json, os, sys
+out = os.environ["OUT_DIR"]
+pointer = os.path.join(out, "protected", "manifest.json")
+if not os.path.isfile(pointer):
+    print("ERROR: protected/manifest.json was not written", file=sys.stderr)
+    sys.exit(1)
+manifest = json.load(open(pointer))
+public = json.load(open(os.path.join(out, "manifest.json")))
+if manifest.get("version") != public.get("version"):
+    print("ERROR: protected pointer version does not match the public manifest", file=sys.stderr)
+    sys.exit(1)
+missing = []
+for block in (manifest.get("artifacts") or {}).get("profiles", {}).values():
+    described = block.get("ios_passes") if isinstance(block, dict) else None
+    if not isinstance(described, dict):
+        continue
+    path = os.path.join(out, str(described.get("path", "")))
+    if not os.path.isfile(path) or os.path.getsize(path) != described.get("bytes"):
+        missing.append(str(described.get("path")))
+if missing:
+    print("ERROR: protected bodies missing or incomplete: " + ", ".join(missing), file=sys.stderr)
+    sys.exit(1)
+PY
+
+echo "==> Atomic pointer flip: public manifest, then the protected pointer"
 rclone copyto "$OUT_DIR/manifest.json" "$REMOTE/manifest.json" \
   --header-upload "Cache-Control: public, max-age=10" \
+  $VERBOSE_FLAG
+rclone copyto "$OUT_DIR/protected/manifest.json" "$REMOTE/protected/manifest.json" \
+  --header-upload "Cache-Control: private, no-store" \
   $VERBOSE_FLAG
 
 # NOTE: pruning is intentionally NOT done in this deploy step.

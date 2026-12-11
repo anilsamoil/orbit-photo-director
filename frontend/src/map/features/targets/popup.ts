@@ -232,11 +232,8 @@ export function patchPopupWeather(
     : null;
   const parts: string[] = [];
   if (nowPct != null) parts.push(`now ${nowPct}%`);
-  if (atPass != null) parts.push(`at pass ${atPass}%`);
-  if (noObservation && parts.length === 0) {
-    row.replaceChildren(document.createTextNode('Cloud: no observation'));
-    return;
-  }
+  if (noObservation) parts.push('no observation');
+  else if (atPass != null) parts.push(`at pass ${atPass}%`);
   if (parts.length === 0) {
     row.remove();
     return;

@@ -147,17 +147,20 @@ def write_manifest(
     tmp_path = manifest_path.with_suffix(".json.tmp")
     tmp_path.write_text(json.dumps(manifest, indent=2, sort_keys=True))
     tmp_path.replace(manifest_path)
+    # Rewrite the protected pointer on every tick. A tick with no private
+    # profile must replace the previous pointer, or an older protected plan
+    # stays active after its bodies are pruned.
+    protected = json.loads(json.dumps(manifest))
     if protected_profiles:
-        protected = json.loads(json.dumps(manifest))
         protected_block = dict(protected["artifacts"])
         protected_block["profiles"] = protected_profiles
         protected["artifacts"] = protected_block
-        protected_dir = out_dir / "protected"
-        protected_dir.mkdir(parents=True, exist_ok=True)
-        protected_path = protected_dir / "manifest.json"
-        protected_tmp = protected_path.with_suffix(".json.tmp")
-        protected_tmp.write_text(json.dumps(protected, indent=2, sort_keys=True))
-        protected_tmp.replace(protected_path)
+    protected_dir = out_dir / "protected"
+    protected_dir.mkdir(parents=True, exist_ok=True)
+    protected_path = protected_dir / "manifest.json"
+    protected_tmp = protected_path.with_suffix(".json.tmp")
+    protected_tmp.write_text(json.dumps(protected, indent=2, sort_keys=True))
+    protected_tmp.replace(protected_path)
     return manifest_path
 
 

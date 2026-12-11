@@ -190,7 +190,8 @@ const POINT_LAYERS: Record<string, { id: string; disclosure: string }> = {
 
 export function noObservationSource(source: string | undefined): boolean {
   if (!source) return false;
-  return source.includes('nodata') || source.includes('no-obs') || source.includes('no-coverage');
+  return source === 'mock' || source === 'himawari-night'
+    || source.includes('nodata') || source.includes('no-obs') || source.includes('no-coverage');
 }
 
 function catalogueLabel(id: string): string {
@@ -346,8 +347,49 @@ export function presentedScore(pass: {
   )) {
     return { kind: 'withheld' };
   }
-  if (typeof pass.score === 'number' && Number.isFinite(pass.score)) {
-    return { kind: 'available', score: pass.score, components: pass.score_components };
+  return readScoreState(pass);
+}
+
+function finiteScore(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function scoreComponents(value: unknown): { p_unobstructed: number } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const component = (value as { p_unobstructed?: unknown }).p_unobstructed;
+  return typeof component === 'number' && Number.isFinite(component) ? { p_unobstructed: component } : undefined;
+}
+
+/** A finite legacy score is admitted only when no discriminator was supplied.
+ *  A present null, an unknown kind, or a malformed available state does not
+ *  fall back to the raw scalar. Withholding and a restricted source win first. */
+export function readScoreState(value: unknown): PresentedScore {
+  if (!value || typeof value !== 'object') return { kind: 'missing' };
+  const record = value as Record<string, unknown>;
+  const source = typeof record.cloud_source === 'string' ? record.cloud_source : undefined;
+  const lightning = typeof record.lightning_source === 'string' ? record.lightning_source : undefined;
+  if (hostKind() === 'ios' && (
+    record.score_withheld === true
+    || restrictedCloudSource(source)
+    || lightning === 'blitzortung'
+  )) {
+    return { kind: 'withheld' };
+  }
+  if (record.score_withheld === true) return { kind: 'withheld' };
+  if (!Object.prototype.hasOwnProperty.call(record, 'scoreState') || record.scoreState === undefined) {
+    const raw = finiteScore(record.score);
+    if (raw === undefined) return { kind: 'missing' };
+    return { kind: 'available', score: raw, components: scoreComponents(record.score_components) };
+  }
+  const state = record.scoreState;
+  if (state === null || typeof state !== 'object') return { kind: 'missing' };
+  const kind = (state as { kind?: unknown }).kind;
+  if (kind === 'withheld') return { kind: 'withheld' };
+  if (kind === 'missing') return { kind: 'missing' };
+  if (kind === 'available') {
+    const score = finiteScore((state as { score?: unknown }).score);
+    if (score === undefined) return { kind: 'missing' };
+    return { kind: 'available', score, components: scoreComponents((state as { components?: unknown }).components) };
   }
   return { kind: 'missing' };
 }

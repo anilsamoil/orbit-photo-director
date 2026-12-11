@@ -395,7 +395,6 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
       return selected;
     })()
     : await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
-  const track = await fetchArtifact<Track>(manifest, 'track');
   const trackedRecords = await loadTrackedRecords(manifest);
   setBasemapManifest(manifest);
 
@@ -415,10 +414,18 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   noteTargetCore(core);
   noteLaunchCore(core);
   noteFollowCore(core);
-  core.setTrack(track);
-  setScrubTrack(track);
   setTargetPasses(passes);
   setLaunchPasses(passes);
+  let track: Track | null = null;
+  try {
+    track = await fetchArtifact<Track>(manifest, 'track');
+  } catch {
+    track = null;
+  }
+  if (track) {
+    core.setTrack(track);
+    setScrubTrack(track);
+  }
 
   const legendPanel = document.getElementById('map-legend-panel');
   if (legendPanel) ensureImageryDateBadge(legendPanel, manifest);

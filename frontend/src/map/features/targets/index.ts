@@ -1,5 +1,5 @@
 import { fetchLiveCloud } from '../../../cloud';
-import { hostKind, ingestPasses, presentPass, type PresentedScore } from '../../../host/catalogue';
+import { hostKind, ingestPasses, presentPass, readScoreState, type PresentedScore } from '../../../host/catalogue';
 import { isRosterProfile, rosterProfiles } from '../../../crew-roster';
 import { getMapLaunchMode } from '../../../map-launch-mode';
 import { isLaunchPass } from '../../../launch-selectors';
@@ -205,6 +205,7 @@ export type TargetPinProperties = {
   scoreState: PresentedScore;
   score?: number;
   score_withheld?: boolean;
+  score_missing?: boolean;
   score_components?: { p_unobstructed: number };
   cloud_fraction?: number;
   obstruction_class?: string;
@@ -248,7 +249,13 @@ export function targetPinProperties(pass: PassEntry, inWindow: boolean): TargetP
     };
   }
   if (shown.scoreState.kind === 'missing') {
-    return { ...base, scoreState: { kind: 'missing' } };
+    return {
+      ...base,
+      scoreState: { kind: 'missing' },
+      score_missing: true,
+      cloud_fraction: shown.cloud_fraction,
+      obstruction_class: shown.obstruction_class,
+    };
   }
   return {
     ...base,
@@ -260,34 +267,7 @@ export function targetPinProperties(pass: PassEntry, inWindow: boolean): TargetP
   };
 }
 
-export function readScoreState(value: unknown): PresentedScore {
-  if (!value || typeof value !== 'object') return { kind: 'missing' };
-  const state = (value as { scoreState?: unknown }).scoreState;
-  const rawScore = (value as { score?: unknown }).score;
-  if (!state || typeof state !== 'object') {
-    if (typeof rawScore === 'number' && Number.isFinite(rawScore)) return { kind: 'available', score: rawScore };
-    return { kind: 'missing' };
-  }
-  const kind = (state as { kind?: unknown }).kind;
-  if (kind === 'withheld') return { kind: 'withheld' };
-  if (kind === 'missing') return { kind: 'missing' };
-  if (kind === 'available') {
-    const score = (state as { score?: unknown }).score;
-    if (typeof score === 'number' && Number.isFinite(score)) {
-      const components = (state as { components?: unknown }).components;
-      const parsed = components && typeof components === 'object'
-        && typeof (components as { p_unobstructed?: unknown }).p_unobstructed === 'number'
-        ? { p_unobstructed: (components as { p_unobstructed: number }).p_unobstructed }
-        : undefined;
-      return { kind: 'available', score, components: parsed };
-    }
-  }
-  const raw = (value as { score?: unknown }).score;
-  if (kind !== 'withheld' && kind !== 'missing' && typeof raw === 'number' && Number.isFinite(raw)) {
-    return { kind: 'available', score: raw };
-  }
-  return { kind: 'missing' };
-}
+export { readScoreState };
 
 /** Nearest pin wins. Only static target fields are copied from the other passes. */
 export function pickTargetAtTap(
@@ -341,9 +321,32 @@ export function pickTargetAtTap(
   merged.has_pass = hasPass;
   merged.is_personal = isPersonal;
   const scoreState = readScoreState(merged);
-  merged.scoreState = scoreState;
-  if (scoreState.kind !== 'available') delete merged.score;
-  return { props: merged as TargetPopupProps, lngLat: nearest.geometry.coordinates as [number, number] };
+  const text = (key: string): string | undefined => typeof merged[key] === 'string' ? merged[key] : undefined;
+  const num = (key: string): number | undefined => typeof merged[key] === 'number' && Number.isFinite(merged[key] as number) ? merged[key] as number : undefined;
+  const props: TargetPopupProps = {
+    target_id: text('target_id'),
+    target_name: text('target_name'),
+    scoreState,
+    closest_approach: text('closest_approach'),
+    cloud_fraction: num('cloud_fraction'),
+    cloud_source: text('cloud_source'),
+    pass_regime: text('pass_regime'),
+    obstruction_class: text('obstruction_class'),
+    sample_time: merged.sample_time === null ? null : text('sample_time'),
+    lat: num('lat'),
+    lon: num('lon'),
+    priority: num('priority'),
+    has_pass: hasPass,
+    is_personal: isPersonal,
+    account_profile_label: text('account_profile_label'),
+    shot_count: num('shot_count'),
+    category: text('category'),
+    angle_off_nadir_deg: num('angle_off_nadir_deg'),
+    iss_relative_bearing_deg: num('iss_relative_bearing_deg'),
+  };
+  if (scoreState.kind === 'available') props.score = scoreState.score;
+  if (scoreState.kind === 'withheld') props.score_withheld = true;
+  return { props, lngLat: nearest.geometry.coordinates as [number, number] };
 }
 
 /** Click and hover for both target layers. Registered once, with the layer. */

@@ -39,9 +39,15 @@ rclone delete "$REMOTE/v/" \
   --use-server-modtime \
   --exclude "${CURRENT_VERSION}/**" \
   $VERBOSE_FLAG || true
+rclone delete "$REMOTE/protected/v/" \
+  --min-age "${KEEP_HOURS}h" \
+  --use-server-modtime \
+  --exclude "${CURRENT_VERSION}/**" \
+  $VERBOSE_FLAG || true
 
 # 3. Empty leftover directory entries (rclone leaves dir markers on some backends).
 rclone rmdirs "$REMOTE/v/" --leave-root $VERBOSE_FLAG 2>/dev/null || true
+rclone rmdirs "$REMOTE/protected/v/" --leave-root $VERBOSE_FLAG 2>/dev/null || true
 
 # 4. Forecast cloud runs (V4-P2, rewritten 2026-06-11 per ship review):
 # keep the TWO newest run dirs by name (compact keys sort chronologically),

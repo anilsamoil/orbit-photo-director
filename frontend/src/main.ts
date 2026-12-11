@@ -50,7 +50,7 @@ import { mountProfileMenu } from './profile-menu';
 import { deleteProfileTarget, putRemovedCuratedIds } from './profile-api';
 import { rememberPublishedIssTle } from './iss-tle';
 import { markProfileTargetsChanged } from './profile-target-sync';
-import { clearSnapshot, readSnapshot, saveSnapshot, type Snapshot } from './snapshot';
+import { applicableIosPool, clearSnapshot, readIosPool, readSnapshot, saveIosPool, saveSnapshot, type IosPoolRecord, type Snapshot } from './snapshot';
 import { getSortOrder, setSortOrder, sortPassesByOrder, type SortOrder } from './sort-pref';
 import { applyTargetFilter, getQueueFilter, getTargetFilter, setQueueFilter, setTargetFilter, type TargetFilter } from './target-filter-pref';
 import type { Manifest, PassEntry, Status, Track } from './types';
@@ -91,6 +91,7 @@ let currentManifest: Manifest | null = null;
 let currentTop5: PassEntry[] = [];
 let currentTop24h: PassEntry[] = [];
 let currentIosPasses: PassEntry[] | null = null;
+let lastPrefetchedVersion: string | null = null;
 let currentTrack: Track | null = null;
 // V3.0: status drives the launches-stale banner overlay (per ARCH-1, the
 // `launches_last_successful_fetch` field on status.json is the source of
@@ -278,28 +279,53 @@ function isStaleManifest(manifest: Manifest, nowMs: number): boolean {
   return ageMin >= 60 || !manifest.freshness.ok;
 }
 
+function accountName(): string {
+  return getAccountProfile()?.name ?? currentProfile?.name ?? '';
+}
+
+function poolRecord(manifest: Manifest, passes: PassEntry[] | null): IosPoolRecord {
+  return {
+    version: manifest.version,
+    account: accountName(),
+    state: passes === null ? 'unavailable' : passes.length === 0 ? 'empty' : 'ready',
+    passes: passes ?? undefined,
+  };
+}
+
+function applyStoredPool(record: IosPoolRecord | null): void {
+  if (!record) {
+    currentIosPasses = null;
+    return;
+  }
+  currentIosPasses = record.state === 'unavailable'
+    ? null
+    : record.state === 'empty'
+      ? []
+      : ingestPasses(record.passes ?? []);
+}
+
+async function prefetchVerified(manifest: Manifest, passes: PassEntry[]): Promise<void> {
+  if (lastPrefetchedVersion === manifest.version) return;
+  const catalog = await fetchCuratedTargets(manifest).catch(() => []);
+  const admitted = publicPrefetchPasses(passes, catalog);
+  if (admitted.length > 0) precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
+  lastPrefetchedVersion = manifest.version;
+}
+
 function acceptIosPool(manifest: Manifest, passes: PassEntry[]): void {
-  currentManifest = manifest;
-  currentIosPasses = passes;
-  const account = getAccountProfile()?.name ?? currentProfile?.name ?? '';
-  const track = currentTrack ?? readSnapshot()?.track ?? null;
-  if (track) {
-    saveSnapshot({
-      manifest,
-      top5: currentTop5,
-      top_24h: currentTop24h,
-      track,
-      status: currentStatus,
-      savedAt: Date.now(),
-      ios_passes: passes,
-      ios_plan: { version: manifest.version, account, state: passes.length === 0 ? 'empty' : 'ready' },
-    });
-    lastSavedManifestVersion = manifest.version;
+  const stored = readIosPool();
+  const account = accountName();
+  if (stored && stored.account === account && manifest.version < stored.version) {
+    applyStoredPool(stored);
+  } else {
+    currentManifest = manifest;
+    currentIosPasses = passes;
+    saveIosPool(poolRecord(manifest, passes));
   }
   renderQueue();
   renderPendingMapPane();
   if (mapModule) {
-    void mapModule.refreshMapForManifest(manifest, passes).catch((error: unknown) => {
+    void mapModule.refreshMapForManifest(manifest, currentIosPasses).catch((error: unknown) => {
       // eslint-disable-next-line no-console
       console.warn('[map] pool refresh failed', error);
     });
@@ -354,11 +380,15 @@ async function doRefresh(): Promise<void> {
     // Track is profile-agnostic (ISS orbit is universal) and stays
     // canonical-only.
     const profileName = currentProfile?.name;
+    const loadPasses = (profile?: string) => fetchIosPasses(manifest, '', profile).then(
+      (value) => ({ ok: true as const, value }),
+      () => ({ ok: false as const, value: null as PassEntry[] | null }),
+    );
     const iosTask = hostKind() === 'ios'
-      ? fetchIosPasses(manifest, '', profileName).then(
-        (value) => ({ ok: true as const, value }),
-        () => ({ ok: false as const, value: null as PassEntry[] | null }),
-      )
+      ? loadPasses(profileName)
+      : Promise.resolve({ ok: true as const, value: null as PassEntry[] | null });
+    const canonicalTask = hostKind() === 'ios'
+      ? (profileName ? loadPasses(undefined) : iosTask)
       : Promise.resolve({ ok: true as const, value: null as PassEntry[] | null });
     let top5: PassEntry[];
     let top24h: PassEntry[];
@@ -383,6 +413,10 @@ async function doRefresh(): Promise<void> {
       const ios = await iosTask;
       if (hostKind() === 'ios' && ios.ok && ios.value !== null) {
         acceptIosPool(manifest, ingestPasses(ios.value));
+        const canonical = await canonicalTask;
+        if (canonical.ok && canonical.value) {
+          await prefetchVerified(manifest, ingestPasses(canonical.value));
+        }
         return;
       }
       throw error;
@@ -432,7 +466,13 @@ async function doRefresh(): Promise<void> {
     const onDiskVersion = storedSnapshot?.manifest.version ?? null;
     const isNewer = manifest.version !== lastSavedManifestVersion
       && (onDiskVersion === null || manifest.version > onDiskVersion);
-    const account = getAccountProfile()?.name ?? profileName ?? '';
+    const account = accountName();
+    const storedPool = readIosPool();
+    const poolRegresses = hostKind() === 'ios'
+      && storedPool !== null
+      && storedPool.account === account
+      && manifest.version < storedPool.version;
+    if (poolRegresses) applyStoredPool(storedPool);
     const poolState = hostKind() !== 'ios'
       ? null
       : currentIosPasses === null
@@ -440,12 +480,15 @@ async function doRefresh(): Promise<void> {
         : currentIosPasses.length === 0
           ? 'empty'
           : 'ready';
-    const poolChanged = poolState !== null && (
-      storedSnapshot?.ios_plan?.state !== poolState
-      || storedSnapshot?.ios_plan?.version !== manifest.version
-      || storedSnapshot?.ios_plan?.account !== account
+    const poolChanged = !poolRegresses && poolState !== null && (
+      storedPool?.state !== poolState
+      || storedPool?.version !== manifest.version
+      || storedPool?.account !== account
     );
-    if ((isNewer || poolChanged) && !currentlyOffline) {
+    if (hostKind() === 'ios' && !poolRegresses && !currentlyOffline) {
+      saveIosPool(poolRecord(manifest, poolState === 'unavailable' ? null : currentIosPasses));
+    }
+    if ((isNewer || poolChanged) && !currentlyOffline && !poolRegresses) {
       saveSnapshot({
         manifest,
         top5: ingestPasses(top5),
@@ -462,21 +505,16 @@ async function doRefresh(): Promise<void> {
       // V4-P2 (Chris 2026-05-05): pre-cache basemap + cloud tiles for the
       // top-3 Queue targets at z6/z8/z10. Fire-and-forget; SW's CacheFirst
       // rules write to the tile caches automatically. Skipped when offline.
-      // GATED on `isNewer` (same as saveSnapshot): refresh() runs every
-      // 60s but the manifest only republishes hourly. Without the gate
-      // we'd fire 18 tiles × 60 polls/h = 1080 fetches/h instead of 18 —
-      // 60× over the budgeted carto rate limit, plus pointless because
-      // the same tile bytes are already in the SW cache from the previous
-      // version. Top-3 targets only change when the manifest does.
-      if (isNewer && !(hostKind() === 'ios' && currentIosPasses === null)) {
-        const precachePasses = hostKind() === 'ios' && currentIosPasses
-          ? selectIosPool(currentIosPasses, Date.now()).queue
-          : ingestPasses(top5);
-        const catalog = hostKind() === 'ios' ? await fetchCuratedTargets(manifest).catch(() => []) : [];
-        const admitted = hostKind() === 'ios'
-          ? publicPrefetchPasses(precachePasses, catalog)
-          : precachePasses;
-        precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
+      // The website gate stays on a newer manifest. On iOS the canonical
+      // plan is prefetched once, including the retry that first makes it usable.
+      if (isNewer && hostKind() !== 'ios') {
+        precacheTilesForTargets(ingestPasses(top5), gibsTrueColorUrl(yesterdayIso()));
+      }
+    }
+    if (hostKind() === 'ios' && !currentlyOffline) {
+      const canonical = await canonicalTask;
+      if (canonical.ok && canonical.value) {
+        await prefetchVerified(manifest, ingestPasses(canonical.value));
       }
     }
 
@@ -743,11 +781,17 @@ function bootFromSnapshot(): boolean {
   currentManifest = snap.manifest;
   currentTop5 = ingestPasses(snap.top5);
   currentTop24h = ingestPasses(snap.top_24h);
-  currentIosPasses = snap.ios_plan?.state === 'unavailable'
-    ? null
-    : snap.ios_plan?.state === 'empty'
-      ? []
-      : snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
+  const pool = applicableIosPool(snap.manifest.version, accountName());
+  if (pool) applyStoredPool(pool);
+  else if (snap.ios_plan && snap.ios_plan.account === accountName() && snap.ios_plan.version === snap.manifest.version) {
+    currentIosPasses = snap.ios_plan.state === 'unavailable'
+      ? null
+      : snap.ios_plan.state === 'empty'
+        ? []
+        : snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
+  } else {
+    currentIosPasses = null;
+  }
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
   currentStatus = presentStatus(snap.status);
@@ -1808,6 +1852,10 @@ async function loadLogPane(): Promise<void> {
 }
 
 let mapModule: typeof import('./map') | null = null;
+
+export function _setProfileForTests(profile: { name: string } | null): void {
+  currentProfile = profile as Profile | null;
+}
 
 export function mountMapForTest(module: typeof import('./map')): void {
   mapModule = module;

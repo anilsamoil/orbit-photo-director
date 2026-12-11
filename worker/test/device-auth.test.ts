@@ -704,9 +704,9 @@ describe('device access', () => {
     }, '{}', 'POST')).status).toBe(200);
     release();
     const admitted = await pending;
-    expect(admitted.status).toBe(200);
-    expect(admitted.headers.get('etag')).toBe('"artifact"');
-    await expect(admitted.text()).rejects.toThrow('authorization_closed');
+    expect(admitted.status).toBe(404);
+    expect(admitted.headers.get('etag')).toBeNull();
+    expect(await admitted.text()).toBe('');
   });
 
   it('stops later artifact chunks after deletion', async () => {
@@ -933,6 +933,62 @@ describe('device access', () => {
     const bobDoc = await bobManifest.json() as { artifacts: { profiles: Record<string, unknown> } };
     expect(bobDoc.artifacts.profiles[aliceName]).toBeUndefined();
     expect(bobDoc.artifacts.profiles[bobName]).toBeTruthy();
+    const bobDenied = await protectedCall(bob.body!.token, 'GET', `/d/${alicePath}`);
+    expect(bobDenied.status).toBe(404);
+    expect(await bobDenied.text()).toBe('');
+    expect(await sha256Hex('')).not.toBe(aliceSha);
+  });
+
+  it('rechecks admission before protected GET, HEAD, and conditional headers', async () => {
+    const denyDuring = async (method: 'get' | 'head', extra: Record<string, string> = {}) => {
+      const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
+      const listedBefore = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string }> };
+      const known = new Set(listedBefore.devices.map((device) => device.device_id));
+      const enrolled = await googleEnroll(`${method}-${extra['if-none-match'] ? 'conditional' : 'open'}@example.com`, `${method}-${Object.keys(extra).length}`);
+      const name = enrolled.body!.profile.name;
+      const version = '20261211T000000Z';
+      const path = `v/${version}/private/${name}/ios_passes.json`;
+      const body = '["protected"]';
+      records.set('manifest.json', { body: JSON.stringify({ version, artifacts: {} }), etag: 'public' });
+      records.set('protected/manifest.json', {
+        body: JSON.stringify({
+          version,
+          artifacts: { profiles: { [name]: { ios_passes: { path, sha256: 'aa', bytes: body.length } } } },
+        }),
+        etag: 'protected-manifest',
+      });
+      records.set(`protected/${path}`, { body, etag: 'protected-body' });
+      let release = () => {};
+      let mark = () => {};
+      const entered = new Promise<void>((resolve) => { mark = resolve; });
+      const hold = new Promise<void>((resolve) => { release = resolve; });
+      const bucket = env.SITE as unknown as Record<'get' | 'head', (key: string) => Promise<unknown>>;
+      const original = bucket[method].bind(bucket);
+      bucket[method] = async (key: string) => {
+        if (key === `protected/${path}`) {
+          mark();
+          await hold;
+        }
+        return original(key);
+      };
+      const pending = protectedCall(enrolled.body!.token, method === 'head' ? 'HEAD' : 'GET', `/d/${path}`, undefined, extra);
+      await entered;
+      const listed = await (await call('/api/owner/devices', { 'cf-access-jwt-assertion': ownerJwt })).json() as { devices: Array<{ device_id: string }> };
+      const mine = listed.devices.find((device) => !known.has(device.device_id));
+      expect(mine).toBeTruthy();
+      expect((await call(`/api/owner/devices/${mine!.device_id}/revoke`, {
+        'cf-access-jwt-assertion': ownerJwt, origin,
+      }, '{}', 'POST')).status).toBe(200);
+      release();
+      const admitted = await pending;
+      bucket[method] = original;
+      expect(admitted.status).toBe(404);
+      expect(admitted.headers.get('etag')).toBeNull();
+      expect(await admitted.text()).toBe('');
+    };
+    await denyDuring('get');
+    await denyDuring('head');
+    await denyDuring('head', { 'if-none-match': '"protected-body"' });
   });
 
   it('resolves a flat generator artifact for the owning account only', async () => {

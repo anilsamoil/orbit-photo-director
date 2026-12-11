@@ -101,6 +101,7 @@ describe('public prefetch', () => {
     const catalog = ['alpha', 'beta', 'gamma', 'delta'].map((id) => ({ id, geom: { lat: 1, lon: 2 } }));
     const rows = ['unclassified', 'alpha', 'beta', 'gamma', 'delta'].map((id) => pass({
       target_id: id, target_lat: 1, target_lon: 2,
+      ...(id === 'unclassified' ? {} : { provenance: 'public-catalog' as const }),
     }));
     const admitted = publicPrefetchPasses(rows, catalog, 4);
     expect(admitted.map((row) => row.target_id)).toEqual(['alpha', 'beta', 'gamma', 'delta']);
