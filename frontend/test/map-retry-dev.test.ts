@@ -195,9 +195,6 @@ describe('dev map retry', () => {
       expect(recovered).toBe(true);
       expect(await page.locator('#map .maplibregl-canvas').count()).toBeGreaterThan(0);
       expect(network.some((url) => new URL(url).pathname.startsWith('/orbit/src/'))).toBe(false);
-    } catch (error) {
-      const sample = network.filter((url) => !url.includes('.woff')).slice(0, 80);
-      throw new Error(`${sample.join('\n')}\n${consoleText.slice(-20).join('\n')}\n${error instanceof Error ? error.message : String(error)}`);
     } finally {
       await browser?.close();
       if (server) await new Promise<void>((resolveClose) => server?.close(() => resolveClose()));
@@ -255,7 +252,7 @@ describe('dev map retry', () => {
       const sourceSeen = page.waitForRequest((request) => {
         const url = new URL(request.url());
         return url.pathname === '/orbit/src/map/index.ts' && !url.searchParams.has('map-retry');
-      });
+      }, { timeout: 5000 });
       await page.goto(`http://127.0.0.1:${port}/orbit/?map-retry=11&e2e`, { waitUntil: 'domcontentloaded' });
       const sawSource = await sourceSeen.then(() => true, () => false);
       const canvasReady = await page.waitForFunction(() => document.querySelector('#map .maplibregl-canvas') != null, undefined, { timeout: 20000 }).then(() => true, () => false);
@@ -267,9 +264,6 @@ describe('dev map retry', () => {
       });
       expect(recovery).toEqual([]);
       expect(await page.locator('#map .maplibregl-canvas').count()).toBeGreaterThan(0);
-    } catch (error) {
-      const sample = network.filter((url) => url.includes('/map') || url.includes('map-retry')).slice(0, 40);
-      throw new Error(`${sample.join('\n')}\n${log.slice(-2000)}\n${error instanceof Error ? error.message : String(error)}`);
     } finally {
       await browser?.close();
       await stopChild(child);
