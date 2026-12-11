@@ -58,6 +58,7 @@ func staleAttemptLeavesTheNewTempFile() async throws {
     profileBody: Data()
   )
   #expect(effect == .staleActivation)
+  #expect(await opened.store.stagingPath(stale) == nil)
   #expect(try opened.root.exists(stalePath) == true)
   #expect(try opened.root.read(freshPath) == Data("fresh".utf8))
 }
