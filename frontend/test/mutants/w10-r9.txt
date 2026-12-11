@@ -145,7 +145,7 @@ clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
 mutated: e11552f29472ca0b8e46964640d87148759a7c95
 command: bun run test test/map-legend.test.ts -t 'text changes in Chromium' --reporter=verbose
 failing test: updates the legend warning from text changes in Chromium
-failing assertion: frontend/test/map-legend.test.ts:150 await warning('IR · GOES-East · feed unavailable');
+failing assertion: frontend/test/map-legend.test.ts:153 await warning('IR · GOES-East · feed unavailable');
 red: exit 1
 Test Files  1 failed (1)
 Tests  1 failed | 4 skipped (5)

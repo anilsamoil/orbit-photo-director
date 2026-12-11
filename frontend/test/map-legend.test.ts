@@ -87,8 +87,11 @@ describe('map legend disclosure', () => {
     expect(dot().hidden).toBe(true);
     expect(button.hasAttribute('aria-describedby')).toBe(false);
 
+    const until = async (ready: () => boolean) => {
+      for (let turn = 0; turn < 20 && !ready(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    };
     badge.textContent = 'IR · GOES-East · feed unavailable';
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => dot().hidden === false && note()?.textContent === 'IR · GOES-East · feed unavailable');
     expect(dot().hidden).toBe(false);
     expect(button.getAttribute('aria-describedby')).toBe('map-legend-warning');
     expect(note()?.textContent).toBe('IR · GOES-East · feed unavailable');
@@ -96,12 +99,12 @@ describe('map legend disclosure', () => {
     expect(getComputedStyle(badge).display === 'none' || badge.getBoundingClientRect().width === 0).toBe(true);
 
     badge.textContent = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => (note()?.textContent ?? '').includes('LIVE now (not the scrubbed time)'));
     expect(dot().hidden).toBe(false);
     expect(note()?.textContent).toContain('LIVE now (not the scrubbed time)');
 
     badge.textContent = 'Imagery: 2026-05-04 · ~1h old';
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(() => dot().hidden === true && note()?.textContent === '');
     expect(dot().hidden).toBe(true);
     expect(button.hasAttribute('aria-describedby')).toBe(false);
     expect(note()?.textContent).toBe('');
