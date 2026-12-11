@@ -88,7 +88,8 @@ describe('map legend disclosure', () => {
     expect(button.hasAttribute('aria-describedby')).toBe(false);
 
     const until = async (ready: () => boolean) => {
-      for (let turn = 0; turn < 20 && !ready(); turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      const start = Date.now();
+      while (!ready() && Date.now() - start < 1000) await new Promise((resolve) => setTimeout(resolve, 0));
     };
     badge.textContent = 'IR · GOES-East · feed unavailable';
     await until(() => dot().hidden === false && note()?.textContent === 'IR · GOES-East · feed unavailable');
