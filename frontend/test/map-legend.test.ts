@@ -147,7 +147,7 @@ describe('map legend disclosure', () => {
         const dot = document.querySelector('.map-legend-warning-dot') as HTMLElement | null;
         const note = document.getElementById('map-legend-warning');
         return !!dot && !dot.hidden && note?.textContent === expected;
-      }, text);
+      }, text, { timeout: 2000 });
       await page.evaluate(() => {
         const badge = document.querySelector('.map-imagery-date');
         const node = badge?.firstChild;
