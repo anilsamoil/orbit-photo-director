@@ -26,14 +26,16 @@ vi.mock('../src/map', () => ({
   renderMap: vi.fn(async (_manifest: Manifest, pool?: PassEntry[] | null) => {
     const map = document.getElementById('map');
     if (!map) return;
-    map.dataset.passPool = pool === null ? 'unavailable' : pool.length === 0 ? 'empty' : 'ready';
-    map.dataset.pins = (pool ?? []).map((row) => row.target_id).join(',');
+    const rows = pool ?? [];
+    map.dataset.passPool = pool == null ? 'unavailable' : rows.length === 0 ? 'empty' : 'ready';
+    map.dataset.pins = rows.map((row) => row.target_id).join(',');
   }),
   refreshMapForManifest: vi.fn(async (_manifest: Manifest, pool?: PassEntry[] | null) => {
     const map = document.getElementById('map');
     if (!map) return;
-    map.dataset.passPool = pool === null ? 'unavailable' : pool.length === 0 ? 'empty' : 'ready';
-    map.dataset.pins = (pool ?? []).map((row) => row.target_id).join(',');
+    const rows = pool ?? [];
+    map.dataset.passPool = pool == null ? 'unavailable' : rows.length === 0 ? 'empty' : 'ready';
+    map.dataset.pins = rows.map((row) => row.target_id).join(',');
   }),
   resizeMap: vi.fn(),
   focusLaunchOnMap: vi.fn(),
@@ -91,7 +93,7 @@ beforeEach(() => {
   (globalThis as { Capacitor?: { getPlatform: () => string } }).Capacitor = { getPlatform: () => 'ios' };
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   vi.mocked(manifestModule.fetchTrack).mockResolvedValue(track);
-  vi.mocked(manifestModule.fetchStatus).mockResolvedValue(null);
+  vi.mocked(manifestModule.fetchStatus).mockResolvedValue(undefined as never);
   vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
 });
 
@@ -106,7 +108,7 @@ describe('one iOS pool across the panes', () => {
     vi.mocked(loaded.fetchTop5).mockRejectedValue(new Error('ranked down'));
     vi.mocked(loaded.fetchTop24h).mockRejectedValue(new Error('ranked down'));
     vi.mocked(loaded.fetchTrack).mockResolvedValue(track);
-    vi.mocked(loaded.fetchStatus).mockResolvedValue(null);
+    vi.mocked(loaded.fetchStatus).mockResolvedValue(undefined as never);
     saveSnapshot({
       manifest: manifest('20261211T000000Z'),
       top5: [],
