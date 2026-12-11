@@ -442,6 +442,17 @@ describe('iOS consumer gates', () => {
       const restored = readSnapshot();
       expect(restored?.top5).toEqual([]);
       expect(restored?.status?.launches_last_successful_fetch).toBeUndefined();
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({
+        manifest: { version: '20241017T120000Z', generated_at: '2024-10-17T12:00:00Z', freshness: { ok: true } },
+        top5: [pass({ target_id: 'launch:site', launch: { name: 'Demo' } as PassEntry['launch'] })],
+        top_24h: [],
+        track: { tle_age_hours: 1 },
+        status: { launches_last_successful_fetch: '2024-10-17T10:00:00Z' },
+        savedAt: NOW,
+      }));
+      const migrated = readSnapshot();
+      expect(migrated?.top5).toEqual([]);
+      expect(migrated?.status?.launches_last_successful_fetch).toBeUndefined();
     });
   });
 });
