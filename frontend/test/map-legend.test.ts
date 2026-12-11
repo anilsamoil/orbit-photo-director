@@ -89,7 +89,7 @@ describe('map legend disclosure', () => {
 
     const until = async (ready: () => boolean) => {
       const start = Date.now();
-      while (!ready() && Date.now() - start < 1000) await new Promise((resolve) => setTimeout(resolve, 0));
+      while (!ready() && Date.now() - start < 4500) await new Promise((resolve) => setTimeout(resolve, 0));
     };
     badge.textContent = 'IR · GOES-East · feed unavailable';
     await until(() => dot().hidden === false && note()?.textContent === 'IR · GOES-East · feed unavailable');

@@ -1,14 +1,14 @@
-import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { resetAdapterTransport } from './adapter-transport';
 import { failOnHostViolations, installHostRuntimeGuard } from './host-runtime-guard';
 import { transportHarness } from './transport-harness';
 
-vi.mock('../src/host/browser', async (importOriginal) => {
+const browserFactory = vi.hoisted(() => async (importOriginal: () => Promise<typeof import('../src/host/browser')>) => {
   if (!transportHarness.native) transportHarness.native = globalThis.fetch;
   const previous = globalThis.fetch;
   globalThis.fetch = transportHarness.native;
   try {
-    const actual = await importOriginal<typeof import('../src/host/browser')>();
+    const actual = await importOriginal();
     const native = transportHarness.native ?? globalThis.fetch;
     const delegating = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -26,11 +26,19 @@ vi.mock('../src/host/browser', async (importOriginal) => {
   }
 });
 
+vi.mock('../src/host/browser', browserFactory);
+
+const resetModules = vi.resetModules.bind(vi);
+vi.resetModules = () => {
+  vi.doUnmock('../src/host/browser');
+  const result = resetModules();
+  vi.doMock('../src/host/browser', browserFactory);
+  return result;
+};
+
 if (!transportHarness.native) transportHarness.native = globalThis.fetch;
 
-beforeAll(async () => {
-  await import('../src/host/install-browser');
-});
+import '../src/host/install-browser';
 
 beforeEach(async () => {
   await import('../src/host/install-browser');
