@@ -16,6 +16,8 @@ export interface AccountInstallation {
   build: string | null;
   token_hash: string;
   issued_at: number;
+  committed?: boolean;
+  attempt?: string;
 }
 
 export interface AccountView {
@@ -36,6 +38,7 @@ export interface AccountView {
   epoch: number;
   apple_deleted: boolean;
   target_revision: number;
+  consent_cutoff?: number | null;
 }
 
 interface AccountState {
@@ -49,8 +52,16 @@ interface SyncStore {
   transactionSync<T>(run: () => T): T;
 }
 
+interface DeletionBinding {
+  receipt_hash: string;
+  attempt_digest: string;
+  generation: number;
+  accepted_at: number;
+}
+
 interface GateHooks {
   pauseCommit: (() => Promise<void> | null) | null;
+  failCommit: (() => boolean) | null;
   noteOp: () => void;
 }
 
@@ -60,7 +71,7 @@ interface Admission {
   name: string;
 }
 
-const EMPTY_HOOKS: GateHooks = { pauseCommit: null, noteOp: () => {} };
+const EMPTY_HOOKS: GateHooks = { pauseCommit: null, failCommit: null, noteOp: () => {} };
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -119,7 +130,9 @@ export class AccountGate {
       case 'advance': return this.advance(body);
       case 'revoke': return this.revoke(String(body.deviceId));
       case 'withdraw': return this.withdraw();
+      case 'withdraw-until': return this.withdrawUntil(Number(body.eventTime));
       case 'retire': return this.retire(body);
+      case 'acceptance': return this.acceptance(body);
       case 'provider-delete': return this.providerDelete(Boolean(body.appleDeleted));
       case 'targets': return await this.targets(body);
       case 'log': return this.log(String(body.deviceId), Number(body.count));
@@ -164,26 +177,79 @@ export class AccountGate {
   }
 
   private async issue(body: Record<string, unknown>): Promise<unknown> {
-    if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
-    return this.transition(() => {
-      const state = this.state();
-      const realm = String(body.realm);
-      if (!state || !this.live(state, realm)) return { ok: false as const, reason: 'deleted' as const };
-      if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
-      const installation = body.installation as AccountInstallation;
-      if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
-      if (state.view.installation_count === 0) {
-        if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
-        state.view.deletion_verifier = body.primary;
-        state.view.spare_verifier = body.spare;
-      }
-      state.installations[installation.device_id] = installation;
-      state.view.installation_count += 1;
-      state.view.credential_issued_at = installation.issued_at;
-      this.save(state);
-      if (!this.store.get('profile-owner') || !this.store.get('subject')) return { ok: false as const, reason: 'pointer' as const };
+    const phase = body.phase === 'stage' || body.phase === 'commit' ? body.phase : 'prepare';
+    if (phase === 'prepare') {
+      if (this.hooks.pauseCommit) await this.hooks.pauseCommit();
       return { ok: true as const };
+    }
+    if (phase === 'stage') return this.transition(() => this.stageInstallation(body));
+    const covered = this.transition(() => {
+      const state = this.state();
+      if (!state || !this.authorizationCovered(state, body)) return false;
+      this.dropUncommitted();
+      return true;
     });
+    if (covered) return { ok: false as const, reason: 'reauthorization' as const };
+    const staged = this.transition(() => {
+      this.dropUncommitted();
+      return this.stageInstallation(body);
+    });
+    if (!staged || typeof staged !== 'object' || !('ok' in staged) || staged.ok !== true) return staged;
+    if (this.hooks.failCommit?.()) throw new Error('commit failed');
+    return this.transition(() => this.commitInstallation(body));
+  }
+
+  private dropUncommitted(): { ok: true } {
+    const state = this.state();
+    if (!state) return { ok: true as const };
+    for (const [id, installation] of Object.entries(state.installations)) {
+      if (installation.committed === false) delete state.installations[id];
+    }
+    this.save(state);
+    return { ok: true as const };
+  }
+
+  private stageInstallation(body: Record<string, unknown>): unknown {
+    const state = this.state();
+    const realm = String(body.realm);
+    if (!state || !this.live(state, realm)) return { ok: false as const, reason: 'deleted' as const };
+    const installation = body.installation as AccountInstallation;
+    installation.committed = false;
+    if (installation.realm !== realm || state.installations[installation.device_id]) return { ok: false as const, reason: 'rejected' as const };
+    state.installations[installation.device_id] = installation;
+    this.save(state);
+    return { ok: true as const };
+  }
+
+  private commitInstallation(body: Record<string, unknown>): unknown {
+    const state = this.state();
+    const realm = String(body.realm);
+    if (!state || !this.live(state, realm)) return { ok: false as const, reason: 'deleted' as const };
+    const installation = state.installations[String(body.deviceId)];
+    if (!installation || installation.committed !== false) return { ok: false as const, reason: 'rejected' as const };
+    if (this.authorizationCovered(state, body)) {
+      delete state.installations[installation.device_id];
+      this.save(state);
+      return { ok: false as const, reason: 'reauthorization' as const };
+    }
+    const authorizedAt = typeof body.authorizedAt === 'number' ? body.authorizedAt : null;
+    if (state.view.credential_issued_at > 0 && authorizedAt !== null && authorizedAt < state.view.credential_issued_at) {
+      delete state.installations[installation.device_id];
+      this.save(state);
+      return { ok: false as const, reason: 'stale' as const };
+    }
+    if (state.view.installation_count >= Number(body.limit)) return { ok: false as const, reason: 'quota' as const };
+    if (state.view.installation_count === 0) {
+      if (!digest64(body.primary) || !digest64(body.spare) || body.primary === body.spare) return { ok: false as const, reason: 'rejected' as const };
+      state.view.deletion_verifier = body.primary;
+      state.view.spare_verifier = body.spare;
+    }
+    installation.committed = true;
+    state.view.installation_count += 1;
+    state.view.credential_issued_at = Number(body.issuedAt);
+    this.save(state);
+    if (!this.store.get('profile-owner') || !this.store.get('subject')) return { ok: false as const, reason: 'pointer' as const };
+    return { ok: true as const };
   }
 
   private load(deviceId: string, realm: string): unknown {
@@ -191,7 +257,7 @@ export class AccountGate {
       const state = this.state();
       if (!state || state.view.realm !== realm) return { kind: 'none' as const };
       const installation = state.installations[deviceId];
-      if (!installation || installation.realm !== realm) return { kind: 'none' as const };
+      if (!installation || installation.realm !== realm || installation.committed === false) return { kind: 'none' as const };
       if (state.view.deleted || installation.revoked) return { kind: 'deleted' as const, account: this.viewOf(state), installation: clone(installation) };
       if (installation.provider_revoked) return { kind: 'provider' as const, account: this.viewOf(state), installation: clone(installation) };
       return { kind: 'live' as const, account: this.viewOf(state), installation: clone(installation) };
@@ -205,7 +271,7 @@ export class AccountGate {
       const deviceId = String(body.deviceId);
       if (!state || state.view.realm !== realm) return { kind: 'none' as const };
       const installation = state.installations[deviceId];
-      if (!installation || installation.revoked || installation.realm !== realm) {
+      if (!installation || installation.revoked || installation.committed === false || installation.realm !== realm) {
         return state?.view.deleted ? { kind: 'deleted' as const } : { kind: 'none' as const };
       }
       if (state.view.deleted) return { kind: 'deleted' as const, account: this.viewOf(state), installation: clone(installation) };
@@ -246,16 +312,74 @@ export class AccountGate {
     });
   }
 
+  private withdrawUntil(eventTime: number): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      if (!state) return { ok: false as const };
+      if (state.view.deleted) return { ok: true as const, already: true as const };
+      const previous = state.view.consent_cutoff ?? 0;
+      const cutoff = Math.max(previous, eventTime);
+      state.view.consent_cutoff = cutoff > 0 ? cutoff : null;
+      let changed = cutoff !== previous;
+      for (const installation of Object.values(state.installations)) {
+        if (installation.issued_at <= cutoff && !installation.provider_revoked) {
+          installation.provider_revoked = true;
+          changed = true;
+        }
+      }
+      if (changed) state.view.epoch += 1;
+      this.save(state);
+      return { ok: true as const, already: false as const };
+    });
+  }
+
+  private authorizationCovered(state: AccountState, body: Record<string, unknown>): boolean {
+    const cutoff = Math.max(state.view.consent_cutoff ?? 0, Number(body.consentCutoff ?? 0));
+    const installation = body.installation as AccountInstallation | undefined;
+    const started = Number(body.authorizedAt ?? installation?.issued_at ?? 0);
+    return cutoff > 0 && started <= cutoff;
+  }
+
+  private acceptance(body: Record<string, unknown>): unknown {
+    return this.transition(() => {
+      const state = this.state();
+      const stored = this.deletionBinding();
+      if (!state?.view.deleted || !stored || !this.sameDeletion(stored, body)) return { accepted: false as const };
+      return { accepted: true as const, accepted_at: stored.accepted_at };
+    });
+  }
+
+  private deletionBinding(): DeletionBinding | undefined {
+    return this.store.get<DeletionBinding>('deletion-binding');
+  }
+
+  private sameDeletion(current: DeletionBinding, body: Record<string, unknown>): boolean {
+    return constantTimeEqual(current.receipt_hash, String(body.receiptHash))
+      && constantTimeEqual(current.attempt_digest, String(body.attemptDigest))
+      && current.generation === Number(body.generation);
+  }
+
   private retire(body: Record<string, unknown>): unknown {
     return this.transition(() => {
       const state = this.state();
       if (!state) return { ok: false as const };
-      const digest = typeof body.digest === 'string' ? body.digest : '';
+      const digest = body.digest;
+      if (!digest64(digest) || !digest64(state.view.deletion_verifier)) return { ok: false as const };
       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
+      const stored = this.deletionBinding();
+      const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
+        ? {
+          receipt_hash: body.receiptHash, attempt_digest: body.attemptDigest, generation: Number(body.generation),
+          accepted_at: stored?.accepted_at ?? Date.now(),
+        }
+        : null;
       if (state.view.deleted) {
+        if (binding && stored && !this.sameDeletion(stored, body)) return { ok: false as const, reason: 'conflict' as const };
+        if (binding && !stored) this.store.put('deletion-binding', binding);
         return {
           ok: true as const, already: true as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
           appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+          acceptedAt: (stored ?? binding)?.accepted_at,
         };
       }
       if (!this.deletionAllowed(state, body)) return { ok: false as const };
@@ -263,19 +387,21 @@ export class AccountGate {
       state.view.apple_deleted = state.view.apple_deleted || Boolean(body.appleDeleted);
       state.view.epoch += 1;
       for (const installation of Object.values(state.installations)) installation.revoked = true;
+      if (binding) this.store.put('deletion-binding', binding);
       this.save(state);
       return {
         ok: true as const, already: false as const, generation: state.view.generation, subjectHash: state.view.subject_hash,
         appleDeleted: state.view.apple_deleted, profile: state.view.profile.name, accountId: state.view.account_id,
+        acceptedAt: binding?.accepted_at,
       };
     });
   }
 
   private deletionAllowed(state: AccountState, body: Record<string, unknown>): boolean {
-    if (typeof body.digest !== 'string' || !constantTimeEqual(body.digest, state.view.deletion_verifier)) return false;
+    if (!digest64(body.digest) || !digest64(state.view.deletion_verifier) || !constantTimeEqual(body.digest, state.view.deletion_verifier)) return false;
     if (body.generation !== state.view.generation) return false;
     const installation = state.installations[String(body.deviceId)];
-    return Boolean(installation && !installation.revoked && !installation.provider_revoked);
+    return Boolean(installation && installation.committed !== false && !installation.revoked && !installation.provider_revoked);
   }
 
   private providerDelete(appleDeleted: boolean): unknown {
@@ -326,14 +452,14 @@ export class AccountGate {
   private allows(state: AccountState, realm: string, deviceId: string, name: string): boolean {
     if (!this.live(state, realm) || state.view.profile.name !== name) return false;
     const installation = state.installations[deviceId];
-    return Boolean(installation && !installation.revoked && !installation.provider_revoked);
+    return Boolean(installation && installation.committed !== false && !installation.revoked && !installation.provider_revoked);
   }
 
   private log(deviceId: string, count: number): unknown {
     return this.transition(() => {
       const state = this.state();
       const installation = state?.installations[deviceId];
-      if (!state || !installation || installation.revoked || installation.provider_revoked || state.view.deleted) return { ok: false as const, reason: 'reject' as const };
+      if (!state || !installation || installation.committed === false || installation.revoked || installation.provider_revoked || state.view.deleted) return { ok: false as const, reason: 'reject' as const };
       if (state.view.log_count + count > 500) return { ok: false as const, reason: 'quota' as const };
       state.view.log_count += count;
       this.save(state);
@@ -361,7 +487,7 @@ export class AccountGate {
     const admitted = { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name };
     if (profile === null) {
       const installation = state.installations[deviceId];
-      if (!installation || installation.revoked || installation.provider_revoked) return null;
+      if (!installation || installation.committed === false || installation.revoked || installation.provider_revoked) return null;
       return admitted;
     }
     if (profile === state.view.profile.name) return this.allows(state, realm, deviceId, profile) ? admitted : null;
@@ -410,7 +536,7 @@ export class AccountGate {
   private sessionView(realm: string, deviceId: string): { admitted: Admission; profile: AccountProfile } | 'provider' | null {
     const state = this.state();
     const installation = state?.installations[deviceId];
-    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.revoked) return null;
+    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.committed === false || installation.revoked) return null;
     if (installation.provider_revoked) return 'provider';
     return { admitted: { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name }, profile: state.view.profile };
   }
@@ -835,6 +961,7 @@ class DoStore implements SyncStore {
 export class AccountDirectory {
   ops = 0;
   pauseCommit: (() => Promise<void>) | null = null;
+  failCommit = false;
   private readonly objects = new Map<string, { gate: AccountGate; store: MemoryStore }>();
 
   constructor(private readonly env: DeviceEnv) {}
@@ -859,6 +986,11 @@ export class AccountDirectory {
     const store = new MemoryStore();
     const gate = new AccountGate(store, this.env, {
       pauseCommit: () => this.pauseCommit?.() ?? null,
+      failCommit: () => {
+        const fail = this.failCommit;
+        this.failCommit = false;
+        return fail;
+      },
       noteOp: () => { this.ops += 1; },
     });
     this.objects.set(name, { gate, store });

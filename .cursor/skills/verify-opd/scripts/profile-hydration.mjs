@@ -19,7 +19,7 @@ const SERVER_ID = 'personal:u-pilot:22222222-2222-4222-8222-222222222222';
 const ONLY_ID = 'personal:u-pilot:33333333-3333-4333-8333-333333333333';
 const origin = process.env.OPD_VERIFY_ORIGIN || 'http://127.0.0.1:41731';
 const size = String(process.env.OPD_VERIFY_VIEWPORT || '').trim();
-const artifacts = '/opt/cursor/artifacts';
+const artifacts = process.env.OPD_VERIFY_ARTIFACTS || '/opt/cursor/artifacts';
 
 function fail(message) {
   console.error(message);

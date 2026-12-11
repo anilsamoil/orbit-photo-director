@@ -31,7 +31,7 @@ const origin = process.env.OPD_VERIFY_ORIGIN || 'http://127.0.0.1:41731';
 const size = String(process.env.OPD_VERIFY_VIEWPORT || '').trim();
 const home = process.env.OPD_VERIFY_HOME || '/tmp/opd-verify/default';
 const evidence = resolve(home, 'evidence');
-const artifacts = '/opt/cursor/artifacts';
+const artifacts = process.env.OPD_VERIFY_ARTIFACTS || '/opt/cursor/artifacts';
 
 function fail(message) {
   console.error(message);

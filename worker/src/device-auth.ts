@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, errors, importJWK, jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import { authenticateCalibration, type CalibrationAuthEnv } from './calibration-auth';
 import { constantTimeEqual, isValidProfileName, jsonResponse } from './shared';
 import type { AccountInstallation, AccountView } from './device-account';
@@ -10,6 +10,9 @@ export interface DeviceEnv extends CalibrationAuthEnv {
   SNAP_APPLE_AUDIENCE?: string;
   SNAP_APP_ID?: string;
   ACCESS_OWNER_SUBJECTS?: string;
+  APPLE_CLIENT_SECRET_JWK?: string;
+  APPLE_CLIENT_SECRET_KID?: string;
+  APPLE_TEAM_ID?: string;
   DEVICE_ACCOUNTS?: DurableObjectNamespace;
   realm?: 'production' | 'fixture';
 }
@@ -24,6 +27,7 @@ const APPLE_TOKEN = 'https://appleid.apple.com/auth/token';
 const CODE_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 5 * 60 * 1000;
 const CHALLENGE_TTL_MS = 60 * 1000;
+const CONSENT_SKEW_MS = 1000;
 const MAX_BODY = 64 * 1024;
 const DAILY_CODES = 20;
 const HOURLY_APPLE_SESSIONS = 5;
@@ -61,7 +65,10 @@ interface SubjectRow {
   account_id: string | null;
   generation: number;
   apple_deleted: boolean;
+  consent_cutoff?: number | null;
 }
+
+interface CodeBinding { accountId: string | null; generation: number }
 
 interface InstallationRow {
   device_id: string;
@@ -83,15 +90,34 @@ interface CodeRow {
   subject: string;
   provider: 'google';
   display_name: string;
+  generation: number;
+  bound_account: string | null;
   exp: number;
   used: boolean;
+  state: 'open' | 'staging' | 'used';
 }
 
 interface AppleSessionRow { nonce: string; exp: number; used: boolean; issued_at: number }
 
 interface ExchangeRow { state: 'unresolved' | 'settled'; at: number }
 
-interface ChallengeRow { device_id: string; token_hash: string; exp: number; used: boolean }
+interface ChallengeRow {
+  device_id: string;
+  token_hash: string;
+  exp: number;
+  used: boolean;
+  purpose: 'access' | 'delete';
+  generation: number;
+}
+
+interface DeletionJob {
+  attempt_digest: string;
+  account_id: string;
+  generation: number;
+  device_id: string;
+  status: 'claimed' | 'retired';
+  accepted_at?: number;
+}
 
 interface NoticeRow { event: string }
 
@@ -114,6 +140,18 @@ export function isUngatedDevicePath(pathname: string): boolean {
 
 export function isOwnerDevicePath(pathname: string): boolean {
   return pathname === '/api/owner/devices' || pathname.startsWith('/api/owner/devices/') || pathname === '/api/owner/grants';
+}
+
+function rememberSubject(current: SubjectRow | null | undefined, next: { account_id: string | null; generation: number; apple_deleted: boolean }, cutoff?: number | null): SubjectRow {
+  return { ...next, consent_cutoff: cutoff === undefined ? current?.consent_cutoff ?? null : cutoff };
+}
+
+function bindingHolds(row: SubjectRow | null | undefined, bound: CodeBinding): boolean {
+  return (row?.generation ?? 0) === bound.generation && (row?.account_id ?? null) === bound.accountId;
+}
+
+function consentCovers(authorizedAt: number | null, cutoff: number | null | undefined): boolean {
+  return authorizedAt !== null && (cutoff ?? 0) > 0 && authorizedAt <= (cutoff ?? 0);
 }
 
 function prefix(env: DeviceEnv): string {
@@ -438,7 +476,7 @@ async function ownerRoute(env: DeviceEnv, name: string): Promise<string | null> 
 
 async function issueInstallation(
   env: DeviceEnv, account: AccountRow, publicKey: string, issuedAt: number,
-  verifiers: { primary: string; spare: string },
+  verifiers: { primary: string; spare: string }, authorizedAt: number | null,
 ): Promise<Response> {
   if (await ownerRoute(env, account.profile.name) !== account.account_id) return storageFailed();
   const token = randomToken();
@@ -448,15 +486,28 @@ async function issueInstallation(
   const installation: AccountInstallation = {
     device_id: deviceId, account_id: account.account_id, public_key: publicKey, counter: 0,
     revoked: false, provider_revoked: false, realm: realmOf(env),
-    build: null, token_hash: tokenHash, issued_at: issuedAt,
+    build: null, token_hash: tokenHash, issued_at: authorizedAt ?? issuedAt, committed: false, attempt: tokenHash,
   };
   const pointer = await accountOp<{ ok: boolean; profileOwner?: string | null }>(env, account.account_id, { op: 'read', realm: realmOf(env) });
   if (!pointer.ok || pointer.profileOwner !== account.profile.name) return storageFailed();
-  const issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
-    op: 'issue', realm: realmOf(env), limit: MAX_INSTALLATIONS, installation,
-    primary: verifiers.primary, spare: verifiers.spare,
-  });
-  if (!issued.ok) return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
+  const prepared = await accountOp<{ ok: boolean }>(env, account.account_id, { op: 'issue', phase: 'prepare', realm: realmOf(env) });
+  if (!prepared.ok) return storageFailed();
+  const subject = await readJson<SubjectRow>(env.CALIB, `${prefix(env)}/subject/${account.subject_hash}`);
+  let issued: { ok: boolean; reason?: string };
+  try {
+    issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
+      op: 'issue', phase: 'commit', realm: realmOf(env), installation, limit: MAX_INSTALLATIONS, deviceId,
+      primary: verifiers.primary, spare: verifiers.spare, issuedAt, attempt: tokenHash,
+      consentCutoff: subject?.consent_cutoff ?? null, authorizedAt: account.provider === 'apple' ? authorizedAt : null,
+    });
+  } catch {
+    return storageFailed();
+  }
+  if (!issued.ok) {
+    if (issued.reason === 'reauthorization') return reply({ error: 'reauthorization' }, 401);
+    if (issued.reason === 'stale') return reply({ error: 'rejected' }, 401);
+    return reply({ error: issued.reason === 'quota' ? 'quota' : 'rejected' }, issued.reason === 'quota' ? 429 : 401);
+  }
   const routed = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/route/${tokenHash}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   const revokeRow = await mutate<RouteRow, 'ok'>(env.CALIB, `${prefix(env)}/revoke/${await sha256Hex(revokeProof)}`, (current) => current ? stop('ok') : store({ accountId: account.account_id, deviceId }, 'ok'));
   if (!routed.ok || !revokeRow.ok) return storageFailed();
@@ -467,20 +518,23 @@ async function issueInstallation(
 async function createAccount(
   env: DeviceEnv, provider: Provider, issuer: string, subject: string, displayName: string,
   verifiers: { primary: string; spare: string }, publicKey: string, issuedAt: number,
-  notBefore: number | null,
+  notBefore: number | null, bound: CodeBinding | null, authorizedAt: number | null,
 ): Promise<Response> {
   const located = await subjectKey(env, provider, issuer, subject);
   const key = located.key;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const subjectRow = await readJson<SubjectRow>(env.CALIB, key);
     if (subjectRow?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
+    if (bound && !bindingHolds(subjectRow, bound)) return reply({ error: 'rejected' }, 401);
+    if (!subjectRow?.account_id && consentCovers(authorizedAt, subjectRow?.consent_cutoff)) return reply({ error: 'reauthorization' }, 401);
     if (subjectRow?.account_id) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
       if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
+        if (bound?.accountId) return reply({ error: 'rejected' }, 401);
         const settled = await mutate<SubjectRow, 'ok' | 'kept'>(env.CALIB, key, (current) => {
           if (current?.account_id !== subjectRow.account_id || current.generation !== subjectRow.generation) return stop('kept');
           const apple = current.apple_deleted === true || loaded.account?.apple_deleted === true;
-          return store({ account_id: null, generation: current.generation, apple_deleted: apple }, 'ok');
+          return store(rememberSubject(current, { account_id: null, generation: current.generation, apple_deleted: apple }), 'ok');
         });
         if (!settled.ok) {
           const again = await readJson<SubjectRow>(env.CALIB, key);
@@ -491,49 +545,59 @@ async function createAccount(
       }
       if (!loaded.ok || !loaded.account || loaded.account.deleted || loaded.account.realm !== realmOf(env)) return reply({ error: 'rejected' }, 401);
       if (loaded.account.account_id !== subjectRow.account_id || loaded.account.generation !== subjectRow.generation) return reply({ error: 'rejected' }, 401);
+      if (bound && (loaded.account.account_id !== bound.accountId || loaded.account.generation !== bound.generation)) return reply({ error: 'rejected' }, 401);
       if (notBefore !== null && notBefore < loaded.account.credential_issued_at) return reply({ error: 'rejected' }, 401);
-      return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers);
+      return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers, authorizedAt);
     }
-    const generation = (subjectRow?.generation ?? 0) + 1;
+    const generation = bound ? bound.generation + 1 : (subjectRow?.generation ?? 0) + 1;
     const name = await profileName(issuer, subject, generation);
     const resumed = await ownerRoute(env, name);
     if (resumed) {
       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, resumed, { op: 'read', realm: realmOf(env) });
       if (loaded.account && !loaded.account.deleted && loaded.account.generation === generation && loaded.account.subject_hash === located.hash && loaded.account.realm === realmOf(env)) {
-        const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+        const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
           if (current?.apple_deleted) return stop('lost');
+          if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
+          if (bound && !bindingHolds(current, bound)) return stop('lost');
           if (current?.account_id && current.account_id !== resumed) return stop('lost');
           if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
           if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
-          return store({ account_id: resumed, generation, apple_deleted: false }, 'ok');
+          return store(rememberSubject(current, { account_id: resumed, generation, apple_deleted: false }), 'ok');
         });
         if (!linked.ok) {
+          if (linked.reason === 'covered') return reply({ error: 'reauthorization' }, 401);
           const again = await readJson<SubjectRow>(env.CALIB, key);
           if (again && again.account_id == null && again.generation === generation) return storageFailed();
           continue;
         }
-        return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers);
+        return issueInstallation(env, loaded.account, publicKey, issuedAt, verifiers, authorizedAt);
       }
     }
     const accountId = randomHex();
     const view: AccountView = {
       account_id: accountId, generation, provider, issuer, subject_hash: located.hash,
-      profile: { name, displayName }, deleted: false, deletion_verifier: verifiers.primary,
-      spare_verifier: verifiers.spare, installation_count: 0, log_count: 0, targets_by_profile: { [name]: [] },
-      credential_issued_at: issuedAt, realm: realmOf(env), epoch: 0, apple_deleted: false, target_revision: 0,
+      profile: { name, displayName }, deleted: false, deletion_verifier: '',
+      spare_verifier: '', installation_count: 0, log_count: 0, targets_by_profile: { [name]: [] },
+      credential_issued_at: 0, realm: realmOf(env), epoch: 0, apple_deleted: false, target_revision: 0,
+      consent_cutoff: subjectRow?.consent_cutoff ?? null,
     };
     const created = await accountOp<{ ok: boolean; reason?: string; account?: AccountView }>(env, accountId, { op: 'create', realm: realmOf(env), view });
     if (!created.ok || !created.account) continue;
     const indexed = await mutate<string, 'ok'>(env.CALIB, `${prefix(env)}/profile/${name}`, (current) => current ? stop('ok') : store(accountId, 'ok'));
     if (!indexed.ok) continue;
-    const linked = await mutate<SubjectRow, 'ok' | 'lost'>(env.CALIB, key, (current) => {
+    const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
       if (current?.apple_deleted) return stop('lost');
-      if (current?.account_id) return stop('lost');
-      if ((current?.generation ?? 0) + 1 !== generation) return stop('lost');
-      return store({ account_id: accountId, generation, apple_deleted: false }, 'ok');
+      if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
+      if (bound && !bindingHolds(current, bound)) return stop('lost');
+      if (!bound && current?.account_id) return stop('lost');
+      if (!bound && (current?.generation ?? 0) + 1 !== generation) return stop('lost');
+      return store(rememberSubject(current, { account_id: accountId, generation, apple_deleted: false }), 'ok');
     });
-    if (!linked.ok) continue;
-    return issueInstallation(env, created.account, publicKey, issuedAt, verifiers);
+    if (!linked.ok) {
+      if (linked.reason === 'covered') return reply({ error: 'reauthorization' }, 401);
+      continue;
+    }
+    return issueInstallation(env, created.account, publicKey, issuedAt, verifiers, authorizedAt);
   }
   return storageFailed();
 }
@@ -547,6 +611,21 @@ function appleConfigured(env: DeviceEnv): boolean {
   return googleConfigured(env) && (env.realm === 'fixture' || Boolean(env.SNAP_APPLE_AUDIENCE));
 }
 
+async function reconcileRetired(env: DeviceEnv, provider: Provider, issuer: string, subject: string): Promise<SubjectRow | null | Response> {
+  const located = await subjectKey(env, provider, issuer, subject);
+  const row = await readJson<SubjectRow>(env.CALIB, located.key);
+  if (!row?.account_id) return row;
+  const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, row.account_id, { op: 'read', realm: realmOf(env) });
+  if (!(loaded.account?.deleted && loaded.account.account_id === row.account_id && loaded.account.generation === row.generation && loaded.account.realm === realmOf(env))) return row;
+  const settled = await mutate<SubjectRow, 'ok' | 'kept'>(env.CALIB, located.key, (current) => {
+    if (current?.account_id !== row.account_id || current.generation !== row.generation) return stop('kept');
+    const apple = current.apple_deleted === true || loaded.account?.apple_deleted === true;
+    return store(rememberSubject(current, { account_id: null, generation: current.generation, apple_deleted: apple }), 'ok');
+  });
+  if (!settled.ok) return storageFailed();
+  return readJson<SubjectRow>(env.CALIB, located.key);
+}
+
 async function handleGoogleEnrollGet(request: Request, env: DeviceEnv): Promise<Response> {
   if (!enrollmentOpen(env)) return closed('enrollment_closed');
   if (!googleConfigured(env)) return reply({ error: 'service_misconfigured' }, 503);
@@ -556,6 +635,9 @@ async function handleGoogleEnrollGet(request: Request, env: DeviceEnv): Promise<
   const identity = await verifyEnrollmentJwt(request, env);
   if (identity instanceof Response) return identity;
   const hash = await sha256Hex(`${identity.issuer}\0${identity.subject}`);
+  const reconciled = await reconcileRetired(env, 'google', identity.issuer, identity.subject);
+  if (reconciled instanceof Response) return reconciled;
+  const subject = reconciled;
   const now = Date.now();
   const rate = await takeRate(env.CALIB, `${prefix(env)}/rate/enroll/${hash}/${dayWindow(now)}`, DAILY_CODES);
   if (rate === 'limited') return retryAfter(86_400);
@@ -563,7 +645,8 @@ async function handleGoogleEnrollGet(request: Request, env: DeviceEnv): Promise<
   const code = randomToken();
   const row: CodeRow = {
     challenge, subject_hash: hash, issuer: identity.issuer, subject: identity.subject, provider: 'google',
-    display_name: identity.displayName, exp: now + CODE_TTL_MS, used: false,
+    display_name: identity.displayName, generation: subject?.generation ?? 0, bound_account: subject?.account_id ?? null,
+    exp: now + CODE_TTL_MS, used: false, state: 'open',
   };
   const saved = await mutate<CodeRow, 'ok'>(env.CALIB, `${prefix(env)}/code/${await sha256Hex(code)}`, (current) => current ? stop('ok') : store(row, 'ok'));
   if (!saved.ok) return storageFailed();
@@ -586,16 +669,20 @@ async function finishGooglePost(request: Request, env: DeviceEnv, bytes: Uint8Ar
   let subject = '';
   let issuer = '';
   let displayName = 'Your profile';
+  let generation = 0;
+  let boundAccount: string | null = null;
   const consumed = await mutate<CodeRow, 'taken' | 'expired' | 'rejected'>(env.CALIB, `${prefix(env)}/code/${await sha256Hex(body.code)}`, (current) => {
-    if (!current || current.used || !constantTimeEqual(verifierHash, current.challenge)) return stop('rejected');
+    if (!current || current.used || current.state === 'used' || !constantTimeEqual(verifierHash, current.challenge)) return stop('rejected');
     if (Date.now() >= current.exp) return stop('expired');
     subject = current.subject;
     issuer = current.issuer;
     displayName = current.display_name;
-    return store({ ...current, used: true, subject: '' }, 'taken');
+    generation = current.generation;
+    boundAccount = current.bound_account;
+    return store({ ...current, used: true, state: 'used', subject: '' }, 'taken');
   });
   if (!consumed.ok || !subject) return reply({ error: consumed.ok ? 'rejected' : consumed.reason === 'expired' ? 'expired' : 'rejected' }, 401);
-  return createAccount(env, 'google', issuer, subject, displayName, verifiers, proof.publicKey, Date.now(), null);
+  return createAccount(env, 'google', issuer, subject, displayName, verifiers, proof.publicKey, Date.now(), null, { accountId: boundAccount, generation }, null);
 }
 
 async function handleAppleSession(request: Request, env: DeviceEnv): Promise<Response> {
@@ -626,6 +713,8 @@ async function handleAppleEnroll(env: DeviceEnv, bytes: Uint8Array): Promise<Res
   if (!/^[A-Za-z0-9_-]{43}$/.test(body.session_id) || !/^[A-Za-z0-9._-]{8,512}$/.test(body.authorization_code)) {
     return reply({ error: 'malformed' }, 400);
   }
+  const secret = await appleClientSecret(env);
+  if (!secret) return reply({ error: 'service_misconfigured' }, 503);
   const incoming = await verifyAppleIdentity(body.identity_token, env);
   if (!incoming) return reply({ error: 'rejected' }, 401);
   const sessionKey = `${prefix(env)}/apple/${await sha256Hex(body.session_id)}`;
@@ -655,7 +744,9 @@ async function handleAppleEnroll(env: DeviceEnv, bytes: Uint8Array): Promise<Res
     const response = await fetch(APPLE_TOKEN, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: body.authorization_code, client_id: env.SNAP_APP_ID ?? '' }),
+      body: new URLSearchParams({
+        grant_type: 'authorization_code', code: body.authorization_code, client_id: env.SNAP_APP_ID ?? '', client_secret: secret,
+      }),
     });
     if (!response.ok) return reply({ error: 'rejected' }, 401);
     const payload = await response.json() as { id_token?: unknown };
@@ -670,7 +761,30 @@ async function handleAppleEnroll(env: DeviceEnv, bytes: Uint8Array): Promise<Res
   const stillFenced = await readJson<SubjectRow>(env.CALIB, (await subjectKey(env, 'apple', APPLE_ISS, incoming.sub)).key);
   if (stillFenced?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
   await mutate<ExchangeRow, 'settled'>(env.CALIB, exchangeKey, () => store({ state: 'settled', at: Date.now() }, 'settled'));
-  return createAccount(env, 'apple', APPLE_ISS, incoming.sub, 'Your profile', verifiers, proof.publicKey, Date.now(), session.issued_at);
+  return createAccount(env, 'apple', APPLE_ISS, incoming.sub, 'Your profile', verifiers, proof.publicKey, Date.now(), session.issued_at, null, session.issued_at);
+}
+
+async function appleClientSecret(env: DeviceEnv): Promise<string | null> {
+  if (env.realm !== 'fixture' || !env.APPLE_CLIENT_SECRET_JWK || !env.APPLE_CLIENT_SECRET_KID || !env.APPLE_TEAM_ID || !env.SNAP_APP_ID) return null;
+  try {
+    const parsed: unknown = JSON.parse(env.APPLE_CLIENT_SECRET_JWK);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const key = await importJWK(parsed as JsonWebKey, 'ES256');
+    return await new SignJWT({})
+      .setProtectedHeader({ alg: 'ES256', kid: env.APPLE_CLIENT_SECRET_KID })
+      .setIssuer(env.APPLE_TEAM_ID)
+      .setSubject(env.SNAP_APP_ID)
+      .setAudience(APPLE_ISS)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(key);
+  } catch {
+    return null;
+  }
+}
+
+function requiredPurpose(pathname: string): 'access' | 'delete' {
+  return pathname === '/d/account/delete' ? 'delete' : 'access';
 }
 
 function bearer(request: Request): string | null {
@@ -708,13 +822,16 @@ async function assertInstallation(request: Request, env: DeviceEnv, device: Live
     return empty(401);
   }
   if (typeof parsed.challenge_id !== 'string' || typeof parsed.signature !== 'string' || typeof parsed.counter !== 'number') return empty(401);
-  if (!Number.isSafeInteger(parsed.counter) || parsed.signature.length > 256) return empty(401);
+  if ((parsed.purpose !== 'access' && parsed.purpose !== 'delete') || !Number.isSafeInteger(parsed.counter) || parsed.signature.length > 256) return empty(401);
   const url = new URL(request.url);
-  const message = [parsed.challenge_id, device.tokenHash, request.method, `${url.pathname}${url.search}`, await sha256Hex(body)].join('\n');
+  const purpose = parsed.purpose;
+  if (purpose !== requiredPurpose(url.pathname)) return empty(401);
+  const message = [parsed.challenge_id, device.tokenHash, request.method, `${url.pathname}${url.search}`, await sha256Hex(body), String(parsed.counter), purpose].join('\n');
   if (!await verifyP256(device.installation.public_key, message, parsed.signature)) return empty(401);
   const challengeKey = `${prefix(env)}/challenge/${await sha256Hex(parsed.challenge_id)}`;
   const consumed = await mutate<ChallengeRow, 'ok' | 'reject'>(env.CALIB, challengeKey, (current) => {
-    if (!current || current.used || Date.now() >= current.exp) return stop('reject');
+    if (!current || current.used || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
+    if (purpose === 'delete' && current.generation !== device.account.generation) return stop('reject');
     if (current.device_id !== device.installation.device_id || !constantTimeEqual(current.token_hash, device.tokenHash)) return stop('reject');
     return store({ ...current, used: true }, 'ok');
   });
@@ -835,23 +952,84 @@ async function handleLog(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array):
 
 async function handleDelete(env: DeviceEnv, device: LiveDevice, bytes: Uint8Array): Promise<Response> {
   const body = jsonObject(bytes);
-  if (!body || typeof body.key !== 'string' || Object.keys(body).length !== 1) return reply({ error: 'malformed' }, 400);
-  if (body.key.length < 32 || body.key.length > 128) return reply({ error: 'rejected' }, 401);
+  if (!body || typeof body.key !== 'string' || typeof body.receipt !== 'string' || typeof body.attempt_id !== 'string' || Object.keys(body).length !== 3) {
+    return reply({ error: 'malformed' }, 400);
+  }
+  if (body.key.length < 32 || body.key.length > 128 || !/^[A-Za-z0-9_-]{43}$/.test(body.receipt) || !/^[A-Za-z0-9_-]{16,128}$/.test(body.attempt_id)) {
+    return reply({ error: 'rejected' }, 401);
+  }
   const digest = await sha256Hex(body.key);
-  const retired = await accountOp<{ ok: boolean; generation?: number; appleDeleted?: boolean }>(env, device.account.account_id, {
-    op: 'retire', digest, deviceId: device.installation.device_id, generation: device.account.generation,
+  if (!constantTimeEqual(digest, device.account.deletion_verifier)) return reply({ error: 'rejected' }, 401);
+  const attemptDigest = await sha256Hex(body.attempt_id);
+  const receiptHash = await sha256Hex(body.receipt);
+  const jobKey = `${prefix(env)}/job/${receiptHash}`;
+  const existing = await readJson<DeletionJob>(env.CALIB, jobKey);
+  if (existing) {
+    if (!constantTimeEqual(existing.attempt_digest, attemptDigest) || existing.account_id !== device.account.account_id || existing.generation !== device.account.generation) {
+      return reply({ error: 'receipt_conflict' }, 409);
+    }
+    return continueDeletion(env, existing, jobKey, digest);
+  }
+  const claimed = await mutate<DeletionJob, 'ok' | 'conflict'>(env.CALIB, jobKey, (current) => {
+    if (current) return stop('conflict');
+    return store({
+      attempt_digest: attemptDigest, account_id: device.account.account_id, generation: device.account.generation,
+      device_id: device.installation.device_id, status: 'claimed',
+    }, 'ok');
   });
-  if (!retired.ok) return reply({ error: 'rejected' }, 401);
-  const generation = retired.generation ?? device.account.generation;
-  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${device.account.subject_hash}`, (current) => {
-    if (current?.account_id === device.account.account_id && current.generation === generation) {
+  if (!claimed.ok) return reply({ error: 'receipt_conflict' }, 409);
+  const job = await readJson<DeletionJob>(env.CALIB, jobKey);
+  if (!job) return storageFailed();
+  return continueDeletion(env, job, jobKey, digest);
+}
+
+async function continueDeletion(env: DeviceEnv, job: DeletionJob, jobKey: string, digest: string): Promise<Response> {
+  const retired = await accountOp<{ ok: boolean; reason?: string; generation?: number; appleDeleted?: boolean; subjectHash?: string; acceptedAt?: number }>(env, job.account_id, {
+    op: 'retire', digest, deviceId: job.device_id, generation: job.generation,
+    receiptHash: jobKey.slice(jobKey.lastIndexOf('/') + 1), attemptDigest: job.attempt_digest,
+  });
+  if (!retired.ok) return reply({ error: retired.reason === 'conflict' ? 'receipt_conflict' : 'rejected' }, retired.reason === 'conflict' ? 409 : 401);
+  const generation = retired.generation ?? job.generation;
+  const subjectHash = retired.subjectHash;
+  if (!subjectHash) return storageFailed();
+  const settled = await mutate<SubjectRow, 'ok' | 'settled' | 'kept'>(env.CALIB, `${prefix(env)}/subject/${subjectHash}`, (current) => {
+    if (current?.account_id === job.account_id && current.generation === generation) {
       const apple = current.apple_deleted === true || retired.appleDeleted === true;
-      return store({ account_id: null, generation, apple_deleted: apple }, 'ok');
+      return store(rememberSubject(current, { account_id: null, generation, apple_deleted: apple }), 'ok');
     }
     return stop(current && current.account_id == null && current.generation === generation ? 'settled' : 'kept');
   });
   if (!settled.ok && settled.reason !== 'settled' && settled.reason !== 'kept') return storageFailed();
-  return reply({ ok: true, status: 'pending' }, 202);
+  const marked = await mutate<DeletionJob, 'ok'>(env.CALIB, jobKey, (current) => current ? store({ ...current, status: 'retired', accepted_at: retired.acceptedAt }, 'ok') : stop('ok'));
+  if (!marked.ok) return storageFailed();
+  return reply({ ok: true, status: 'retired' }, 202);
+}
+
+async function handleDeletionResume(request: Request, env: DeviceEnv): Promise<Response> {
+  const receipt = bearer(request);
+  const attempt = request.headers.get('x-opd-attempt') ?? '';
+  if (!receipt || !/^[A-Za-z0-9_-]{16,128}$/.test(attempt)) return empty(401);
+  const attemptDigest = await sha256Hex(attempt);
+  const receiptHash = await sha256Hex(receipt);
+  const jobKey = `${prefix(env)}/job/${receiptHash}`;
+  const job = await readJson<DeletionJob>(env.CALIB, jobKey);
+  if (!job || !constantTimeEqual(job.attempt_digest, attemptDigest)) return empty(401);
+  const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, job.account_id, { op: 'read', realm: realmOf(env) });
+  if (!loaded.account || loaded.account.account_id !== job.account_id || loaded.account.generation !== job.generation) return empty(401);
+  return continueDeletion(env, job, jobKey, loaded.account.deletion_verifier);
+}
+
+async function handleDeletionStatus(request: Request, env: DeviceEnv): Promise<Response> {
+  const receipt = bearer(request);
+  const attempt = request.headers.get('x-opd-attempt') ?? '';
+  if (!receipt || !/^[A-Za-z0-9_-]{16,128}$/.test(attempt)) return empty(401);
+  const job = await readJson<DeletionJob>(env.CALIB, `${prefix(env)}/job/${await sha256Hex(receipt)}`);
+  if (!job || !constantTimeEqual(job.attempt_digest, await sha256Hex(attempt))) return empty(401);
+  const acceptance = await accountOp<{ accepted: boolean; accepted_at?: number }>(env, job.account_id, {
+    op: 'acceptance', receiptHash: await sha256Hex(receipt), attemptDigest: job.attempt_digest, generation: job.generation,
+  });
+  if (!acceptance.accepted || typeof acceptance.accepted_at !== 'number') return reply({ status: 'claimed' });
+  return reply({ status: 'retired', accepted_at: acceptance.accepted_at });
 }
 
 async function handleRevoke(request: Request, env: DeviceEnv, body: Uint8Array): Promise<Response> {
@@ -880,11 +1058,28 @@ async function handleChallenge(request: Request, env: DeviceEnv): Promise<Respon
   const rate = await takeRate(env.CALIB, `${prefix(env)}/rate/challenge/${gated.device.installation.device_id}/${hourWindow(now)}`, HOURLY_CHALLENGES);
   if (rate === 'limited') return retryAfter(3600);
   if (rate === 'unavailable') return storageFailed();
+  return issueChallenge(env, gated.device, 'access', now);
+}
+
+async function issueChallenge(env: DeviceEnv, device: LiveDevice, purpose: 'access' | 'delete', now: number): Promise<Response> {
   const challengeId = randomToken();
-  const row: ChallengeRow = { device_id: gated.device.installation.device_id, token_hash: gated.device.tokenHash, exp: now + CHALLENGE_TTL_MS, used: false };
+  const row: ChallengeRow = {
+    device_id: device.installation.device_id, token_hash: device.tokenHash, exp: now + CHALLENGE_TTL_MS,
+    used: false, purpose, generation: device.account.generation,
+  };
   const saved = await mutate<ChallengeRow, 'ok'>(env.CALIB, `${prefix(env)}/challenge/${await sha256Hex(challengeId)}`, (current) => current ? stop('ok') : store(row, 'ok'));
   if (!saved.ok) return storageFailed();
   return reply({ challenge_id: challengeId });
+}
+
+async function handleDeleteChallenge(request: Request, env: DeviceEnv): Promise<Response> {
+  const gated = await gate(request, env, new Uint8Array(), 'token');
+  if ('response' in gated) return gated.response;
+  const now = Date.now();
+  const rate = await takeRate(env.CALIB, `${prefix(env)}/rate/challenge/${gated.device.installation.device_id}/${hourWindow(now)}`, HOURLY_CHALLENGES);
+  if (rate === 'limited') return retryAfter(3600);
+  if (rate === 'unavailable') return storageFailed();
+  return issueChallenge(env, gated.device, 'delete', now);
 }
 
 async function handlePublicElements(request: Request, env: DeviceEnv): Promise<Response> {
@@ -906,30 +1101,48 @@ async function handlePublicElements(request: Request, env: DeviceEnv): Promise<R
   }
 }
 
+function notificationJwt(bytes: Uint8Array): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const body = parsed as Record<string, unknown>;
+  if (Object.keys(body).length !== 1 || typeof body.payload !== 'string' || body.payload.length > 8192) return null;
+  return body.payload;
+}
+
+function eventMillis(value: number): number | null {
+  if (!Number.isSafeInteger(value) || value <= 0) return null;
+  const start = value < 1_000_000_000_000 ? value * 1000 : value;
+  const cutoff = start + (value < 1_000_000_000_000 ? 999 : 0) + CONSENT_SKEW_MS;
+  return Number.isSafeInteger(cutoff) ? cutoff : null;
+}
+
 async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Response> {
   if (!enrollmentOpen(env)) return closed('provider_notifications_closed');
-  const token = new TextDecoder().decode(bytes).trim();
+  const token = notificationJwt(bytes);
+  if (!token) return reply({ error: 'rejected' }, 401);
   let payload: JWTPayload;
   try {
     if (!appleKeys) appleKeys = createRemoteJWKSet(new URL(APPLE_KEYS), { timeoutDuration: 5000 });
     const verified = await jwtVerify(token, appleKeys, {
-      issuer: APPLE_ISS, audience: FIXTURE_APPLE_AUDIENCE, algorithms: ['RS256'], requiredClaims: ['exp', 'iat', 'sub', 'jti', 'event'],
+      issuer: APPLE_ISS, audience: FIXTURE_APPLE_AUDIENCE, algorithms: ['RS256'], requiredClaims: ['iat', 'jti'],
     });
     payload = verified.payload;
   } catch {
     return reply({ error: 'rejected' }, 401);
   }
-  if (typeof payload.sub !== 'string' || typeof payload.jti !== 'string' || (payload.event !== 'consent-revoked' && payload.event !== 'account-deleted')) {
-    return reply({ error: 'rejected' }, 401);
-  }
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(payload.jti)) return reply({ error: 'rejected' }, 401);
+  const event = appleEnvelope(payload);
+  if (!event) return reply({ error: 'rejected' }, 401);
   const noticeKey = `${prefix(env)}/notice/${payload.jti}`;
   const prior = await readJson<NoticeRow>(env.CALIB, noticeKey);
   if (prior) return reply({ ok: true, event: prior.event });
-  const subject = await readJson<SubjectRow>(env.CALIB, (await subjectKey(env, 'apple', APPLE_ISS, payload.sub)).key);
-  const subjectRecord = await subjectKey(env, 'apple', APPLE_ISS, payload.sub);
+  const subjectRecord = await subjectKey(env, 'apple', APPLE_ISS, event.sub);
   let committed = false;
-  if (payload.event === 'account-deleted') {
+  if (event.type === 'account-deleted') {
     for (let attempt = 0; attempt < 3 && !committed; attempt += 1) {
       const current = await readJson<SubjectRow>(env.CALIB, subjectRecord.key);
       if (current?.account_id) {
@@ -938,29 +1151,45 @@ async function handleNotification(env: DeviceEnv, bytes: Uint8Array): Promise<Re
         const fenced = await mutate<SubjectRow, 'ok' | 'moved'>(env.CALIB, subjectRecord.key, (row) => {
           if (row?.account_id && row.account_id !== current.account_id) return stop('moved');
           if ((row?.generation ?? 0) !== (current.generation ?? 0)) return stop('moved');
-          return store({ account_id: null, generation: current.generation ?? 0, apple_deleted: true }, 'ok');
+          return store(rememberSubject(row, { account_id: null, generation: current.generation ?? 0, apple_deleted: true }), 'ok');
         });
         if (fenced.ok) committed = true;
         else if (fenced.reason !== 'moved') return storageFailed();
       } else {
         const fenced = await mutate<SubjectRow, 'ok' | 'moved'>(env.CALIB, subjectRecord.key, (row) => {
           if (row?.account_id) return stop('moved');
-          return store({ account_id: null, generation: row?.generation ?? current?.generation ?? 0, apple_deleted: true }, 'ok');
+          return store(rememberSubject(row, { account_id: null, generation: row?.generation ?? current?.generation ?? 0, apple_deleted: true }), 'ok');
         });
         if (fenced.ok) committed = true;
         else if (fenced.reason !== 'moved') return storageFailed();
       }
     }
-  } else if (subject?.account_id) {
-    const withdrawn = await accountOp<{ ok: boolean }>(env, subject.account_id, { op: 'withdraw' });
-    committed = withdrawn.ok;
   } else {
-    committed = true;
+    const recorded = await mutate<SubjectRow, 'ok'>(env.CALIB, subjectRecord.key, (row) => store(rememberSubject(row, {
+      account_id: row?.account_id ?? null, generation: row?.generation ?? 0, apple_deleted: row?.apple_deleted === true,
+    }, Math.max(row?.consent_cutoff ?? 0, event.eventTime)), 'ok'));
+    if (!recorded.ok) return storageFailed();
+    if (recorded.value.account_id) {
+      const withdrawn = await accountOp<{ ok: boolean }>(env, recorded.value.account_id, { op: 'withdraw-until', eventTime: event.eventTime });
+      committed = withdrawn.ok;
+    } else {
+      committed = true;
+    }
   }
   if (!committed) return storageFailed();
-  const noticed = await mutate<NoticeRow, 'ok'>(env.CALIB, noticeKey, (current) => current ? store(current, 'ok') : store({ event: payload.event as string }, 'ok'));
+  const noticed = await mutate<NoticeRow, 'ok'>(env.CALIB, noticeKey, (current) => current ? store(current, 'ok') : store({ event: event.type }, 'ok'));
   if (!noticed.ok) return storageFailed();
-  return reply({ ok: true, event: payload.event });
+  return reply({ ok: true, event: event.type });
+}
+
+function appleEnvelope(payload: JWTPayload): { type: string; sub: string; eventTime: number } | null {
+  if (typeof payload.jti !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(payload.jti) || Object.hasOwn(payload, 'event')) return null;
+  const events = payload.events;
+  if (!events || typeof events !== 'object' || Array.isArray(events)) return null;
+  const event = events as Record<string, unknown>;
+  const eventTime = typeof event.event_time === 'number' ? eventMillis(event.event_time) : null;
+  if ((event.type !== 'consent-revoked' && event.type !== 'account-deleted') || typeof event.sub !== 'string' || eventTime === null) return null;
+  return { type: event.type, sub: event.sub, eventTime };
 }
 
 async function dispatchDevice(request: Request, env: DeviceEnv): Promise<Response> {
@@ -1006,6 +1235,19 @@ async function dispatchDevice(request: Request, env: DeviceEnv): Promise<Respons
     if (path === '/d/challenge') {
       if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
       return await handleChallenge(request, env);
+    }
+    if (path === '/d/account/delete/challenge') {
+      if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+      return await handleDeleteChallenge(request, env);
+    }
+    if (path === '/d/account/delete/resume') {
+      if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+      return await handleDeletionResume(request, env);
+    }
+    if (path === '/d/account/delete/status') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 });
+      const status = await handleDeletionStatus(request, env);
+      return request.method === 'HEAD' ? new Response(null, { status: status.status, headers: status.headers }) : status;
     }
     const needsAssertion = path === '/d/session' || path === '/d/manifest.json' || path.startsWith('/d/v/')
       || path.startsWith('/d/profiles/') || path === '/d/api/log' || path === '/d/account/delete';
