@@ -31,6 +31,14 @@ public enum AccountLayout {
     "authorization/\(encode(account.rawValue)).high"
   }
 
+  static func authorizationPending(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).pending"
+  }
+
+  static func cleanupReceipt(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).cleanup"
+  }
+
   static func generationFile(_ account: AccountID) -> String {
     "\(accountDirectory(account))/.generation"
   }
@@ -47,6 +55,17 @@ public enum AccountLayout {
 
   static func trashEntry(_ name: String) -> String {
     "trash/\(name)"
+  }
+
+  static func outcome(
+    _ account: AccountID,
+    kind: String,
+    installation: String,
+    generation: UInt64,
+    profile: String,
+    revision: String
+  ) -> String {
+    "\(accountDirectory(account))/\(kind).\(installation).\(generation).\(profile).\(revision).json"
   }
 
   static func diagnostic(_ account: AccountID) -> String {

@@ -140,6 +140,27 @@ public struct DirectoryFileRoot: Sendable {
     return FileIO.matches(rootFD: rootFD, relative: relative, device: device, inode: inode)
   }
 
+  func lockIsBusy(_ relative: String) -> Bool {
+    guard let rootFD = try? rootDescriptor(create: false) else { return false }
+    return FileIO.lockIsBusy(rootFD: rootFD, relative: relative)
+  }
+
+  func removeVerifiedDirectory(_ relative: String, device: UInt64, inode: UInt64) throws {
+    try requireWritable()
+    try probe.emit(.beforeRemove(relative))
+    try FileIO.removeVerifiedDirectory(
+      rootFD: try rootDescriptor(create: false),
+      relative: relative,
+      device: device,
+      inode: inode
+    )
+  }
+
+  func readChild(_ directory: String, _ name: String) throws -> Data? {
+    guard let rootFD = try? rootDescriptor(create: false) else { return nil }
+    return try FileIO.readChild(rootFD: rootFD, directory: directory, name: name)
+  }
+
   func withFileLock(_ relative: String, _ body: () throws -> Void) throws {
     try FileIO.withFileLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
   }
@@ -710,6 +731,62 @@ private enum FileIO {
     var info = stat()
     guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
     return (info.st_mode & S_IFMT) == S_IFLNK
+  }
+
+  static func lockIsBusy(rootFD: Int32, relative: String) -> Bool {
+    guard let parts = try? components(relative) else { return false }
+    guard let fd = try? openDirectory(rootFD: rootFD, parts: parts[...], create: false) else { return false }
+    defer { _ = close(fd) }
+    if flock(fd, LOCK_EX | LOCK_NB) != 0 { return errno == EWOULDBLOCK || errno == EAGAIN }
+    _ = flock(fd, LOCK_UN)
+    return false
+  }
+
+  static func readChild(rootFD: Int32, directory: String, name: String) throws -> Data? {
+    guard let parts = try? components(directory) else { return nil }
+    let dir = try openDirectory(rootFD: rootFD, parts: parts[...], create: false)
+    defer { _ = close(dir) }
+    let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW)
+    if fd < 0 { return nil }
+    defer { _ = close(fd) }
+    var info = stat()
+    if fstat(fd, &info) != 0 || (info.st_mode & S_IFMT) != S_IFREG { return nil }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 256)
+    while data.count < 4096 {
+      let count = DarwinOrGlibc.read(fd, &buffer, buffer.count)
+      if count == 0 { break }
+      if count < 0 { return nil }
+      data.append(buffer, count: count)
+    }
+    return data
+  }
+
+  static func removeVerifiedDirectory(rootFD: Int32, relative: String, device: UInt64, inode: UInt64) throws {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false)
+    defer { _ = close(parent) }
+    let name = parts.last ?? ""
+    var info = stat()
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+      UInt64(info.st_dev) == device, UInt64(info.st_ino) == inode
+    else { throw StoreFailure.corrupt }
+    let dir = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+    if dir < 0 { throw StoreFailure.io("sign-out") }
+    defer { _ = close(dir) }
+    var children: [String] = []
+    if let listing = fdopendir(dup(dir)) {
+      defer { _ = closedir(listing) }
+      while let entry = readdir(listing) {
+        let child = entryName(entry)
+        if child != "." && child != ".." { children.append(child) }
+      }
+    }
+    for child in children { try removeEntry(dir, child) }
+    guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+      UInt64(info.st_dev) == device, UInt64(info.st_ino) == inode
+    else { throw StoreFailure.corrupt }
+    if unlinkat(parent, name, AT_REMOVEDIR) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
   }
 
   private static func removeEntry(_ parent: Int32, _ name: String) throws {
