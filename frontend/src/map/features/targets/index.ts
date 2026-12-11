@@ -263,19 +263,28 @@ export function targetPinProperties(pass: PassEntry, inWindow: boolean): TargetP
 export function readScoreState(value: unknown): PresentedScore {
   if (!value || typeof value !== 'object') return { kind: 'missing' };
   const state = (value as { scoreState?: unknown }).scoreState;
-  if (!state || typeof state !== 'object') return { kind: 'missing' };
+  const rawScore = (value as { score?: unknown }).score;
+  if (!state || typeof state !== 'object') {
+    if (typeof rawScore === 'number' && Number.isFinite(rawScore)) return { kind: 'available', score: rawScore };
+    return { kind: 'missing' };
+  }
   const kind = (state as { kind?: unknown }).kind;
   if (kind === 'withheld') return { kind: 'withheld' };
   if (kind === 'missing') return { kind: 'missing' };
   if (kind === 'available') {
     const score = (state as { score?: unknown }).score;
-    if (typeof score !== 'number' || !Number.isFinite(score)) return { kind: 'missing' };
-    const components = (state as { components?: unknown }).components;
-    const parsed = components && typeof components === 'object'
-      && typeof (components as { p_unobstructed?: unknown }).p_unobstructed === 'number'
-      ? { p_unobstructed: (components as { p_unobstructed: number }).p_unobstructed }
-      : undefined;
-    return { kind: 'available', score, components: parsed };
+    if (typeof score === 'number' && Number.isFinite(score)) {
+      const components = (state as { components?: unknown }).components;
+      const parsed = components && typeof components === 'object'
+        && typeof (components as { p_unobstructed?: unknown }).p_unobstructed === 'number'
+        ? { p_unobstructed: (components as { p_unobstructed: number }).p_unobstructed }
+        : undefined;
+      return { kind: 'available', score, components: parsed };
+    }
+  }
+  const raw = (value as { score?: unknown }).score;
+  if (kind !== 'withheld' && kind !== 'missing' && typeof raw === 'number' && Number.isFinite(raw)) {
+    return { kind: 'available', score: raw };
   }
   return { kind: 'missing' };
 }
