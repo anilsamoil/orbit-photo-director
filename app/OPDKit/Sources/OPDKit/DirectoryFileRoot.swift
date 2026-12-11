@@ -157,6 +157,25 @@ public struct DirectoryFileRoot: Sendable {
     try FileIO.writeNoTruncate(rootFD: try rootDescriptor(create: true), relative: relative, data: data, maximumBytes: maximumBytes)
   }
 
+  func notice(_ relative: String) throws {
+    try probe.emit(.beforeRead(relative))
+  }
+
+  func openStage(_ relative: String) throws -> HeldWrite {
+    try requireWritable()
+    return try FileIO.openStage(rootFD: try rootDescriptor(create: true), relative: relative)
+  }
+
+  func writeHeld(_ held: HeldWrite, relative: String, data: Data, maximumBytes: Int = Int.max) throws {
+    try requireWritable()
+    try FileIO.writeHeld(held, relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
+  }
+
+  func heldMatches(_ held: HeldWrite, _ relative: String) -> Bool {
+    guard let rootFD = try? rootDescriptor(create: false) else { return false }
+    return FileIO.heldMatches(rootFD: rootFD, held: held, relative: relative)
+  }
+
   func remove(_ relative: String) throws {
     try requireWritable()
     try probe.emit(.beforeRemove(relative))
@@ -188,6 +207,50 @@ public struct DirectoryFileRoot: Sendable {
       throw StoreFailure.io("rejected path")
     }
     return parts.reduce(root) { $0.appendingPathComponent($1) }
+  }
+}
+
+final class HeldWrite: @unchecked Sendable {
+  let fd: Int32
+  let device: UInt64
+  let inode: UInt64
+  private let lock = NSLock()
+  private var isClosed = false
+
+  init(fd: Int32, device: UInt64, inode: UInt64) {
+    self.fd = fd
+    self.device = device
+    self.inode = inode
+  }
+
+  func releaseDescriptor() {
+    lock.lock()
+    defer { lock.unlock() }
+    if isClosed { return }
+    isClosed = true
+    _ = close(fd)
+  }
+
+  deinit { releaseDescriptor() }
+}
+
+final class RootOpenGate: @unchecked Sendable {
+  static let shared = RootOpenGate()
+  private let lock = NSLock()
+  private var hook: ((String) -> Void)?
+
+  func set(_ hook: ((String) -> Void)?) {
+    lock.lock()
+    self.hook = hook
+    lock.unlock()
+  }
+
+  func enter(_ path: String) {
+    let current: ((String) -> Void)?
+    lock.lock()
+    current = hook
+    lock.unlock()
+    current?(path)
   }
 }
 
@@ -251,6 +314,44 @@ private enum FileIO {
     if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
     if probeWrites { try probe.emit(.syncedFile(relative)) }
     if fsync(parent) != 0 { throw StoreFailure.io(errnoName(errno, missing: "fsync")) }
+  }
+
+  static func openStage(rootFD: Int32, relative: String) throws -> HeldWrite {
+    let parts = try components(relative)
+    let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
+    defer { _ = close(parent) }
+    let name = parts.last ?? "file"
+    let fd = openat(parent, name, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
+    var info = stat()
+    if fstat(fd, &info) != 0 {
+      _ = close(fd)
+      _ = unlinkat(parent, name, 0)
+      throw StoreFailure.io("create")
+    }
+    if fsync(parent) != 0 {
+      _ = close(fd)
+      _ = unlinkat(parent, name, 0)
+      throw StoreFailure.io("fsync")
+    }
+    return HeldWrite(fd: fd, device: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+  }
+
+  static func writeHeld(_ held: HeldWrite, relative: String, data: Data, probe: DiskProbe, maximumBytes: Int) throws {
+    try protect(held.fd, relative, probe)
+    try probe.emit(.bytes(relative))
+    try writeAll(held.fd, data, maximumBytes: maximumBytes)
+    if fsync(held.fd) != 0 { throw StoreFailure.io("fsync") }
+    try probe.emit(.syncedFile(relative))
+  }
+
+  static func heldMatches(rootFD: Int32, held: HeldWrite, relative: String) -> Bool {
+    guard let parts = try? components(relative) else { return false }
+    guard let parent = try? openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false) else { return false }
+    defer { _ = close(parent) }
+    var info = stat()
+    if fstatat(parent, parts.last ?? "", &info, AT_SYMLINK_NOFOLLOW) != 0 { return false }
+    return UInt64(info.st_dev) == held.device && UInt64(info.st_ino) == held.inode
   }
 
   static func writeNoTruncate(rootFD: Int32, relative: String, data: Data, maximumBytes: Int) throws {
@@ -527,6 +628,7 @@ private enum FileIO {
     } else {
       throw StoreFailure.io(errnoName(errno, missing: create ? "root" : "missing root"))
     }
+    RootOpenGate.shared.enter(path)
     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     if fd < 0, create, errno == ENOENT {
       let created = mkdirat(parentFD, name, S_IRWXU)

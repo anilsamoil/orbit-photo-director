@@ -3,6 +3,7 @@ import Foundation
 /// One sealed plan file per account. Every read verifies that file for the current session.
 public actor PlanStore {
   private static let cleanupReserve = 512
+  private static let baselineReserve = 512
   private let files: DirectoryFileRoot
   private let clock: any OPDClock
   private var state = Active()
@@ -14,6 +15,7 @@ public actor PlanStore {
   private var afterSeal: (@Sendable (String) -> Void)?
   private var pendingAccountRemoval: SignOutJob?
   private var staging: [UInt64: String] = [:]
+  private var priorLock = false
 
   public init(root: DirectoryFileRoot, clock: any OPDClock) {
     files = root
@@ -64,6 +66,53 @@ public actor PlanStore {
     return Activation(token: state.token, accountID: account, profileID: profile)
   }
 
+  @discardableResult
+  public func recoverActiveSession(
+    account: AccountID,
+    profile: ProfileID,
+    revision: String,
+    verified: [ProfileID: String]
+  ) throws -> Activation {
+    guard files.protectedStorageAvailable() else { throw StoreFailure.storageUnavailable }
+    try load()
+    try requireRevision(revision)
+    guard verified[profile] == revision else { throw StoreFailure.io("activation") }
+    for value in verified.values { try requireRevision(value) }
+    let generation = try withAuth(account) { () -> UInt64 in
+      switch try loadAuth(account) {
+      case .unreadable, .lost:
+        break
+      case .unavailable:
+        throw StoreFailure.io("read")
+      case .absent, .ready:
+        throw StoreFailure.io("activation")
+      }
+      let water: UInt64
+      switch try evidenceMark(account) {
+      case .value(let stored, _):
+        water = stored
+      case .none, .empty:
+        water = 0
+      case .corrupt:
+        throw StoreFailure.io("generation")
+      }
+      let (next, overflow) = water.addingReportingOverflow(1)
+      if overflow { throw StoreFailure.io("generation") }
+      var profiles: [String: ProfileAuth] = [:]
+      for (id, granted) in verified {
+        profiles[id.rawValue] = ProfileAuth(revision: granted, removed: false, baseline: nil, baselineRevision: nil)
+      }
+      let created = AccountAuth(generation: next, transition: 0, profiles: profiles, cleanup: nil)
+      try writeAuth(account, created)
+      try bindInstallation(account, next)
+      return next
+    }
+    let next = ActivationTokens.shared.issue(store)
+    ActivationTokens.shared.revoke(state.token)
+    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: false, generation: generation)
+    return Activation(token: state.token, accountID: account, profileID: profile)
+  }
+
   public func setOwnProfiles(_ revisions: [ProfileID: String], activation: UInt64) throws {
     try load()
     guard owns(activation), let profile = state.profileID, let account = state.accountID else {
@@ -74,14 +123,22 @@ public actor PlanStore {
       switch try loadAuth(account) {
       case .ready(let auth):
         guard auth.generation == state.generation else { throw StoreFailure.io("activation") }
+        guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
+          throw StoreFailure.io("activation")
+        }
       case .unavailable:
         throw StoreFailure.io("read")
       case .absent, .lost, .unreadable:
         throw StoreFailure.io("activation")
       }
-      return try reconcile(account, grants: revisions)
+      let updated = try reconcile(account, grants: revisions)
+      guard updated.generation == state.generation else { throw StoreFailure.io("activation") }
+      if let entry = updated.profiles[profile.rawValue], !entry.removed,
+        entry.revision != state.revision || entry.removed != state.removed {
+        try clearHold(account)
+      }
+      return updated
     }
-    guard reconciled.generation == state.generation else { throw StoreFailure.io("activation") }
     guard let entry = reconciled.profiles[profile.rawValue] else {
       state.removed = true
       rotateToken()
@@ -91,10 +148,7 @@ public actor PlanStore {
     state.revision = entry.revision
     state.removed = entry.removed
     state.generation = reconciled.generation
-    if changed {
-      rotateToken()
-      if !entry.removed { try clearHold(account) }
-    }
+    if changed { rotateToken() }
   }
 
   @discardableResult
@@ -126,8 +180,8 @@ public actor PlanStore {
         case .unavailable, .unreadable, .lost:
           throw StoreFailure.io("sign-out")
         case .absent:
-          pendingAccountRemoval = nil
           if pending.closedGeneration > 0 { throw StoreFailure.io("sign-out") }
+          pendingAccountRemoval = nil
           return
         case .ready(var auth):
           if let existing = auth.cleanup, existing.trash != pending.trash || existing.closedGeneration != pending.closedGeneration {
@@ -204,18 +258,19 @@ public actor PlanStore {
     guard let staged = try stagedSeal(account) else { return nil }
     let pair = describedPair(staged.snapshot)
     let document = try ProfileDocumentParser.parse(staged.snapshot.profileBody, profile: profileID)
-    guard try releaseSeal(account, bytes: staged.bytes, allowingBaseline: false) else { return nil }
-    return ServingSnapshot(
+    let snapshot = ServingSnapshot(
       activation: state.token,
       accountID: account,
       profileID: profileID,
       plan: pair.plan,
       profile: .document(document)
     )
+    guard try releaseSeal(account, bytes: staged.bytes, allowingBaseline: false) else { return nil }
+    return snapshot
   }
 
   public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
-    guard try readable(activation, account: account), let profile = state.profileID, !state.removed else { return nil }
+    guard try readable(activation, account: account), let profile = state.profileID else { return nil }
     if let baseline = try durableBaseline(account) {
       let built = PlanDiagnostic(
         accountID: account,
@@ -245,8 +300,10 @@ public actor PlanStore {
       let recorded = JSON.integer(object["recordedAt"] ?? NSNull()),
       let recordedProfile = JSON.string(object["profile"] ?? NSNull()).flatMap(ProfileID.init),
       recordedProfile == profile,
+      JSON.string(object["account"] ?? NSNull()) == account.rawValue,
       JSON.string(object["revision"] ?? NSNull()) == state.revision,
-      JSON.integer(object["generation"] ?? NSNull()).map { UInt64($0) == state.generation } ?? true {
+      let recordedGeneration = JSON.integer(object["generation"] ?? NSNull()),
+      UInt64(recordedGeneration) == state.generation {
       built = PlanDiagnostic(
         accountID: account,
         profileID: profile,
@@ -268,7 +325,11 @@ public actor PlanStore {
     try load()
     guard let account = state.accountID, let profile = state.profileID else { return .noSession }
     guard !state.revision.isEmpty else { return .noSession }
-    switch try withAuth(account, { try admitGate(account, profile: profile) }) {
+    switch try withAuth(account, {
+      let decision = try admitGate(account, profile: profile)
+      if case .ready = decision { sweepLooseTemps(account) }
+      return decision
+    }) {
     case .deferred:
       return .deferred
     case .closed:
@@ -280,7 +341,6 @@ public actor PlanStore {
     case .ready:
       break
     }
-    sweepLooseTemps(account)
     let revision = state.revision
     liveGeneration[account.rawValue] = state.generation
     nextAttempt += 1
@@ -333,6 +393,7 @@ public actor PlanStore {
     var effect: CommitEffect = .staleActivation
     var pendingSeal: Data?
     var pendingTemp: String?
+    var pendingHeld: HeldWrite?
     do {
     try withAuth(account) {
       guard admit(account, attempt, activation) else {
@@ -423,26 +484,34 @@ public actor PlanStore {
       let temp = staging[attempt.raw] ?? "\(AccountLayout.accountDirectory(account))/\(AccountLayout.hiddenTemp())"
       LiveTemps.shared.claim(temp, store)
       staging[attempt.raw] = temp
-      try files.writeInPlace(Data(), to: temp, maximumBytes: PlanLimits.encodedBytes, probeWrites: false)
+      let held = try files.openStage(temp)
       pendingSeal = sealed
       pendingTemp = temp
+      pendingHeld = held
     }
-    if let sealed = pendingSeal, let temp = pendingTemp {
-      try files.writeInPlace(sealed, to: temp, maximumBytes: PlanLimits.encodedBytes, createParents: false)
+    if let sealed = pendingSeal, let temp = pendingTemp, let held = pendingHeld {
+      defer { held.releaseDescriptor() }
+      try files.notice(temp)
+      try files.writeHeld(held, relative: temp, data: sealed, maximumBytes: PlanLimits.encodedBytes)
       afterSeal?(temp)
-      guard try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed else {
-        releaseStaging(attempt)
+      guard files.heldMatches(held, temp), try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed else {
+        releaseOwnedStage(attempt, held: held, path: temp)
         return .rejected(PlanRejection(reason: "hash-mismatch:plan", updateNeeded: true, backsOff: true))
       }
       try withAuth(account) {
         let admitted = liveGeneration[account.rawValue] ?? 0
+        guard files.heldMatches(held, temp) else {
+          releaseOwnedStage(attempt, held: held, path: temp)
+          effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+          return
+        }
         guard admit(account, attempt, activation), state.revision == revision else {
-          releaseStaging(attempt)
+          releaseOwnedStage(attempt, held: held, path: temp)
           effect = state.revision == revision ? .staleActivation : .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
           return
         }
         guard case .ready(var auth) = try loadAuth(account), auth.generation == admitted else {
-          releaseStaging(attempt)
+          releaseOwnedStage(attempt, held: held, path: temp)
           effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
           return
         }
@@ -452,12 +521,12 @@ public actor PlanStore {
         case .unavailable:
           throw StoreFailure.io("read")
         case .closed:
-          releaseStaging(attempt)
+          releaseOwnedStage(attempt, held: held, path: temp)
           effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
           return
         }
         guard try stagedSealAdmissible(account, staged: sealed) else {
-          releaseStaging(attempt)
+          releaseOwnedStage(attempt, held: held, path: temp)
           effect = .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
           return
         }
@@ -467,6 +536,7 @@ public actor PlanStore {
           finishAttempt(account, attempt)
           try? files.remove(AccountLayout.diagnostic(account))
           try? files.remove(AccountLayout.backoff(account))
+          releaseOwnedStage(attempt, held: held, path: temp)
           effect = .unchanged(manifest.version)
           return
         }
@@ -498,27 +568,23 @@ public actor PlanStore {
     }
     releaseStaging(attempt)
     let generation = liveGeneration[account.rawValue] ?? 0
-    let applied = try withAuth(account) { () -> Bool in
-      guard try outcomeAllowed(account, generation: generation, revision: state.revision) else { return false }
+    let revision = state.revision
+    let outcome = try withAuth(account) { () -> AttemptWrite in
+      guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
       if rejection.reason.hasPrefix("missing-field:") {
-        try recordBaseline(account, profile: state.profileID, revision: state.revision, generation: generation, reason: rejection.reason)
+        try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
       }
-      return true
+      try writeDiagnostic(rejection, account, generation: generation)
+      if rejection.backsOff { try writeBackoff(account, generation: generation) }
+      guard try outcomeAllowed(account, generation: generation, revision: revision) else {
+        try removeBound(AccountLayout.diagnostic(account), account: account, generation: generation, revision: revision)
+        try removeBound(AccountLayout.backoff(account), account: account, generation: generation, revision: revision)
+        return .superseded
+      }
+      return .applied
     }
-    guard applied else { return .superseded }
-    let stillBound = try withAuth(account) {
-      try outcomeAllowed(account, generation: generation, revision: state.revision)
-    }
-    guard stillBound else { return .superseded }
-    try writeDiagnostic(rejection, account, generation: generation)
-    if rejection.backsOff { try writeBackoff(account, generation: generation) }
-    if try !withAuth(account, { try outcomeAllowed(account, generation: generation, revision: state.revision) }) {
-      try removeScoped(AccountLayout.diagnostic(account), generation: generation)
-      try removeScoped(AccountLayout.backoff(account), generation: generation)
-      return .superseded
-    }
-    finishAttempt(account, attempt)
-    return .applied
+    if outcome == .applied { finishAttempt(account, attempt) }
+    return outcome
   }
 
   func pauseAttempt(_ attempt: AttemptID, _ activation: UInt64, _ account: AccountID) throws -> AttemptWrite {
@@ -528,25 +594,20 @@ public actor PlanStore {
     }
     releaseStaging(attempt)
     let generation = liveGeneration[account.rawValue] ?? 0
-    let applied = try withAuth(account) {
-      try outcomeAllowed(account, generation: generation, revision: state.revision)
+    let revision = state.revision
+    let outcome = try withAuth(account) { () -> AttemptWrite in
+      guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+      try writePause(account, generation: generation, revision: revision)
+      try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account, generation: generation)
+      guard try outcomeAllowed(account, generation: generation, revision: revision) else {
+        try removeBound(AccountLayout.pause(account), account: account, generation: generation, revision: revision)
+        try removeBound(AccountLayout.diagnostic(account), account: account, generation: generation, revision: revision)
+        return .superseded
+      }
+      return .applied
     }
-    guard applied else { return .superseded }
-    guard try withAuth(account, { try outcomeAllowed(account, generation: generation, revision: state.revision) }) else {
-      return .superseded
-    }
-    try writeJSON(
-      ["reason": "unauthorized", "generation": Int(generation), "revision": state.revision],
-      AccountLayout.pause(account)
-    )
-    try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account, generation: generation)
-    if try !withAuth(account, { try outcomeAllowed(account, generation: generation, revision: state.revision) }) {
-      try removeScoped(AccountLayout.pause(account), generation: generation)
-      try removeScoped(AccountLayout.diagnostic(account), generation: generation)
-      return .superseded
-    }
-    finishAttempt(account, attempt)
-    return .applied
+    if outcome == .applied { finishAttempt(account, attempt) }
+    return outcome
   }
 
   func discardAttempt(account: AccountID, attempt: AttemptID) {
@@ -610,8 +671,13 @@ public actor PlanStore {
   private func floorVisible(_ account: AccountID) throws -> Bool {
     guard let profile = state.profileID else { return false }
     return try withAuth(account) {
-      guard case .ready(let auth) = try loadAuth(account) else { return false }
-      return auth.generation == state.generation && auth.profiles[profile.rawValue] != nil
+      guard case .ready(let auth) = try loadAuth(account),
+        auth.generation == state.generation,
+        let entry = auth.profiles[profile.rawValue],
+        !entry.removed,
+        entry.revision == state.revision
+      else { return false }
+      return true
     }
   }
 
@@ -624,7 +690,7 @@ public actor PlanStore {
         !entry.removed,
         entry.revision == state.revision
       else { return nil }
-      return entry.baseline
+      return entry.baseline.map(redactedReason)
     }
   }
 
@@ -689,11 +755,16 @@ public actor PlanStore {
     }
   }
 
-  private func removeScoped(_ path: String, generation: UInt64) throws {
+  private func removeBound(_ path: String, account: AccountID, generation: UInt64, revision: String) throws {
+    guard let profile = state.profileID else { return }
     guard let object = try? jsonObject(path),
-      JSON.integer(object["generation"] ?? NSNull()) == Int(generation)
+      JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+      JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
+      JSON.string(object["revision"] ?? NSNull()) == revision,
+      JSON.integer(object["generation"] ?? NSNull()) == Int(generation),
+      try files.exists(path)
     else { return }
-    if try files.exists(path) { try files.remove(path) }
+    try files.remove(path)
   }
 
   private func clearHold(_ account: AccountID) throws {
@@ -791,8 +862,9 @@ public actor PlanStore {
 
   private func writeDiagnostic(_ rejection: PlanRejection, _ account: AccountID, generation: UInt64) throws {
     let millis = Int(clock.now().timeIntervalSince1970 * 1000)
-    let reason = rejection.reason.contains("profiles/") ? "private-profile" : rejection.reason
+    let reason = redactedReason(rejection.reason)
     var object: [String: Any] = [
+      "account": account.rawValue,
       "reason": reason,
       "updateNeeded": rejection.updateNeeded,
       "recordedAt": millis,
@@ -809,15 +881,26 @@ public actor PlanStore {
     let count = ((try? jsonObject(AccountLayout.backoff(account))).flatMap { JSON.integer($0["failureCount"] ?? NSNull()) } ?? 0) + 1
     let delay = min(900, 30 * (1 << min(count - 1, 5)))
     let until = clock.now().addingTimeInterval(TimeInterval(delay))
-    try writeJSON(
-      [
-        "failureCount": count,
-        "nextAttemptAt": Int(until.timeIntervalSince1970 * 1000),
-        "generation": Int(generation),
-        "revision": state.revision,
-      ],
-      AccountLayout.backoff(account)
-    )
+    var object: [String: Any] = [
+      "account": account.rawValue,
+      "failureCount": count,
+      "nextAttemptAt": Int(until.timeIntervalSince1970 * 1000),
+      "generation": Int(generation),
+      "revision": state.revision,
+    ]
+    if let profile = state.profileID { object["profile"] = profile.rawValue }
+    try writeJSON(object, AccountLayout.backoff(account))
+  }
+
+  private func writePause(_ account: AccountID, generation: UInt64, revision: String) throws {
+    var object: [String: Any] = [
+      "account": account.rawValue,
+      "reason": "unauthorized",
+      "generation": Int(generation),
+      "revision": revision,
+    ]
+    if let profile = state.profileID { object["profile"] = profile.rawValue }
+    try writeJSON(object, AccountLayout.pause(account))
   }
 
   private func jsonObject(_ relative: String) throws -> [String: Any] {
@@ -842,6 +925,7 @@ public actor PlanStore {
   }
 
   private func withAuth<T>(_ account: AccountID, _ body: () throws -> T) throws -> T {
+    priorLock = (try? files.exists(AccountLayout.authorizationLock(account))) ?? false
     var result: Result<T, Error>?
     try files.withFileLock(AccountLayout.authorizationLock(account)) {
       result = Result { try body() }
@@ -893,12 +977,23 @@ public actor PlanStore {
     case .allowed, .baseline:
       break
     }
-    if (try? files.exists(AccountLayout.pause(account))) == true {
-      let recorded = (try? jsonObject(AccountLayout.pause(account))).flatMap { JSON.integer($0["generation"] ?? NSNull()) }
-      if recorded == nil || recorded == Int(state.generation) { return .paused }
+    if try scopedHold(AccountLayout.pause(account), account: account, profile: profile) { return .paused }
+    if try scopedHold(AccountLayout.backoff(account), account: account, profile: profile),
+      let until = try? backoffUntil(account), clock.now() < until {
+      return .backoff(until)
     }
-    if let until = try? backoffUntil(account), clock.now() < until { return .backoff(until) }
     return .ready
+  }
+
+  private func scopedHold(_ path: String, account: AccountID, profile: ProfileID) throws -> Bool {
+    guard try files.exists(path), let object = try? jsonObject(path) else { return false }
+    guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+      JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
+      JSON.string(object["revision"] ?? NSNull()) == state.revision,
+      let generation = JSON.integer(object["generation"] ?? NSNull()),
+      UInt64(generation) == state.generation
+    else { return false }
+    return true
   }
 
   private func generationMatches(_ account: AccountID) throws -> Bool {
@@ -932,13 +1027,20 @@ public actor PlanStore {
     case .unreadable:
       throw StoreFailure.io("lost")
     case .absent:
-      guard try highWater(account) == 0 else { throw StoreFailure.io("lost") }
+      switch try evidenceMark(account) {
+      case .none, .empty:
+        break
+      case .value, .corrupt:
+        throw StoreFailure.io("lost")
+      }
       let created = AccountAuth(
         generation: 1,
+        transition: 0,
         profiles: [profile.rawValue: ProfileAuth(revision: revision, removed: false, baseline: nil, baselineRevision: nil)],
         cleanup: nil
       )
       try writeAuth(account, created)
+      try bindInstallation(account, created.generation)
       return created.generation
     case .ready(var auth):
       guard auth.cleanup == nil else { throw StoreFailure.io("sign-out") }
@@ -952,6 +1054,7 @@ public actor PlanStore {
       }
       auth.profiles[profile.rawValue] = entry
       try writeAuth(account, auth)
+      try bindInstallation(account, auth.generation)
       return auth.generation
     }
   }
@@ -1005,55 +1108,83 @@ public actor PlanStore {
     guard job.phase == "pending" || job.phase == "renamed" || job.phase == "barriers" else { throw StoreFailure.corrupt }
     let source = AccountLayout.accountDirectory(account)
     let destination = AccountLayout.trashEntry(job.trash)
+    let identity = AccountLayout.trashIdentity(job.trash)
     var phase = job.phase
     if phase == "pending" {
       let markerPath = "\(source)/.signout"
-      let sourceExists = try files.exists(source)
-      let destinationExists = try files.exists(destination)
-      if sourceExists, try !markerEquals(markerPath, job.marker), try !files.exists(markerPath), !destinationExists {
-        try files.write(Data(job.marker.utf8), to: markerPath)
+      let ownsSource = try files.exists(source) && installationGeneration(source) == job.closedGeneration
+      if ownsSource {
+        if try !markerEquals(markerPath, job.marker), try !files.exists(markerPath), try !files.exists(destination) {
+          try files.write(Data(job.marker.utf8), to: markerPath)
+        }
+        if try markerEquals(markerPath, job.marker) {
+          try files.rename(source, to: destination)
+        }
       }
-      let matches = try markerEquals(markerPath, job.marker)
-      if sourceExists, matches {
-        try files.rename(source, to: destination)
+      if try files.exists(destination) {
+        guard try destinationOwned(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
         phase = "renamed"
-      } else if !sourceExists, destinationExists {
-        phase = "renamed"
-      } else if sourceExists, !matches, destinationExists {
-        phase = "barriers"
-      } else if !sourceExists, !destinationExists {
-        phase = "done"
-      } else {
+      } else if ownsSource, try files.exists(source) {
         throw StoreFailure.io("sign-out")
+      } else {
+        phase = "done"
       }
       var updated = job
       updated.phase = phase == "done" ? "barriers" : phase
       auth.cleanup = phase == "done" ? nil : updated
-      try writeAuth(account, auth)
+      try writeAuth(account, auth, retainsBaselineRoom: phase != "done")
       if phase == "done" {
         try files.syncParent(of: AccountLayout.authorizationRecord(account))
         return
       }
     }
     if phase == "renamed" {
+      guard try files.exists(destination), try destinationOwned(destination, identity: identity, marker: job.marker) else {
+        throw StoreFailure.corrupt
+      }
       if try files.exists(AccountLayout.accounts) { try files.syncParent(of: source) }
-      if try files.exists(destination) { try files.syncParent(of: destination) }
+      try files.syncParent(of: destination)
       phase = "barriers"
       var updated = job
       updated.phase = phase
       auth.cleanup = updated
-      try writeAuth(account, auth)
+      try writeAuth(account, auth, retainsBaselineRoom: true)
     }
     if phase == "barriers" {
+      if try files.exists(source), try installationGeneration(source) == job.closedGeneration {
+        throw StoreFailure.io("sign-out")
+      }
       if try files.exists(destination) {
-        guard try markerEquals("\(destination)/.signout", job.marker) else { throw StoreFailure.corrupt }
+        try files.write(Data(job.marker.utf8), to: identity)
+        guard try destinationOwned(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
         try files.remove(destination)
-        if try files.exists(destination) { throw StoreFailure.io("sign-out") }
+      }
+      guard try !files.exists(destination) else { throw StoreFailure.io("sign-out") }
+      if try files.exists(identity) { try files.unlinkRegularFile(identity) }
+      if try files.exists(AccountLayout.trashDirectory), try files.children(AccountLayout.trashDirectory).isEmpty {
+        try files.remove(AccountLayout.trashDirectory)
       }
       auth.cleanup = nil
-      try writeAuth(account, auth)
+      try writeAuth(account, auth, retainsBaselineRoom: true)
       try files.syncParent(of: AccountLayout.authorizationRecord(account))
     }
+  }
+
+  private func destinationOwned(_ destination: String, identity: String, marker: String) throws -> Bool {
+    if try markerEquals("\(destination)/.signout", marker) { return true }
+    return try markerEquals(identity, marker)
+  }
+
+  private func installationGeneration(_ directory: String) throws -> UInt64? {
+    let path = "\(directory)/.generation"
+    guard try files.exists(path) else { return nil }
+    let text = String(decoding: try files.read(path, maximumBytes: 32), as: UTF8.self)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return UInt64(text)
+  }
+
+  private func bindInstallation(_ account: AccountID, _ generation: UInt64) throws {
+    try files.write(Data("\(generation)\n".utf8), to: AccountLayout.generationFile(account))
   }
 
   private func markerEquals(_ path: String, _ marker: String) throws -> Bool {
@@ -1076,10 +1207,12 @@ public actor PlanStore {
     guard auth.generation == generation, var entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else {
       throw StoreFailure.io("activation")
     }
-    entry.baseline = reason
+    let stored = redactedReason(reason)
+    guard stored.count <= 200 else { throw StoreFailure.io("size") }
+    entry.baseline = stored
     entry.baselineRevision = revision
     auth.profiles[profile.rawValue] = entry
-    try writeAuth(account, auth)
+    try writeAuth(account, auth, retainsBaselineRoom: false)
   }
 
   private func retireBaseline(
@@ -1108,10 +1241,11 @@ public actor PlanStore {
     }
     if !present {
       do {
-        switch try watermark(account) {
-        case .none, .empty:
+        switch try evidenceMark(account) {
+        case .none:
           return .absent
-        case .value(let generation) where generation == 0:
+        case .empty:
+          if priorLock, try files.exists(AccountLayout.planFile(account)) { return .lost }
           return .absent
         case .value, .corrupt:
           return .lost
@@ -1123,8 +1257,23 @@ public actor PlanStore {
     do {
       let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
       guard let auth = AccountAuth(validating: data, account: account) else { return .unreadable }
-      if let mark = try? highWater(account), auth.generation < mark { return .lost }
-      return .ready(auth)
+      let needsBaselineRoom = auth.cleanup == nil && auth.profiles.values.contains { $0.baseline == nil }
+      let allowance = auth.cleanup != nil
+        ? PlanLimits.maxFileBytes
+        : PlanLimits.maxFileBytes - Self.cleanupReserve - (needsBaselineRoom ? Self.baselineReserve : 0)
+      if data.count > allowance { return .unreadable }
+      switch try evidenceMark(account) {
+      case .corrupt, .none, .empty:
+        return .lost
+      case .value(let generation, let transition):
+        if auth.generation < generation || auth.transition < transition || auth.transition > transition + 1 {
+          return .lost
+        }
+        if auth.transition == transition + 1 {
+          try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+        }
+        return .ready(auth)
+      }
     } catch let error as StoreFailure {
       if case .io(let reason) = error, reason == "missing" || reason.hasPrefix("missing") { return .lost }
       if case .io(let reason) = error, reason == "size" { return .unreadable }
@@ -1134,59 +1283,118 @@ public actor PlanStore {
     }
   }
 
-  private func writeAuth(_ account: AccountID, _ auth: AccountAuth) throws {
-    let data = try JSON.data(from: auth.object())
-    let limit = auth.cleanup == nil ? PlanLimits.maxFileBytes - Self.cleanupReserve : PlanLimits.maxFileBytes
+  private func writeAuth(_ account: AccountID, _ auth: AccountAuth, retainsBaselineRoom: Bool = true) throws {
+    var stamped = auth
+    let (next, overflow) = try currentTransition(account).addingReportingOverflow(1)
+    if overflow { throw StoreFailure.io("generation") }
+    stamped.transition = next
+    let data = try JSON.data(from: stamped.object())
+    let cap = PlanLimits.maxFileBytes - (stamped.cleanup == nil ? Self.cleanupReserve : 0)
+    let limit = stamped.cleanup == nil && retainsBaselineRoom ? cap - Self.baselineReserve : cap
     guard data.count <= limit else { throw StoreFailure.io("size") }
     guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
     try files.write(data, to: AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
-    try storeHighWater(account, auth.generation)
+    try storeHighWater(account, generation: stamped.generation, transition: stamped.transition)
   }
 
-  private func highWater(_ account: AccountID) throws -> UInt64 {
-    switch try watermark(account) {
-    case .none, .empty:
+  private enum EvidenceMark {
+    case none
+    case empty
+    case value(generation: UInt64, transition: UInt64)
+    case corrupt
+  }
+
+  private func evidenceMark(_ account: AccountID) throws -> EvidenceMark {
+    let high = try storedMark(AccountLayout.authorizationHigh(account))
+    var lock = try storedMark(AccountLayout.authorizationLock(account))
+    if case .empty = lock, !priorLock { lock = .none }
+    switch (high, lock) {
+    case (.corrupt, _), (_, .corrupt):
+      return .corrupt
+    case (.value(let leftGeneration, let leftTransition), .value(let rightGeneration, let rightTransition)):
+      return .value(generation: max(leftGeneration, rightGeneration), transition: max(leftTransition, rightTransition))
+    case (.value, .none), (.value, .empty):
+      return high
+    case (.none, .value), (.empty, .value):
+      return lock
+    case (.empty, _), (_, .empty):
+      return .empty
+    default:
+      return .none
+    }
+  }
+
+  private func storedMark(_ path: String) throws -> EvidenceMark {
+    guard try files.exists(path) else { return .none }
+    return parseEvidence(try files.read(path, maximumBytes: 64))
+  }
+
+  private func parseEvidence(_ data: Data) -> EvidenceMark {
+    if data.isEmpty { return .empty }
+    guard let text = String(data: data, encoding: .utf8) else { return .corrupt }
+    let body = text.hasSuffix("\n") ? String(text.dropLast()) : text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let parts = body.split(separator: " ", omittingEmptySubsequences: false)
+    if parts.count == 1, let generation = fixedCounter(parts[0]) {
+      return .value(generation: generation, transition: 0)
+    }
+    guard parts.count == 2, let generation = fixedCounter(parts[0]), let transition = fixedCounter(parts[1]) else {
+      return .corrupt
+    }
+    return .value(generation: generation, transition: transition)
+  }
+
+  private func fixedCounter(_ token: Substring) -> UInt64? {
+    guard token.count == 20, token.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+    return UInt64(token)
+  }
+
+  private func currentTransition(_ account: AccountID) throws -> UInt64 {
+    switch try evidenceMark(account) {
+    case .value(_, let transition):
+      return transition
+    case .none:
       return 0
-    case .value(let generation):
-      return generation
-    case .corrupt:
+    case .empty where !priorLock:
+      return 0
+    case .empty, .corrupt:
       throw StoreFailure.io("read")
     }
   }
 
-  private enum Watermark {
-    case none
-    case empty
-    case value(UInt64)
-    case corrupt
-  }
-
-  private func watermark(_ account: AccountID) throws -> Watermark {
-    let path = AccountLayout.authorizationLock(account)
-    guard try files.exists(path) else { return .none }
-    let data = try files.read(path, maximumBytes: 32)
-    if data.isEmpty { return .empty }
-    guard let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-      text.count == 20,
-      text.allSatisfy({ $0.isASCII && $0.isNumber }),
-      let value = UInt64(text)
-    else { return .corrupt }
-    return .value(value)
-  }
-
-  private func storeHighWater(_ account: AccountID, _ generation: UInt64) throws {
-    let current: UInt64
-    switch try watermark(account) {
-    case .value(let stored):
-      current = stored
-    case .none, .empty, .corrupt:
-      current = 0
+  private func storeHighWater(_ account: AccountID, generation: UInt64, transition: UInt64) throws {
+    switch try evidenceMark(account) {
+    case .corrupt:
+      throw StoreFailure.io("read")
+    case .empty where priorLock:
+      throw StoreFailure.io("read")
+    case .value(let storedGeneration, let storedTransition):
+      if generation < storedGeneration || transition < storedTransition { throw StoreFailure.io("generation") }
+    case .none, .empty:
+      break
     }
-    let next = max(current, generation)
-    let digits = String(next)
-    guard digits.count <= 20 else { throw StoreFailure.io("generation") }
-    let padded = String(repeating: "0", count: 20 - digits.count) + digits + "\n"
-    try files.writeNoTruncate(Data(padded.utf8), to: AccountLayout.authorizationLock(account), maximumBytes: 32)
+    let text = padded(generation) + " " + padded(transition) + "\n"
+    let data = Data(text.utf8)
+    try files.writeNoTruncate(data, to: AccountLayout.authorizationLock(account), maximumBytes: 64)
+    let high = AccountLayout.authorizationHigh(account)
+    if try files.exists(high) {
+      try files.writeNoTruncate(data, to: high, maximumBytes: 64)
+    } else {
+      try files.write(data, to: high, maximumBytes: 64)
+    }
+  }
+
+  private func padded(_ value: UInt64) -> String {
+    let digits = String(value)
+    return String(repeating: "0", count: max(0, 20 - digits.count)) + digits
+  }
+
+  private func releaseOwnedStage(_ attempt: AttemptID, held: HeldWrite, path: String) {
+    if files.heldMatches(held, path) {
+      releaseStaging(attempt)
+    } else {
+      staging[attempt.raw] = nil
+      LiveTemps.shared.release(path, store)
+    }
   }
 
   private func revisionNewer(_ selected: String, than baseline: String) -> Bool {
@@ -1265,28 +1473,23 @@ func identityToken(_ value: String) -> Bool {
 }
 
 func generationToken(_ data: Data) -> UInt64? {
-  guard let text = String(data: data, encoding: .utf8) else { return nil }
-  guard let range = text.range(of: "\"generation\"") else { return nil }
-  var rest = text[range.upperBound...]
-  while let first = rest.first, first == " " || first == "\n" || first == "\r" || first == "\t" {
-    rest = rest.dropFirst()
+  rootCounter(data, key: "generation")
+}
+
+func transitionToken(_ data: Data) -> UInt64? {
+  rootCounter(data, key: "transition")
+}
+
+func redactedReason(_ reason: String) -> String {
+  if reason.contains("profiles/") || reason.contains("profiles.") { return "private-profile" }
+  return reason
+}
+
+private func rootCounter(_ data: Data, key: String) -> UInt64? {
+  guard let scanned = try? JSONScan.scan(data), let literal = scanned.rootIntegers[key], let value = UInt64(literal) else {
+    return nil
   }
-  guard rest.first == ":" else { return nil }
-  rest = rest.dropFirst()
-  while let first = rest.first, first == " " || first == "\n" || first == "\r" || first == "\t" {
-    rest = rest.dropFirst()
-  }
-  var digits: [Character] = []
-  for scalar in rest {
-    guard scalar.isASCII, scalar.isNumber else { break }
-    digits.append(scalar)
-  }
-  guard !digits.isEmpty else { return nil }
-  let token = String(digits)
-  if token.count > 1, token.first == "0" { return nil }
-  let after = rest.dropFirst(digits.count)
-  if let next = after.first, next == "." || next == "e" || next == "E" { return nil }
-  return UInt64(token)
+  return String(value) == literal ? value : nil
 }
 
 struct ProfileAuth {
@@ -1298,6 +1501,7 @@ struct ProfileAuth {
 
 struct AccountAuth {
   var generation: UInt64
+  var transition: UInt64
   var profiles: [String: ProfileAuth]
   var cleanup: SignOutJob?
 
@@ -1311,7 +1515,7 @@ struct AccountAuth {
       }
       encoded[name] = value
     }
-    var object: [String: Any] = ["generation": Int(generation), "profiles": encoded]
+    var object: [String: Any] = ["generation": Int(generation), "transition": Int(transition), "profiles": encoded]
     if let cleanup {
       object["cleanup"] = [
         "account": cleanup.account,
@@ -1324,18 +1528,21 @@ struct AccountAuth {
     return object
   }
 
-  init(generation: UInt64, profiles: [String: ProfileAuth], cleanup: SignOutJob?) {
+  init(generation: UInt64, transition: UInt64, profiles: [String: ProfileAuth], cleanup: SignOutJob?) {
     self.generation = generation
+    self.transition = transition
     self.profiles = profiles
     self.cleanup = cleanup
   }
 
   init?(validating data: Data, account: AccountID) {
     guard let scanned = try? JSONScan.scan(data), !scanned.duplicateKeys else { return nil }
-    guard let token = generationToken(data) else { return nil }
+    guard let token = rootCounter(data, key: "generation"), let transition = rootCounter(data, key: "transition") else { return nil }
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let generation = JSON.integer(object["generation"] ?? NSNull()), generation >= 0,
       UInt64(generation) == token,
+      let transitionValue = JSON.integer(object["transition"] ?? NSNull()), transitionValue >= 0,
+      UInt64(transitionValue) == transition,
       let profiles = object["profiles"] as? [String: Any]
     else { return nil }
     var decoded: [String: ProfileAuth] = [:]
@@ -1369,6 +1576,7 @@ struct AccountAuth {
       cleanup = nil
     }
     self.generation = UInt64(generation)
+    self.transition = UInt64(transitionValue)
     self.profiles = decoded
     self.cleanup = cleanup
   }

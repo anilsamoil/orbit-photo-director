@@ -27,6 +27,18 @@ public enum AccountLayout {
     "authorization/\(encode(account.rawValue)).lock"
   }
 
+  static func authorizationHigh(_ account: AccountID) -> String {
+    "authorization/\(encode(account.rawValue)).high"
+  }
+
+  static func generationFile(_ account: AccountID) -> String {
+    "\(accountDirectory(account))/.generation"
+  }
+
+  static func trashIdentity(_ name: String) -> String {
+    "\(trashDirectory)/\(name).identity"
+  }
+
   static func signOutRecord(_ account: AccountID) -> String {
     "authorization/\(encode(account.rawValue)).signout.json"
   }

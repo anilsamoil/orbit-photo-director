@@ -15,6 +15,7 @@ enum JSONScan {
     var duplicateKeys: Bool
     var seen: Set<Key>
     var counts: [Count]
+    var rootIntegers: [String: String]
   }
 
   static let maxDepth = 32
@@ -79,7 +80,7 @@ private struct Scanner {
   var index = 0
 
   mutating func scanDocument() throws -> JSONScan.Result {
-    var result = JSONScan.Result(duplicateKeys: false, seen: [], counts: [])
+    var result = JSONScan.Result(duplicateKeys: false, seen: [], counts: [], rootIntegers: [:])
     try parseValue(into: &result, depth: 0, keys: [])
     skip()
     return result
@@ -125,7 +126,16 @@ private struct Scanner {
       skip()
       guard take(UInt8(ascii: ":")) else { throw ScanError.invalid }
       let child = keys + [key]
-      if key == "bytes" {
+      if keys.isEmpty {
+        skip()
+        let start = index
+        if let token = try rootIntegerToken() {
+          result.rootIntegers[key] = token
+        } else {
+          index = start
+          try parseValue(into: &result, depth: depth, keys: child)
+        }
+      } else if key == "bytes" {
         skip()
         if let integer = try parseIntegerLiteral() {
           byteCount = integer
@@ -270,6 +280,28 @@ private struct Scanner {
       }
     }
     return UInt16(code)
+  }
+
+  private mutating func rootIntegerToken() throws -> String? {
+    guard index < bytes.count else { return nil }
+    let start = index
+    if bytes[index] == UInt8(ascii: "0") {
+      index += 1
+    } else if (UInt8(ascii: "1")...UInt8(ascii: "9")).contains(bytes[index]) {
+      while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) { index += 1 }
+    } else {
+      return nil
+    }
+    if index < bytes.count, bytes[index] == UInt8(ascii: ".") || bytes[index] == UInt8(ascii: "e") || bytes[index] == UInt8(ascii: "E") {
+      index = start
+      return nil
+    }
+    let token = String(decoding: bytes[start..<index], as: UTF8.self)
+    guard let value = UInt64(token), String(value) == token else {
+      index = start
+      return nil
+    }
+    return token
   }
 
   private mutating func parseIntegerLiteral() throws -> Int? {
