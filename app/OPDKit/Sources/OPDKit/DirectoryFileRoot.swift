@@ -126,7 +126,18 @@ public struct DirectoryFileRoot: Sendable {
   }
 
   func withLock(_ relative: String, _ body: () throws -> Void) throws {
+    try probe.emit(.beforeRead(relative))
     try FileIO.withLock(rootFD: try rootDescriptor(create: true), relative: relative, body: body)
+  }
+
+  func directoryIdentity(_ relative: String) -> (device: UInt64, inode: UInt64)? {
+    guard let rootFD = try? rootDescriptor(create: false) else { return nil }
+    return FileIO.directoryIdentity(rootFD: rootFD, relative: relative)
+  }
+
+  func matches(_ relative: String, device: UInt64, inode: UInt64) -> Bool {
+    guard let rootFD = try? rootDescriptor(create: false) else { return false }
+    return FileIO.matches(rootFD: rootFD, relative: relative, device: device, inode: inode)
   }
 
   func withFileLock(_ relative: String, _ body: () throws -> Void) throws {
@@ -436,6 +447,30 @@ private enum FileIO {
     if unlinkat(parent, name, 0) != 0, errno != ENOENT { throw StoreFailure.io("unlink") }
   }
 
+  static func directoryIdentity(rootFD: Int32, relative: String) -> (device: UInt64, inode: UInt64)? {
+    guard let parts = try? components(relative.isEmpty ? "." : relative) else { return nil }
+    let fd: Int32
+    if relative.isEmpty {
+      fd = rootFD
+    } else {
+      guard let opened = try? openDirectory(rootFD: rootFD, parts: parts[...], create: false) else { return nil }
+      fd = opened
+    }
+    defer { if fd != rootFD { _ = close(fd) } }
+    var info = stat()
+    guard fstat(fd, &info) == 0 else { return nil }
+    return (UInt64(info.st_dev), UInt64(info.st_ino))
+  }
+
+  static func matches(rootFD: Int32, relative: String, device: UInt64, inode: UInt64) -> Bool {
+    guard let parts = try? components(relative) else { return false }
+    guard let parent = try? openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: false) else { return false }
+    defer { _ = close(parent) }
+    var info = stat()
+    guard fstatat(parent, parts.last ?? "", &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+    return UInt64(info.st_dev) == device && UInt64(info.st_ino) == inode
+  }
+
   static func withFileLock(rootFD: Int32, relative: String, body: () throws -> Void) throws {
     let parts = try components(relative)
     let parent = try openDirectory(rootFD: rootFD, parts: parts.dropLast(), create: true)
@@ -628,9 +663,9 @@ private enum FileIO {
     } else {
       throw StoreFailure.io(errnoName(errno, missing: create ? "root" : "missing root"))
     }
-    RootOpenGate.shared.enter(path)
     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     if fd < 0, create, errno == ENOENT {
+      RootOpenGate.shared.enter(path)
       let created = mkdirat(parentFD, name, S_IRWXU)
       if created != 0, errno != EEXIST {
         let code = errno

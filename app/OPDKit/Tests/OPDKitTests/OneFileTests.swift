@@ -314,8 +314,8 @@ func sealedPlanMissingTrackServesTheBaseline() async throws {
     floor: fixture.version.rawValue,
     payload: PlanCodec.payload(manifest: fixture.manifest, profile: fixture.profile, artifacts: bodies)
   )
-  try opened.root.write(present, to: AccountLayout.planFile(account))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(present, to: AccountLayout.planFile(account))
   let served = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token))
   #expect(served.plan.version == fixture.version)
   #expect(served.artifacts["track"] == knownTrack)
@@ -429,8 +429,8 @@ func coldDecodeIgnoresAnotherProfile() async throws {
     floor: fixture.version.rawValue,
     payload: PlanCodec.payload(manifest: manifest, profile: fixture.profile, artifacts: bodies)
   )
-  try opened.root.write(file, to: AccountLayout.planFile(account))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(file, to: AccountLayout.planFile(account))
   let served = try #require(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token))
   #expect(served.plan.version == fixture.version)
   let servedManifest = try PlanManifestParser.parse(served.plan.manifestBytes)
@@ -575,7 +575,7 @@ func revisionUpdateClearsPauseAndBackoff() async throws {
     return
   }
   #expect(try await opened.store.pauseAttempt(attempt, token, account) == .applied)
-  try opened.root.write(Data(#"{"failureCount":1,"nextAttemptAt":9999999999999}"#.utf8), to: AccountLayout.backoff(account))
+  try opened.root.write(Data(#"{"account":"acct","profile":"alpha","revision":"1","generation":1,"failureCount":1,"nextAttemptAt":9999999999999}"#.utf8), to: AccountLayout.backoff(account))
   let activation = try await opened.store.activation().token
   try await opened.store.setOwnProfiles([profile: "2"], activation: activation)
   #expect(try opened.root.exists(AccountLayout.pause(account)) == false)
@@ -656,8 +656,8 @@ func sealedFloorRejectsAPayloadThatLooksNewer() async throws {
     floor: "20261203T120100Z",
     payload: PlanCodec.payload(manifest: low.manifest, profile: low.profile, artifacts: bodies)
   )
-  try opened.root.write(file, to: AccountLayout.planFile(account))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(file, to: AccountLayout.planFile(account))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token)?.rawValue == "20261203T120100Z")
   let between = try publishedPlan(version: "20261203T120030Z", profile: profileBody(["dock"]))
@@ -796,8 +796,8 @@ func payloadFailureKeepsThisAccountsFloor() async throws {
     account: account.rawValue, profile: profile.rawValue, revision: "1", removals: [], floor: fixture.version.rawValue,
     payload: Data([0, 0, 0, 8])
   )
-  try opened.root.write(broken, to: AccountLayout.planFile(account))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(broken, to: AccountLayout.planFile(account))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
@@ -868,10 +868,10 @@ func cachedSignOutDoesNotTrashANewDirectory() async throws {
   try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
   let preserved = try Data(contentsOf: opened.url.appendingPathComponent(destination).appendingPathComponent("plan.bin"))
   try opened.root.write(preserved, to: AccountLayout.planFile(account))
-  try await opened.store.clearActiveSession()
-  let reader = PlanStore(root: opened.root, clock: opened.clock)
-  try await reader.setActiveSession(account: account, profile: profile, revision: "1")
-  #expect(try await reader.readPlan(for: account, activation: try await reader.activation().token)?.plan.version == fixture.version)
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.clearActiveSession()
+  }
+  #expect(try opened.root.read(AccountLayout.planFile(account)) == preserved)
 }
 
 @Test("a sweep during the writer temp cannot remove that temp")
@@ -983,7 +983,8 @@ func grantUpdateRemovesTheInstalledProfile() async throws {
   }
   let granted = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   let grantedProfiles = try #require(granted["profiles"] as? [String: Any])
-  #expect(grantedProfiles[beta.rawValue] != nil)
+  let betaEntry = try #require(grantedProfiles[beta.rawValue] as? [String: Any])
+  #expect(betaEntry["removed"] as? Bool == false)
   try await opened.store.setOwnProfiles([beta: "1"], activation: try await opened.store.activation().token)
   try await opened.store.setActiveSession(account: account, profile: alpha, revision: "2")
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
@@ -1062,8 +1063,8 @@ func trailingByteKeepsTheVerifiedFloor() async throws {
   var resealed = magic
   resealed.append(contentsOf: SHA256.digest(magic + body))
   resealed.append(body)
-  try opened.root.write(resealed, to: AccountLayout.planFile(account))
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  try opened.root.write(resealed, to: AccountLayout.planFile(account))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let newer = try publishedPlan(version: "20261203T120100Z", profile: profileBody(["dock"]))
@@ -1127,22 +1128,29 @@ func sweepDuringTheSidecarWriteKeepsTheTemp() async throws {
     account: account,
     profile: profile
   )
-  let entered = Mutex(false)
-  let release = Mutex(false)
+  let releaseWriter = DispatchSemaphore(value: 0)
+  let waiting = Mutex(false)
+  let reached = Mutex(false)
   opened.root.probe.set { event in
-    if case .bytes(let path) = event, path == AccountLayout.diagnostic(account) {
-      entered.withLock { $0 = true }
+    if case .bytes(let path) = event, path == AccountLayout.diagnostic(account), !waiting.withLock({ $0 }) {
+      waiting.withLock { $0 = true }
+      releaseWriter.wait()
+    }
+    if case .beforeRead(let path) = event, path == "authorization", waiting.withLock({ $0 }) {
+      reached.withLock { $0 = true }
+      releaseWriter.signal()
     }
   }
   let other = PlanStore(root: opened.root, clock: opened.clock)
   try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  let syncing = Task { try await engine.sync(.timer) }
   let sweep = Task {
-    while !entered.withLock({ $0 }) { await Task.yield() }
+    while !waiting.withLock({ $0 }) { await Task.yield() }
     _ = try await other.admitSync()
-    release.withLock { $0 = true }
   }
-  #expect(try await engine.sync(.timer) == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
-  try await sweep.value
+  #expect(try await syncing.value == .rejected(reason: "hash-mismatch:track", updateNeeded: true, activation: try await opened.store.activation().token))
+  _ = try await sweep.value
+  #expect(reached.withLock { $0 })
 }
 
 @Test("a failed trash deletion keeps the journal destination for the retry")
@@ -1448,14 +1456,14 @@ func malformedAuthorizationNeedsVerifiedRecovery() async throws {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
   #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == nested)
-  _ = try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"])
+  _ = try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: false)
   let recovered = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   #expect(recovered["generation"] as? Int == 2)
   try opened.root.write(nested, to: AccountLayout.authorizationRecord(account))
   await #expect(throws: StoreFailure.self) {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
-  _ = try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"])
+  _ = try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: false)
   let again = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   #expect(again["generation"] as? Int == 3)
 }
@@ -1904,10 +1912,12 @@ func identityFileFinishesAMarkerlessTrashEntry() async throws {
   let marker = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
   let trash = "\(AccountLayout.encode(account.rawValue))-1"
   try opened.root.write(Data("private".utf8), to: "\(AccountLayout.trashEntry(trash))/kept.txt")
-  try opened.root.write(Data(marker.utf8), to: AccountLayout.trashIdentity(trash))
+  let identity = try #require(opened.root.directoryIdentity(AccountLayout.trashEntry(trash)))
+  try opened.root.write(Data("\(identity.device) \(identity.inode) \(marker)\n".utf8), to: AccountLayout.trashIdentity(trash))
   try opened.root.remove(AccountLayout.accountDirectory(account))
   var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   record["generation"] = 2
+  record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
     "account": account.rawValue,
     "trash": trash,
@@ -2022,7 +2032,7 @@ func recoveryRejectsAnExhaustedGeneration() async throws {
   try opened.root.write(Data(exhausted.utf8), to: AccountLayout.authorizationHigh(account))
   try opened.root.writeNoTruncate(Data(exhausted.utf8), to: AccountLayout.authorizationLock(account))
   await #expect(throws: StoreFailure.self) {
-    try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"])
+    try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: false)
   }
   #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == Data("nope".utf8))
 }
@@ -2043,4 +2053,134 @@ func signOutStaysPendingUntilClosureIsProved() async throws {
   await #expect(throws: StoreFailure.self) {
     try await opened.store.clearActiveSession()
   }
+}
+
+@Test("a same-revision grant cannot remove a profile added after it was captured")
+func sameRevisionGrantCannotRemoveANewerProfile() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let alpha = try requireProfile("alpha")
+  let beta = try requireProfile("beta")
+  let stale = PlanStore(root: opened.root, clock: opened.clock)
+  try await stale.setActiveSession(account: account, profile: alpha, revision: "1")
+  try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
+  try await opened.store.setOwnProfiles([alpha: "1", beta: "1"], activation: try await opened.store.activation().token)
+  await #expect(throws: StoreFailure.self) {
+    try await stale.setOwnProfiles([alpha: "1"], activation: try await stale.activation().token)
+  }
+  let record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  let profiles = try #require(record["profiles"] as? [String: Any])
+  let betaEntry = try #require(profiles[beta.rawValue] as? [String: Any])
+  #expect(betaEntry["removed"] as? Bool == false)
+}
+
+@Test("verified recovery binds the retained seal and rejects the old token")
+func verifiedRecoveryBindsTheSeal() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  let stale = try await opened.store.activation().token
+  try opened.root.write(Data("nope".utf8), to: AccountLayout.authorizationRecord(account))
+  _ = try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: true)
+  #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == fixture.version)
+  await #expect(throws: StoreFailure.self) {
+    _ = try await opened.store.readPlan(for: account, activation: stale)
+  }
+}
+
+@Test("a missing lock cannot reopen a retained plan")
+func missingLockCannotReopenARetainedPlan() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  let fixture = try publishedPlan(version: "20261203T120000Z", profile: profileBody(["reef"]))
+  let transport = FixtureTransport()
+  await transport.prepare(fixture, account: account, profile: profile)
+  let engine = SyncEngine(store: opened.store, transport: transport)
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  _ = try await engine.sync(.foreground)
+  let plan = try opened.root.read(AccountLayout.planFile(account))
+  try opened.root.unlinkRegularFile(AccountLayout.authorizationRecord(account))
+  try opened.root.unlinkRegularFile(AccountLayout.authorizationHigh(account))
+  try opened.root.unlinkRegularFile(AccountLayout.authorizationLock(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.read(AccountLayout.planFile(account)) == plan)
+  #expect(try opened.root.exists(AccountLayout.authorizationRecord(account)) == false)
+}
+
+@Test("a same-generation replay from before a revocation is not served")
+func sameGenerationReplayIsNotServed() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let alpha = try requireProfile("alpha")
+  let beta = try requireProfile("beta")
+  try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
+  try await opened.store.setOwnProfiles([alpha: "1", beta: "1"], activation: try await opened.store.activation().token)
+  let before = try opened.root.read(AccountLayout.authorizationRecord(account))
+  try await opened.store.setOwnProfiles([alpha: "1"], activation: try await opened.store.activation().token)
+  try opened.root.write(before, to: AccountLayout.authorizationRecord(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: alpha, revision: "1")
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == before)
+}
+
+@Test("an exhausted generation counter does not trap and keeps the record")
+func exhaustedGenerationCounterDoesNotTrap() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  let generationDigits = String(UInt64(Int.max))
+  let generation = String(repeating: "0", count: 20 - generationDigits.count) + generationDigits
+  let transition = String(repeating: "0", count: 19) + "1"
+  let mark = Data("\(generation) \(transition)\n".utf8)
+  try opened.root.write(Data("nope".utf8), to: AccountLayout.authorizationRecord(account))
+  try opened.root.write(mark, to: AccountLayout.authorizationHigh(account))
+  try opened.root.writeNoTruncate(mark, to: AccountLayout.authorizationLock(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.recoverActiveSession(account: account, profile: profile, revision: "1", verified: [profile: "1"], bindSeal: false)
+  }
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == Data("nope".utf8))
+}
+
+@Test("cleanup does not mint proof for a markerless destination")
+func cleanupDoesNotMintDestinationProof() async throws {
+  let opened = try OpenedStore.make()
+  defer { opened.close() }
+  let account = try requireAccount("acct")
+  let profile = try requireProfile("alpha")
+  try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  let marker = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+  let trash = "\(AccountLayout.encode(account.rawValue))-1"
+  try opened.root.write(Data("private".utf8), to: "\(AccountLayout.trashEntry(trash))/kept.txt")
+  try opened.root.remove(AccountLayout.accountDirectory(account))
+  var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
+  record["generation"] = 2
+  record["transition"] = (record["transition"] as? Int ?? 0) + 1
+  record["cleanup"] = [
+    "account": account.rawValue,
+    "trash": trash,
+    "marker": marker,
+    "phase": "barriers",
+    "closedGeneration": 1,
+  ]
+  try opened.root.write(try JSONSerialization.data(withJSONObject: record), to: AccountLayout.authorizationRecord(account))
+  await #expect(throws: StoreFailure.self) {
+    try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  #expect(try opened.root.exists("\(AccountLayout.trashEntry(trash))/kept.txt"))
 }

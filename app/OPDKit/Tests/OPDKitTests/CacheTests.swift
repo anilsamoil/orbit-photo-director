@@ -202,7 +202,10 @@ func signOutCancelsBeforeIOAndIgnoresAStaleMarker() async throws {
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan == nil)
   let reopened = PlanStore(root: opened.root, clock: opened.clock)
   #expect(try await reopened.activation().accountID == nil)
-  #expect(!FileManager.default.fileExists(atPath: opened.url.appendingPathComponent(AccountLayout.trashDirectory).path))
+  #expect(try opened.root.exists(AccountLayout.accountDirectory(account)) == false)
+  if try opened.root.exists(AccountLayout.trashDirectory) {
+    #expect(try opened.root.children(AccountLayout.trashDirectory).isEmpty)
+  }
 }
 
 @Test("a rename fault keeps the previous plan and a directory-sync fault leaves the new plan")
@@ -265,7 +268,7 @@ func caseAliasAndFlatProfileKeyAreRejected() async throws {
   let flat = String(decoding: current.manifest, as: UTF8.self).replacingOccurrences(of: "\"tracked\":", with: "\"profiles/alpha/tracked\":")
   await transport.prepare(fixture(current, manifest: Data(flat.utf8)), account: account, profile: profile)
   let rejected = try await engine.sync(.foreground)
-  #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/tracked", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(rejected == .rejected(reason: "private-profile", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }
 

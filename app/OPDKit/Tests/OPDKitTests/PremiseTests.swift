@@ -398,7 +398,7 @@ func nestedProfileArtifactStillRequiresAGrant() async throws {
   )
   await transport.prepare(incoming, account: account, profile: profile, grants: [])
   let rejected = try await engine.sync(.timer)
-  #expect(rejected == .rejected(reason: "flat-profile-key:profiles/alpha/nested/name", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(rejected == .rejected(reason: "private-profile", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token)?.plan.version == current.version)
 }
 

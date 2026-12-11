@@ -167,7 +167,7 @@ public actor SyncEngine {
   ) async throws -> SyncOutcome {
     let write = try await store.failAttempt(attempt, activation, account, rejection)
     if write == .superseded { return .discardedStaleActivation(activation: activation) }
-    return .rejected(reason: rejection.reason, updateNeeded: rejection.updateNeeded, activation: activation)
+    return .rejected(reason: redactedReason(rejection.reason), updateNeeded: rejection.updateNeeded, activation: activation)
   }
 
   private func transportFailure(
