@@ -9,6 +9,7 @@ import { chromium, type Page } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { BUNDLED_ISS_TLE } from '../src/iss-tle';
+import { moduleReferences } from '../src/map-import';
 import { chromiumExecutablePath } from './chromium-executable';
 import { MANIFEST_FIXTURE, TRACK_FIXTURE } from './maplibre-double';
 
@@ -34,23 +35,27 @@ type FetchRecord = {
   aborted: boolean;
 };
 
-function staticImports(code: string): string[] {
-  return [...code.matchAll(/from["'](\.\/[^"']+\.js)["']/g)].map((match) => match[1] ?? '');
-}
+type NetworkRecord = { url: string; resourceType: string; method: string };
 
-function preservedPaths(shellCode: string, assetsDir: string): Set<string> {
-  const kept = new Set<string>();
-  const queue = staticImports(shellCode);
+function graphPaths(origin: string, outDir: string, start: string, preserved: ReadonlySet<string>, includeDynamic: boolean): string[] {
+  const seen = new Set<string>();
+  const queue = [start];
+  const paths: string[] = [];
   while (queue.length > 0) {
-    const relative = queue.pop() ?? '';
-    const path = `/assets/${relative.slice(2)}`;
-    if (kept.has(path)) continue;
-    kept.add(path);
-    const file = join(assetsDir, relative.slice(2));
-    const code = existsSync(file) ? readFileSync(file, 'utf8') : '';
-    queue.push(...staticImports(code));
+    const path = queue.pop() ?? '';
+    if (seen.has(path)) continue;
+    seen.add(path);
+    paths.push(path);
+    const code = readFileSync(join(outDir, path.slice(1)), 'utf8');
+    for (const reference of moduleReferences(code)) {
+      if (!reference.specifier || (reference.dynamic && !includeDynamic)) continue;
+      const next = new URL(reference.specifier, `${origin}${path}`).pathname;
+      if (!next.startsWith('/assets/') || !next.endsWith('.js')) continue;
+      if (includeDynamic && preserved.has(next)) continue;
+      queue.push(next);
+    }
   }
-  return kept;
+  return paths;
 }
 
 function buildProduction(root: string, outDir: string): Promise<void> {
@@ -71,22 +76,37 @@ function buildProduction(root: string, outDir: string): Promise<void> {
 
 async function installFetchRecorder(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const records: FetchRecord[] = [];
+    const stored = sessionStorage.getItem('opd-fetch-log');
+    const records: FetchRecord[] = stored ? JSON.parse(stored) as FetchRecord[] : [];
+    const save = () => sessionStorage.setItem('opd-fetch-log', JSON.stringify(records));
     (window as unknown as { __opdFetches?: FetchRecord[] }).__opdFetches = records;
     const native = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const bodyText = (value: BodyInit | null | undefined): string | null => {
+      if (value == null) return null;
+      if (typeof value === 'string') return value;
+      if (value instanceof URLSearchParams) return value.toString();
+      return `[${value.constructor?.name || 'body'}]`;
+    };
+    const describe = (input: RequestInfo | URL, init?: RequestInit): FetchRecord => {
+      const request = input instanceof Request ? input : null;
+      const url = request ? request.url : typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const signal = init?.signal ?? null;
       const record: FetchRecord = {
         url,
-        method: (init?.method ?? 'GET').toUpperCase(),
-        headers: [...new Headers(init?.headers).entries()],
-        cache: init?.cache ?? null,
-        body: typeof init?.body === 'string' ? init.body : null,
-        signal: Boolean(init?.signal),
+        method: (init?.method ?? request?.method ?? 'GET').toUpperCase(),
+        headers: [...new Headers(init?.headers ?? request?.headers).entries()],
+        cache: init?.cache ?? request?.cache ?? null,
+        body: bodyText(init?.body),
+        signal: Boolean(signal),
         aborted: false,
       };
-      init?.signal?.addEventListener('abort', () => { record.aborted = true; });
+      signal?.addEventListener('abort', () => { record.aborted = true; save(); });
+      return record;
+    };
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const record = describe(input, init);
       records.push(record);
+      save();
       return native(input, init);
     };
   });
@@ -194,14 +214,12 @@ describe('production map Retry', () => {
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader'],
     });
     const seen: string[] = [];
+    const network: NetworkRecord[] = [];
     let mapFailures = 0;
-    const shellCodeForGraph = await readFile(join(outDir, shellSrc!.slice(1)), 'utf8');
-    const mapCode = await readFile(join(outDir, mapEntry.slice(1)), 'utf8');
-    const preserved = preservedPaths(shellCodeForGraph, join(outDir, 'assets'));
-    const mapOnly = staticImports(mapCode)
-      .map((relative) => `/assets/${relative.slice(2)}`)
-      .filter((path) => !preserved.has(path) && path !== shellSrc);
-    expect(mapOnly.length).toBeGreaterThan(0);
+    const preserved = new Set(graphPaths(origin, outDir, shellSrc!, new Set(), false));
+    const discovered = graphPaths(origin, outDir, mapEntry, preserved, true);
+    expect(discovered.includes(mapEntry)).toBe(true);
+    expect(discovered.some((path) => path !== mapEntry)).toBe(true);
     try {
       const page = await browser.newPage();
       await installFetchRecorder(page);
@@ -217,6 +235,7 @@ describe('production map Retry', () => {
       });
       page.on('request', (request) => {
         seen.push(request.url());
+        network.push({ url: request.url(), resourceType: request.resourceType(), method: request.method() });
       });
       await page.goto(`${origin}/?e2e`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('#status-banner button')?.textContent === 'Retry', undefined, { timeout: 20000 });
@@ -234,24 +253,43 @@ describe('production map Retry', () => {
         return map != null && document.querySelector('#map .maplibregl-canvas') != null && cleared;
       }, undefined, { timeout: 20000 });
       const fetches = await page.evaluate(() => (window as unknown as { __opdFetches: FetchRecord[] }).__opdFetches);
-      const recovery = (path: string, retry: boolean): FetchRecord | undefined => fetches.find((row) => {
+      const graph = new Set([...preserved, ...discovered]);
+      const recordFor = (path: string, retry: boolean): FetchRecord => ({
+        url: `${origin}${path}${retry ? `?map-retry=${nonce}` : ''}`,
+        method: 'GET',
+        headers: [],
+        cache: 'no-store',
+        body: null,
+        signal: true,
+        aborted: true,
+      });
+      const expected = [
+        ...[...preserved].map((path) => recordFor(path, false)),
+        ...discovered.map((path) => recordFor(path, true)),
+      ].sort((left, right) => left.url.localeCompare(right.url));
+      const recovery = fetches.filter((row) => {
         const url = new URL(row.url, origin);
-        return url.pathname === path && (retry ? url.searchParams.get('map-retry') === nonce : !url.searchParams.has('map-retry'));
+        return graph.has(url.pathname) && !url.searchParams.has('map-probe');
+      }).map((row) => ({ ...row, headers: [...row.headers].sort(([a], [b]) => a.localeCompare(b)) }))
+        .sort((left, right) => left.url.localeCompare(right.url));
+      expect(recovery).toEqual(expected);
+      const probes = fetches.filter((row) => new URL(row.url, origin).searchParams.has('map-probe'));
+      expect(probes.map((row) => row.url).sort()).toEqual(network.filter((row) => row.url.includes('map-probe')).map((row) => row.url).sort());
+      expect(probes.every((row) => {
+        const url = new URL(row.url, origin);
+        return graph.has(url.pathname)
+          && /^\d+$/.test(url.searchParams.get('map-probe') ?? '')
+          && row.method === 'GET'
+          && row.cache === 'no-store'
+          && row.body === null
+          && row.signal === true;
+      })).toBe(true);
+      const fetchUrls = new Set(fetches.map((row) => row.url));
+      const outsideFetch = network.filter((row) => {
+        const url = new URL(row.url, origin);
+        return graph.has(url.pathname) && !fetchUrls.has(row.url) && row.resourceType !== 'script';
       });
-      const shell = recovery(shellSrc!, false);
-      const entry = recovery(mapEntry, true);
-      const dependencyPath = mapOnly.find((path) => recovery(path, true));
-      const dependency = dependencyPath ? recovery(dependencyPath, true) : undefined;
-      const expected = (url: string): FetchRecord => ({
-        url, method: 'GET', headers: [], cache: 'no-store', body: null, signal: true, aborted: true,
-      });
-      expect(shell).toEqual(expected(shell?.url ?? ''));
-      expect(new URL(shell?.url ?? origin).pathname).toBe(shellSrc);
-      expect(entry).toEqual(expected(entry?.url ?? ''));
-      expect(new URL(entry?.url ?? origin).searchParams.get('map-retry')).toBe(nonce);
-      expect(dependency).toEqual(expected(dependency?.url ?? ''));
-      expect(mapOnly).toContain(dependencyPath);
-      expect(new URL(dependency?.url ?? origin).searchParams.get('map-retry')).toBe(nonce);
+      expect(outsideFetch).toEqual([]);
       await page.locator('#tab-iss').click();
       await page.waitForSelector('[data-iss-fov-state="live"]', { timeout: 20000 });
       await page.locator('#tab-iss').focus();

@@ -49,20 +49,27 @@ function localSlot(): AdapterSlot {
   };
 }
 
-const ownedSlot = localSlot();
+const pendingSlot = (globalThis as { __opdPendingSlot?: AdapterSlot }).__opdPendingSlot;
+let activeSlot = pendingSlot ?? localSlot();
+if (pendingSlot) delete (globalThis as { __opdPendingSlot?: AdapterSlot }).__opdPendingSlot;
+
+export function transportSlot(): AdapterSlot {
+  return activeSlot;
+}
+
+export function adoptTransportSlot(slot: AdapterSlot): void {
+  activeSlot = slot;
+}
 
 function adapterSlot(): AdapterSlot {
-  if (import.meta.env.MODE !== 'test') return ownedSlot;
-  const proc = (globalThis as { process?: { getBuiltinModule?: (name: string) => { createRequire: (url: string) => (id: string) => AdapterSlot } } }).process;
-  const builtin = proc?.getBuiltinModule?.('module');
-  if (!builtin) return ownedSlot;
-  return builtin.createRequire(import.meta.url)('./adapter-slot.cjs');
+  return activeSlot;
 }
 
 function bindAdapterFetch(): void {
   const owner = typeof window !== 'undefined' ? window : globalThis;
-  const savedFetch = globalThis.fetch;
-  adapterSlot().bind((input, init) => Reflect.apply(savedFetch, owner, [input, init]) as Promise<unknown>);
+  const current = globalThis.fetch as Transport & { __opdUnderlying?: Transport };
+  const saved = current.__opdUnderlying ?? current;
+  adapterSlot().bind((input, init) => Reflect.apply(saved, owner, [input, init]) as Promise<unknown>);
 }
 
 const capturedScopes = new WeakMap<CalibPayload, QueueContext>();
@@ -224,5 +231,5 @@ function createBrowserHost(): Host {
   return host;
 }
 
-bindAdapterFetch();
+if (!pendingSlot) bindAdapterFetch();
 export const browserHost: Host = createBrowserHost();

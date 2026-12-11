@@ -40,8 +40,10 @@ function whenExited(child) {
   });
 }
 
-function releaseStdio(child) {
-  for (const stream of child.stdio ?? []) stream?.destroy?.();
+function releaseOutput(child) {
+  const streams = child.stdio ?? [];
+  streams[1]?.destroy?.();
+  streams[2]?.destroy?.();
 }
 
 function begin(work) {
@@ -62,11 +64,11 @@ async function graceful(session) {
   const server = session.server;
   const child = server?.process?.();
   if (child) {
-    // A full pipe keeps the browser alive until the grace timer kills it.
-    releaseStdio(child);
     beginClientClose(session.browser);
     if (typeof server.close === 'function') begin(() => server.close());
-    return await whenExited(child);
+    const status = await whenExited(child);
+    releaseOutput(child);
+    return status;
   }
   const client = beginClientClose(session.browser);
   if (server && typeof server.close === 'function') {

@@ -60,6 +60,9 @@ class BlockedWebSocket {
 }
 
 export function installHostRuntimeGuard(): void {
+  const current = globalThis.fetch as typeof fetch & { __opdUnderlying?: typeof fetch };
+  const underlying = current.__opdUnderlying ?? current;
+  Object.defineProperty(guardedFetch, '__opdUnderlying', { value: underlying });
   globalThis.fetch = guardedFetch as typeof fetch;
   globalThis.XMLHttpRequest = BlockedXMLHttpRequest as unknown as typeof XMLHttpRequest;
   globalThis.EventSource = BlockedEventSource as unknown as typeof EventSource;

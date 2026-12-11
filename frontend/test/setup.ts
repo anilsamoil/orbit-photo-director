@@ -1,7 +1,15 @@
 import '../src/host/install-browser';
-import { resetAdapterTransport } from '../src/host/browser';
+import { resetAdapterTransport, transportSlot } from '../src/host/browser';
 import { failOnHostViolations, installHostRuntimeGuard } from './host-runtime-guard';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
+
+const retainedTransport = transportSlot();
+const resetModules = vi.resetModules.bind(vi);
+vi.resetModules = () => {
+  const result = resetModules();
+  (globalThis as { __opdPendingSlot?: typeof retainedTransport }).__opdPendingSlot = retainedTransport;
+  return result;
+};
 
 installHostRuntimeGuard();
 

@@ -7,6 +7,9 @@
  */
 
 import './host/install-browser';
+import { bundledMapRecovery, devSourcePath } from './map-retry-mode';
+
+export { bundledMapRecovery, devSourcePath };
 import { hostRequest, installedHost } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { renderPassThumbnail } from './pass-thumbnail';
@@ -1781,28 +1784,12 @@ async function ensureMapLibreStyles(): Promise<void> {
   await loadStylesheet(MAP_STYLESHEET_URL);
 }
 
-export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boolean {
-  try {
-    const path = new URL(url, 'http://localhost').pathname;
-    const prefix = base.endsWith('/') ? base : `${base}/`;
-    return path.startsWith(`${prefix}src/`);
-  } catch {
-    return false;
-  }
-}
-
-export function bundledMapRecovery(mode: string, script: string | null, base = import.meta.env.BASE_URL): boolean {
-  if (mode === 'development') return false;
-  if (!script || devSourcePath(script, base)) return false;
-  return true;
-}
-
 export async function loadMapModule(): Promise<typeof import('./map')> {
   const nonce = new URL(window.location.href).searchParams.get('map-retry');
   if (!nonce) return importMap();
   const script = await readMapModuleUrl();
-  if (!script || !bundledMapRecovery(import.meta.env.MODE, script)) {
-    if (import.meta.env.DEV || import.meta.env.MODE === 'development') return importMap();
+  if (!script || !bundledMapRecovery(import.meta.env.DEV, script)) {
+    if (import.meta.env.DEV || (script != null && devSourcePath(script))) return importMap();
     throw new Error('map module identity is unavailable');
   }
   await ensureMapLibreStyles();

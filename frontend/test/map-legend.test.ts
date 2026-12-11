@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { transformWithEsbuild } from 'vite';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { bindLegendDisclosure } from '../src/map-legend';
+import { chromiumExecutablePath } from './chromium-executable';
 
 const css = readFileSync(resolve('src/style.css'), 'utf8');
 
@@ -120,5 +123,42 @@ describe('map legend disclosure', () => {
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(panelDisplay()).toBe('none');
+  });
+
+  it('updates the legend warning from text changes in Chromium', async () => {
+    const browser = await chromium.launch({ headless: true, executablePath: chromiumExecutablePath() });
+    try {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.setContent(`<!doctype html><body>
+        <div id="map-legend" class="map-legend">
+          <button id="map-legend-toggle" class="map-legend-toggle" type="button">Legend</button>
+          <div class="map-imagery-date">Imagery: 2026-05-04 · ~1h old</div>
+        </div>
+      </body>`);
+      const source = readFileSync(resolve('src/map-legend.ts'), 'utf8').replace('export function bindLegendDisclosure', 'function bindLegendDisclosure');
+      const js = (await transformWithEsbuild(source, 'map-legend.ts', { loader: 'ts', target: 'es2022' })).code;
+      await page.addScriptTag({ content: `${js}\nbindLegendDisclosure();` });
+      const state = await page.evaluate(async () => {
+        const badge = document.querySelector('.map-imagery-date') as HTMLElement;
+        const button = document.querySelector('#map-legend-toggle') as HTMLButtonElement;
+        const dot = () => button.querySelector('.map-legend-warning-dot') as HTMLElement;
+        const wait = () => new Promise((resolveWait) => setTimeout(resolveWait, 20));
+        badge.textContent = 'IR · GOES-East · feed unavailable';
+        await wait();
+        const shown = dot().hidden;
+        badge.innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
+        await wait();
+        const replaced = dot().hidden;
+        badge.textContent = 'Imagery: 2026-05-04 · ~1h old';
+        await wait();
+        return { shown, replaced, cleared: dot().hidden };
+      });
+      expect(state.shown).toBe(false);
+      expect(state.replaced).toBe(false);
+      expect(state.cleared).toBe(true);
+    } finally {
+      await browser.close();
+    }
   });
 });

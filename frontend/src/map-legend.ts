@@ -66,18 +66,6 @@ export function bindLegendDisclosure(root?: ParentNode | null): void {
   sync();
   const imagery = legend.querySelector('.map-imagery-date');
   if (imagery) {
-    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'textContent');
-    if (descriptor?.get && descriptor.set) {
-      Object.defineProperty(imagery, 'textContent', {
-        configurable: true,
-        enumerable: true,
-        get() { return descriptor.get!.call(this); },
-        set(value: string) {
-          descriptor.set!.call(this, value);
-          sync();
-        },
-      });
-    }
     const observer = new MutationObserver(sync);
     observer.observe(imagery, { childList: true, characterData: true, subtree: true });
   }

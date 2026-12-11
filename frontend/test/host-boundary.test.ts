@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
 import * as browserModule from '../src/host/browser';
-import { browserHost, installAdapterTransport } from '../src/host/browser';
+import { browserHost, installAdapterTransport, transportSlot } from '../src/host/browser';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
 import { tileTemplate } from '../src/host/tiles';
@@ -223,24 +223,29 @@ describe('host boundary', () => {
     expect(() => vendor.setRasterTiles('carto-dark', bbox)).toThrow(/outside the catalogue/);
   });
 
-  it('keeps the native fetch inside the adapter closure', () => {
+  it('keeps the native fetch inside the adapter closure', async () => {
     expect('currentAdapterTransport' in browserModule).toBe(false);
     const slots = globalThis as { __opdNativeFetch?: unknown; __opdAdapterTransport?: unknown };
     expect(slots.__opdNativeFetch).toBeUndefined();
     expect(slots.__opdAdapterTransport).toBeUndefined();
     expect((globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')]).toBeUndefined();
+    expect((globalThis as { __opdPendingSlot?: unknown }).__opdPendingSlot).toBeUndefined();
     for (const symbol of Object.getOwnPropertySymbols(globalThis)) {
-      const value = (globalThis as Record<symbol, { native?: unknown; current?: unknown }>)[symbol];
-      expect(typeof value?.native).not.toBe('function');
-      expect(typeof value?.current).not.toBe('function');
+      const value = (globalThis as Record<symbol, { native?: unknown; current?: unknown; call?: unknown; replace?: unknown; bind?: unknown }>)[symbol];
+      const transport = typeof value?.call === 'function' && typeof value?.replace === 'function' && typeof value?.bind === 'function';
+      expect(transport).toBe(false);
     }
     const port = installedHost() as unknown as Record<symbol, unknown>;
     expect(port[Symbol.for('opd.setAdapterTransport')]).toBeUndefined();
     expect(port[Symbol.for('opd.useAdapterTransport')]).toBeUndefined();
     expect(port[Symbol.for('opd.readNativeFetch')]).toBeUndefined();
-    const slot = (globalThis as { process?: { getBuiltinModule?: (name: string) => { createRequire: (url: string) => (id: string) => Record<string, unknown> } } }).process?.getBuiltinModule?.('module').createRequire(import.meta.url)('../src/host/adapter-slot.cjs');
-    expect(slot?.native).toBeUndefined();
-    expect(slot?.current).toBeUndefined();
+    const barrel = await import('../src/host');
+    expect('dispatchAdapterTransport' in barrel).toBe(false);
+    expect('installAdapterTransport' in barrel).toBe(false);
+    expect('adoptTransportSlot' in barrel).toBe(false);
+    expect('transportSlot' in barrel).toBe(false);
+    const require = (globalThis as { process: { getBuiltinModule(name: string): { createRequire(url: string): (id: string) => unknown } } }).process.getBuiltinModule('module').createRequire(import.meta.url);
+    expect(() => require('../src/host/adapter-slot.cjs')).toThrow();
   });
 
   it('exposes the adapter capabilities through the installed host', () => {
@@ -252,12 +257,15 @@ describe('host boundary', () => {
 
   it('delivers a request to the recorder after the host is reinstalled', async () => {
     const seen: string[] = [];
+    const slot = transportSlot();
     installAdapterTransport(async (input: string) => {
       seen.push(input);
       return new Response('ok');
     });
     vi.resetModules();
     delete (globalThis as { __opdHostFactory?: unknown }).__opdHostFactory;
+    const browser = await import('../src/host/browser');
+    browser.adoptTransportSlot(slot);
     await import('../src/host/install-browser');
     const facade = await import('../src/host/facade');
     await facade.hostRequest('/manifest.json');
