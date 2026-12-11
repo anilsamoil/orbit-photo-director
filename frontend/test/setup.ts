@@ -48,6 +48,23 @@ import '../src/host/install-browser';
 
 installHostRuntimeGuard();
 
+type ModuleCache = {
+  forEach(fn: (mod: object, path: string) => void): void;
+  invalidateModule(mod: object): void;
+};
+
+const resetModules = vi.resetModules.bind(vi);
+vi.resetModules = () => {
+  const result = resetModules();
+  const cache = (globalThis as { __vitest_worker__?: { moduleCache?: ModuleCache } }).__vitest_worker__?.moduleCache;
+  cache?.forEach((mod, path) => {
+    if (path.includes('/src/host/browser') || path.includes('/src/host/install-browser') || path.includes('/src/host/facade')) {
+      cache.invalidateModule(mod);
+    }
+  });
+  return result;
+};
+
 const pending = new Set<number>();
 const intervals = new Set<number>();
 const nativeSetTimeout = globalThis.setTimeout.bind(globalThis);
