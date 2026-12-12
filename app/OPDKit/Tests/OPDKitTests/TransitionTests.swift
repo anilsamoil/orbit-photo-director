@@ -1049,3 +1049,75 @@ func signOutPreflightsEveryPhase(_ exhausted: String) async throws {
   #expect(try t.root.children(t.source) == files)
   #expect(try t.root.read(t.record) == prior)
 }
+
+@Test func receiptPreventsLateBackoff() async throws {
+  let t = try await Scenario(install: true)
+  defer { t.close() }
+  let attempt = try await t.start()
+  try t.plantReceipt()
+  _ = try await t.store.failAttempt(attempt, t.initial.token, t.account,
+    PlanRejection(reason: "network", updateNeeded: false, backsOff: true))
+  #expect(try !t.root.exists(t.outcome("backoff")))
+}
+
+@Test func receiptPreventsLateDiagnostic() async throws {
+  let t = try await Scenario(install: true)
+  defer { t.close() }
+  let attempt = try await t.start()
+  try t.plantReceipt()
+  _ = try await t.store.failAttempt(attempt, t.initial.token, t.account,
+    PlanRejection(reason: "hash-mismatch", updateNeeded: true, backsOff: false))
+  #expect(try !t.root.exists(t.outcome("diagnostic")))
+}
+
+@Test func receiptPreventsLateBaseline() async throws {
+  let t = try await Scenario(install: true)
+  defer { t.close() }
+  let attempt = try await t.start()
+  let before = try t.root.read(t.record)
+  try t.plantReceipt()
+  _ = try await t.store.failAttempt(attempt, t.initial.token, t.account,
+    PlanRejection(reason: "missing-field:artifacts.track", updateNeeded: true, backsOff: false))
+  #expect(try t.root.read(t.record) == before)
+}
+
+@Test func markedRetryRefusesAnExistingEmptyDestination() async throws {
+  let t = try await Scenario()
+  defer { t.close() }
+  try await t.interruptClear(.beforeRename(t.destination))
+  let marker = try t.root.read(t.source + "/.signout")
+  try FileManager.default.createDirectory(at: t.root.fileURL(t.destination), withIntermediateDirectories: true)
+  let attempted = Mutex(false)
+  t.root.probe.set { event in
+    if event == .beforeRename(t.destination) { attempted.withLock { $0 = true } }
+  }
+  await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+  #expect(!attempted.withLock { $0 })
+  #expect((try? t.root.read(t.source + "/.signout")) == marker)
+  #expect(try t.root.children(t.destination).isEmpty)
+}
+
+@Test func conflictingIdentityPreventsSourceMove() async throws {
+  let t = try await Scenario()
+  defer { t.close() }
+  try await t.interruptClear(.beforeRename(t.destination))
+  let before = try t.root.read(t.record)
+  let marker = try t.root.read(t.source + "/.signout")
+  try t.root.write(Data("wrong".utf8), to: AccountLayout.trashIdentity(t.trash))
+  await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+  #expect((try? t.root.read(t.source + "/.signout")) == marker)
+  #expect(try !t.root.exists(t.destination))
+  #expect(try t.root.read(t.record) == before)
+}
+
+@Test func conflictingIdentityPreventsRetirement() async throws {
+  let t = try await Scenario()
+  defer { t.close() }
+  try await t.interruptClear(.beforeRemove(t.destination))
+  let before = try t.root.read(t.record)
+  let marker = try t.root.read(t.destination + "/.signout")
+  try t.root.write(Data("wrong".utf8), to: AccountLayout.trashIdentity(t.trash))
+  await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+  #expect((try? t.root.read(t.destination + "/.signout")) == marker)
+  #expect(try t.root.read(t.record) == before)
+}
