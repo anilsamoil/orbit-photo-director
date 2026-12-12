@@ -991,6 +991,7 @@ func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
   _ = try await engine.sync(.foreground)
   await transport.prepare(second, account: account, profile: profile)
   let path = Mutex<String?>(nil)
+  let entered = DispatchSemaphore(value: 0)
   let release = DispatchSemaphore(value: 0)
   opened.root.probe.set { event in
     if case .bytes(let name) = event, AccountLayout.isHiddenTemp(String(name.split(separator: "/").last ?? "")) {
@@ -999,30 +1000,29 @@ func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
         value = name
         return true
       }
-      if firstTemp, release.wait(timeout: .now() + 30) == .timedOut {
+      guard firstTemp else { return }
+      entered.signal()
+      if release.wait(timeout: .now() + 30) == .timedOut {
         Issue.record("timed out holding the writer temp during the sweep")
       }
     }
   }
-  let writer = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
   let other = PlanStore(root: opened.root, clock: opened.clock)
-  // The observer must also run while other tests are doing synchronous I/O.
-  let writing = try await withTaskExecutorPreference(DiskProbeExecutor()) {
+  let observer = DiskProbeExecutor()
+  let (writing, writer) = try await Task(executorPreference: observer) {
     defer { release.signal() }
-    let deadline = ContinuousClock.now + .seconds(30)
-    while path.withLock({ $0 }) == nil && ContinuousClock.now < deadline {
-      try await Task.sleep(for: .milliseconds(1))
-    }
+    let writer = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
+    try #require(await observer.waitForWriter(entered))
     let writing = try #require(path.withLock { $0 })
     try await other.setActiveSession(account: account, profile: profile, revision: "1")
     guard case .started(let attempt, _, _, _, _) = try await other.admitSync() else {
       Issue.record("concurrent sweep was never admitted")
-      return writing
+      return (writing, writer)
     }
     #expect(try opened.root.exists(writing))
     await other.discardAttempt(account: account, attempt: attempt)
-    return writing
-  }
+    return (writing, writer)
+  }.value
   let stopped = try? await writer.value
   #expect(stopped == .rejected(reason: "stale-revision", updateNeeded: true, activation: try await opened.store.activation().token))
   #expect(try !opened.root.exists(writing))
@@ -2882,6 +2882,15 @@ func floorIsWithheldAfterTheGenerationMoves() async throws {
 // cooperative worker. Sharing one serial queue would deadlock the root barrier.
 private final class DiskProbeExecutor: TaskExecutor {
   private let queue = DispatchQueue(label: "OPDKitTests.blocking-disk-probe")
+
+  // Wait on this dedicated queue while the writer runs on its own queue.
+  func waitForWriter(_ entered: DispatchSemaphore) async -> Bool {
+    await withCheckedContinuation { continuation in
+      queue.async {
+        continuation.resume(returning: entered.wait(timeout: .now() + 30) == .success)
+      }
+    }
+  }
 
   func enqueue(_ job: consuming ExecutorJob) {
     let work = UnownedJob(job)
