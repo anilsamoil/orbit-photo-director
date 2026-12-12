@@ -271,7 +271,8 @@ async function prepareMap(page: Page, origin: string, center: [number, number], 
   await page.locator('#tab-map').click();
   await page.waitForFunction(() => {
     const map = (window as unknown as { __opdMap?: { isStyleLoaded?: () => boolean } }).__opdMap;
-    return map?.isStyleLoaded?.() === true;
+    const follow = document.getElementById('toggle-follow-iss');
+    return map?.isStyleLoaded?.() === true && follow?.hasAttribute('aria-pressed');
   });
   await page.evaluate(({ at, zoom: cameraZoom }) => {
     const follow = document.getElementById('toggle-follow-iss');
@@ -279,6 +280,25 @@ async function prepareMap(page: Page, origin: string, center: [number, number], 
     const map = (window as unknown as { __opdMap: { jumpTo: (camera: { center: number[]; zoom: number }) => void } }).__opdMap;
     map.jumpTo({ center: at, zoom: cameraZoom });
   }, { at: center, zoom });
+  // Style readiness precedes the app's controls, and jumpTo schedules a new
+  // tile cover. Finish that render before the 404s can race a cover change.
+  await settle(page);
+  const pose = await page.evaluate(() => {
+    const map = (window as unknown as {
+      __opdMap: {
+        getCenter: () => { lng: number; lat: number };
+        getZoom: () => number;
+        isMoving: () => boolean;
+        areTilesLoaded: () => boolean;
+      };
+    }).__opdMap;
+    const { lng, lat } = map.getCenter();
+    return {
+      follow: document.getElementById('toggle-follow-iss')?.getAttribute('aria-pressed'),
+      moving: map.isMoving(), loaded: map.areTilesLoaded(), lng, lat, zoom: map.getZoom(),
+    };
+  });
+  expect(pose).toEqual({ follow: 'false', moving: false, loaded: true, lng: center[0], lat: center[1], zoom });
   await page.evaluate(freezeDate, gateMs);
 }
 
