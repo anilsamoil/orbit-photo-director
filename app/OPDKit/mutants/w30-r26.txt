@@ -1,0 +1,143 @@
+W-30 r26 | macOS, Swift Testing | swift test --disable-xctest
+5 isolated runs. Red count is failing tests. Each red line identifies a failing assertion in the named test.
+Each patch starts after the patch marker and ends before the empty separator or at EOF. A single space is context.
+
+===== 10-fifo =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-fifo
+mutated blob: 5f92c1da5118215a0fa51c80f8fcf15f7b5a8252  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 228
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..5f92c1da5118215a0fa51c80f8fcf15f7b5a8252 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFIFO)
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-symlink =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-symlink
+mutated blob: 437e9d98d1068601ae2552b537adb23ca7a9578f  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 228
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..437e9d98d1068601ae2552b537adb23ca7a9578f 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "link")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-nested =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-nested
+mutated blob: f65db25f51aea859b2e28d3a90c3d3c3a31d545d  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 228
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..f65db25f51aea859b2e28d3a90c3d3c3a31d545d 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "inner")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-dirlink =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-dirlink
+mutated blob: d2486a1cf6e24adf648bfc8fd3b580220a7c7ce3  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 228
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..d2486a1cf6e24adf648bfc8fd3b580220a7c7ce3 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "dirlink")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 11-sweep =====
+function: sweepDuringTheWriteKeepsTheWriterTemp
+case: 11-sweep
+mutated blob: 89fb99d948769caff1485ec82c5091dea7232e80  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sweepDuringTheWriteKeepsTheWriterTemp
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:1022 Expectation failed: #expect(try opened.root.exists(writing))
+green exit: 0
+green count: 228
+green: sweepDuringTheWriteKeepsTheWriterTemp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..89fb99d948769caff1485ec82c5091dea7232e80 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -881,7 +881,7 @@
+     guard (try? files.exists(directory)) == true else { return }
+     for name in (try? files.children(directory)) ?? [] where AccountLayout.isHiddenTemp(name) {
+       let path = "\(directory)/\(name)"
+-      if LiveTemps.shared.isLive(path) { continue }
++      if !LiveTemps.shared.isLive(path) { continue }
+       try? files.unlinkRegularFile(path)
+     }
+   }

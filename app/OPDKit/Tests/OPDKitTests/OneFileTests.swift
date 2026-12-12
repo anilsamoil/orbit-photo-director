@@ -298,7 +298,7 @@ func signOutRemovesAFifoAndASymlink() async throws {
   #expect(symlink("pipe", nested.appendingPathComponent("inner").path) == 0)
   #expect(symlink(nested.path, directory.appendingPathComponent("dirlink").path) == 0)
   let finished = DispatchSemaphore(value: 0)
-  let task = Task.detached {
+  let task = Task.detached(executorPreference: DiskProbeExecutor()) {
     defer { finished.signal() }
     return try await opened.store.clearActiveSession()
   }
@@ -1004,23 +1004,24 @@ func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
       }
     }
   }
-  let writer = Task { try await engine.sync(.timer) }
+  let writer = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
   let other = PlanStore(root: opened.root, clock: opened.clock)
-  let writing: String
-  do {
+  // The observer must also run while other tests are doing synchronous I/O.
+  let writing = try await withTaskExecutorPreference(DiskProbeExecutor()) {
     defer { release.signal() }
     let deadline = ContinuousClock.now + .seconds(30)
     while path.withLock({ $0 }) == nil && ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(1))
     }
-    writing = try #require(path.withLock { $0 })
+    let writing = try #require(path.withLock { $0 })
     try await other.setActiveSession(account: account, profile: profile, revision: "1")
     guard case .started(let attempt, _, _, _, _) = try await other.admitSync() else {
       Issue.record("concurrent sweep was never admitted")
-      return
+      return writing
     }
     #expect(try opened.root.exists(writing))
     await other.discardAttempt(account: account, attempt: attempt)
+    return writing
   }
   let stopped = try? await writer.value
   #expect(stopped == .rejected(reason: "stale-revision", updateNeeded: true, activation: try await opened.store.activation().token))
@@ -1137,8 +1138,7 @@ func unreadableRecordAndPausedRead() async throws {
     try await opened.store.setOwnProfiles([profile: "2"], activation: token)
   }
   #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == Data("{\"generation\":1,\"profiles\":{\"alpha\":1}}".utf8))
-  let saved = try opened.root.read(AccountLayout.authorizationRecord(account))
-  _ = saved
+  _ = try opened.root.read(AccountLayout.authorizationRecord(account))
   let high = String(decoding: try opened.root.read(AccountLayout.authorizationHigh(account)), as: UTF8.self)
   let transition = Int(high.split { $0 == " " || $0.isNewline }.last ?? "1") ?? 1
   let installation = String(
@@ -1161,7 +1161,7 @@ func unreadableRecordAndPausedRead() async throws {
       while !release.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.01) }
     }
   }
-  let reading = Task { try await opened.store.readPlan(for: account, activation: token) }
+  let reading = Task(executorPreference: DiskProbeExecutor()) { try await opened.store.readPlan(for: account, activation: token) }
   while !entered.withLock({ $0 }) { await Task.yield() }
   let other = PlanStore(root: opened.root, clock: opened.clock)
   try await other.setActiveSession(account: account, profile: profile, revision: "1")
@@ -1723,7 +1723,7 @@ func stagedSealCannotRollBackTheFloor() async throws {
       while !release.withLock({ $0 }), spins < 200_000 { spins += 1 }
     }
   }
-  let suspended = Task { try await engine.sync(.timer) }
+  let suspended = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
   while !entered.withLock({ $0 }) { await Task.yield() }
   let other = PlanStore(root: opened.root, clock: opened.clock)
   let otherTransport = FixtureTransport()
@@ -1763,7 +1763,7 @@ func publisherCannotRecreateASignedOutDirectory() async throws {
       release.wait()
     }
   }
-  let suspended = Task { try await engine.sync(.timer) }
+  let suspended = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
   await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
     DispatchQueue.global().async {
       entered.wait()
@@ -1928,8 +1928,8 @@ func concurrentRootCreationSucceeds() async throws {
   var failed: Error?
   do {
     try await withThrowingTaskGroup(of: Void.self) { group in
-      group.addTask { try first.write(Data("a".utf8), to: "a.txt") }
-      group.addTask { try second.write(Data("b".utf8), to: "b.txt") }
+      group.addTask(executorPreference: DiskProbeExecutor()) { try first.write(Data("a".utf8), to: "a.txt") }
+      group.addTask(executorPreference: DiskProbeExecutor()) { try second.write(Data("b".utf8), to: "b.txt") }
       try await group.waitForAll()
     }
   } catch {
@@ -2118,7 +2118,7 @@ func identicalCommitReleasesTheStage() async throws {
       release.wait()
     }
   }
-  let suspended = Task { try await engine.sync(.timer) }
+  let suspended = Task(executorPreference: DiskProbeExecutor()) { try await engine.sync(.timer) }
   await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
     DispatchQueue.global().async {
       entered.wait()
@@ -2875,4 +2875,16 @@ func floorIsWithheldAfterTheGenerationMoves() async throws {
   try plantPending(opened.root, account, generation: 2, transition: transition, installation: installation, json: body)
   try opened.root.write(Data("\(installation) 2\n".utf8), to: AccountLayout.generationFile(account))
   #expect(try await opened.store.versionFloor(for: account, activation: token) == nil)
+}
+
+// A disk probe may block while its peer has to run Swift code to release it.
+// Give each such task its own queue so the pair can progress even with a single
+// cooperative worker. Sharing one serial queue would deadlock the root barrier.
+private final class DiskProbeExecutor: TaskExecutor {
+  private let queue = DispatchQueue(label: "OPDKitTests.blocking-disk-probe")
+
+  func enqueue(_ job: consuming ExecutorJob) {
+    let work = UnownedJob(job)
+    queue.async { work.runSynchronously(on: self.asUnownedTaskExecutor()) }
+  }
 }
