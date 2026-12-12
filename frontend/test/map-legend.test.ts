@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { transformWithEsbuild } from 'vite';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { bindLegendDisclosure } from '../src/map-legend';
 import { chromiumExecutablePath } from './chromium-executable';
+import { closeBrowser, launchTracked, type TrackedBrowser } from './close-browser.mjs';
 
 const css = readFileSync(resolve('src/style.css'), 'utf8');
 
@@ -130,13 +131,13 @@ describe('map legend disclosure', () => {
   });
 
   describe('Chromium', () => {
-    let browser: Browser | undefined;
+    let session: TrackedBrowser | undefined;
     let page: Page;
 
     beforeAll(async () => {
       const start = performance.now();
-      browser = await chromium.launch({ headless: true, executablePath: chromiumExecutablePath() });
-      page = await browser.newPage();
+      session = await launchTracked(chromium, { headless: true, executablePath: chromiumExecutablePath() });
+      page = await session.browser.newPage();
       page.setDefaultTimeout(10_000);
       await page.setContent(`<!doctype html><body>
         <div id="map-legend" class="map-legend">
@@ -152,7 +153,11 @@ describe('map legend disclosure', () => {
 
     afterAll(async () => {
       const start = performance.now();
-      await browser?.close();
+      await closeBrowser(session, 'Legend');
+      if (session) {
+        const child = session.server.process();
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      }
       console.info('Legend teardown ms', Math.round(performance.now() - start));
     }, 5000);
 
