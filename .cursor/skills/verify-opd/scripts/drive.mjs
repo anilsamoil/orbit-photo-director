@@ -1265,8 +1265,22 @@ async function waitForHref(send, pattern, label) {
   throw new Error(`${label} timed out. Last: ${last}`);
 }
 
+// The browser Host captures fetch at bootstrap. Arm the fault only for the
+// failed refresh, but install it before that document creates its Host.
+export function installHeldRefreshProbe(page) {
+  if (!page.document.cookie.split(';').some((part) => part.trim() === 'opd-verify-session=expired')) return;
+  const native = page.fetch.bind(page);
+  page.fetch = (input, init) => {
+    if (typeof page.__opdHoldFetches !== 'number') return native(input, init);
+    const url = new URL(input?.url ?? input, page.location.href);
+    if (url.origin === page.location.origin && url.pathname === '/manifest.json') page.__opdHoldFetches += 1;
+    return Promise.reject(new TypeError('Failed to fetch'));
+  };
+}
+
 async function proveHeldSignIn(send, evidenceDir, baseUrl) {
   await setSessionCookie(send, 'expired');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installHeldRefreshProbe.toString()})(window);` });
   await send('Page.navigate', { url: `${baseUrl}/?e2e&u=anil` });
   const held = await waitFor(
     send,
@@ -1286,12 +1300,6 @@ async function proveHeldSignIn(send, evidenceDir, baseUrl) {
   if (afterTick !== before) throw new Error(`countdown replaced the held banner: ${afterTick}`);
   await evaluate(send, `(() => {
     window.__opdHoldFetches = 0;
-    window.__opdHoldFetch = window.fetch;
-    window.fetch = (input) => {
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (String(url).includes('manifest.json')) window.__opdHoldFetches += 1;
-      return Promise.reject(new TypeError('Failed to fetch'));
-    };
     document.dispatchEvent(new Event('visibilitychange'));
     return true;
   })()`);
@@ -1307,7 +1315,7 @@ async function proveHeldSignIn(send, evidenceDir, baseUrl) {
     8000,
   );
   if (los.text !== before) throw new Error(`failed refresh replaced the held banner: ${los.text}`);
-  await evaluate(send, `window.fetch = window.__opdHoldFetch`);
+  await evaluate(send, `delete window.__opdHoldFetches`);
   await shot(send, evidenceDir, 'banner-hold');
   await click(send, '#status-banner');
   const href = await waitForHref(send, /\/api\/app/, 'held banner click');
