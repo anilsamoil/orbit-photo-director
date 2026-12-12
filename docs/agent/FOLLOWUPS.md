@@ -28,6 +28,20 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 **The forecast cloud layer is gated off.** `FORECAST_CLOUDS_UI = false` at `map.ts:207` disables a full raster path that still has `nearestForecastFrame`, `refreshForecastCloudLayer`, an `addSource` site, an `addLayer` site, and a test file. Decide whether it is a capability or dead weight before moving it.
 
+## W-30 left for a later pass
+
+**An invalid plan whose sealed floor cannot be read is not replaced.** A verified newer response replaces an invalid file when the seal still yields a floor. A file whose seal does not verify stays in place and serves the bundled baseline. There is no separate reset short of sign-out.
+
+**The transport does not enforce the plan size budget while streaming.** The store rejects an encoded plan above `PlanLimits.encodedBytes`, and a read that finds one extra byte past that cap fails. `PlanTransport` still buffers each artifact before the store sees those bytes. A later pass should stop the stream at the same budget.
+
+**Error names are still coarse.** `StoreFailure.io` carries a short reason string. A later pass can split access, size, and I/O without changing the plan file.
+
+**Directory fsync after power loss is not proved.** The rename and the directory fsync are separate steps and the crash tests stop the process in one run. They do not reboot a disk.
+
+**Duplicate-key detection is a set, and that change has no timing test.** A linear scan of the same keys still accepts and rejects the same documents.
+
+**The crash matrix covers the four plan-file steps.** It does not add a case for every probe event.
+
 ## Stale documentation
 
 **`docs/TEST_PLAN.md` describes tests that do not exist.** Line 69 claims Playwright E2E flows. No Playwright dependency exists in `frontend/package.json` or `worker/package.json`. Line 70 claims `make test` emits a coverage report. It does not. Line 67 claims a 90% line and 100% branch gate on `score.py`. CI enforces 85% across `generator/`.

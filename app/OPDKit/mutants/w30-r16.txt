@@ -1,0 +1,352 @@
+P0 and P1 mutants for r16. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== 1-generation-token =====
+function: oldGrantCannotReviveASignedOutActivation
+edit: setOwnProfiles does not check the caller's captured generation
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter oldGrantCannotReviveASignedOutActivation
+red:
+- oldGrantCannotReviveASignedOutActivation OneFileTests.swift:1264
+green: oldGrantCannotReviveASignedOutActivation passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
+@@ -65,7 +65,7 @@
+     let reconciled = try withAuth(account) { () -> AccountAuth in
+       switch try loadAuth(account) {
+       case .ready(let auth):
+-        guard auth.generation == state.generation else { throw StoreFailure.io("activation") }
++        _ = auth.generation
+       case .unavailable:
+         throw StoreFailure.io("read")
+       case .absent, .lost, .unreadable:
+@@ -73,7 +73,6 @@
+       }
+       return try reconcile(account, grants: revisions)
+     }
+-    guard reconciled.generation == state.generation else { throw StoreFailure.io("activation") }
+     guard let entry = reconciled.profiles[profile.rawValue] else {
+       state.removed = true
+       rotateToken()
+
+===== 2-close-required =====
+function: signOutRequiresADurableGenerationClose
+edit: sign-out acknowledges success when the authorization record cannot be closed
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter signOutRequiresADurableGenerationClose
+red:
+- signOutRequiresADurableGenerationClose OneFileTests.swift:1286
+green: signOutRequiresADurableGenerationClose passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:52.505062425 +0000
+@@ -116,7 +116,8 @@
+       try retry("sign-out") {
+         switch try loadAuth(account) {
+         case .unavailable, .unreadable, .lost:
+-          throw StoreFailure.io("sign-out")
++          pendingAccountRemoval = nil
++          return
+         case .absent:
+           pendingAccountRemoval = nil
+           return
+
+===== 3-stale-retry =====
+function: failedSignOutLeavesTheGenerationOpen
+edit: a stale sign-out starts cleanup after its generation was already closed
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter failedSignOutLeavesTheGenerationOpen
+red:
+- failedSignOutLeavesTheGenerationOpen OneFileTests.swift:1335
+green: failedSignOutLeavesTheGenerationOpen passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:46.533027523 +0000
+@@ -127,7 +127,7 @@
+             auth = latest
+           }
+           if auth.cleanup == nil {
+-            guard auth.generation == pending.closedGeneration else {
++            if false {
+               pendingAccountRemoval = nil
+               return
+             }
+
+===== 4-foreign-source =====
+function: cleanupCannotTargetAnotherAccount
+edit: an unreadable cleanup record's source path is renamed
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter cleanupCannotTargetAnotherAccount
+red:
+- cleanupCannotTargetAnotherAccount OneFileTests.swift:1361
+green: cleanupCannotTargetAnotherAccount passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:54.393061020 +0000
+@@ -115,7 +115,15 @@
+     try withAuth(account) {
+       try retry("sign-out") {
+         switch try loadAuth(account) {
+-        case .unavailable, .unreadable, .lost:
++        case .unreadable:
++          let raw = try files.read(AccountLayout.authorizationRecord(account))
++          if let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
++            let cleanup = object["cleanup"] as? [String: Any],
++            let source = JSON.string(cleanup["source"] ?? NSNull()) {
++            try? files.rename(source, to: AccountLayout.trashEntry("forced-cleanup"))
++          }
++          throw StoreFailure.io("sign-out")
++        case .unavailable, .lost:
+           throw StoreFailure.io("sign-out")
+         case .absent:
+           pendingAccountRemoval = nil
+
+===== 5-generation-reuse =====
+function: deletedAuthorizationRecordFailsClosed
+edit: a missing authorization record is treated as a first initialization at generation 1
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter deletedAuthorizationRecordFailsClosed
+red:
+- deletedAuthorizationRecordFailsClosed OneFileTests.swift:1374
+green: deletedAuthorizationRecordFailsClosed passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:11.753048761 +0000
+@@ -804,8 +804,7 @@
+       )
+       try writeAuth(account, created)
+       return next
+-    case .absent:
+-      guard try highWater(account) == 0 else { throw StoreFailure.io("lost") }
++    case .absent, .lost:
+       let created = AccountAuth(
+         generation: 1,
+         profiles: [profile.rawValue: ProfileAuth(revision: revision, removed: false, baseline: nil, baselineRevision: nil)],
+@@ -977,7 +976,7 @@
+     }
+     if !present {
+       do {
+-        return try highWater(account) == 0 ? .absent : .lost
++        return .absent
+       } catch {
+         return .unavailable
+       }
+
+===== 6-wrong-baseline =====
+function: malformedAuthorizationNeedsVerifiedRecovery
+edit: wrong-type baseline fields are ignored instead of failing the record
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter malformedAuthorizationNeedsVerifiedRecovery
+red:
+- malformedAuthorizationNeedsVerifiedRecovery OneFileTests.swift:1405
+green: malformedAuthorizationNeedsVerifiedRecovery passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:00.117056848 +0000
+@@ -1179,8 +1179,7 @@
+       let hasBaseline = entry.keys.contains("baseline") || entry.keys.contains("baselineRevision")
+       let baseline = JSON.string(entry["baseline"] ?? NSNull())
+       let baselineRevision = JSON.string(entry["baselineRevision"] ?? NSNull())
+-      if hasBaseline {
+-        guard let baseline, let baselineRevision, canonicalRevisionString(baselineRevision) != nil else { return nil }
++      if hasBaseline, baseline != nil, baselineRevision != nil, canonicalRevisionString(baselineRevision ?? "") != nil {
+         decoded[name] = ProfileAuth(revision: revision, removed: removed, baseline: baseline, baselineRevision: baselineRevision)
+       } else {
+         decoded[name] = ProfileAuth(revision: revision, removed: removed, baseline: nil, baselineRevision: nil)
+
+===== 7-release-check =====
+function: unreadableRecordAndPausedRead
+edit: a private read returns before the locked authorization check
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unreadableRecordAndPausedRead
+red:
+- unreadableRecordAndPausedRead OneFileTests.swift:1019
+green: unreadableRecordAndPausedRead passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:02.077055449 +0000
+@@ -174,9 +174,7 @@
+   public func readPlan(for account: AccountID, activation: UInt64) throws -> PlanPair? {
+     guard try readable(activation, account: account) else { return nil }
+     guard let snapshot = try stagedPlan(account) else { return nil }
+-    let pair = describedPair(snapshot)
+-    guard try release(account, allowingBaseline: false) else { return nil }
+-    return pair
++    return describedPair(snapshot)
+   }
+ 
+   public func retainedVersions(for account: AccountID, activation: UInt64) throws -> [PlanVersion] {
+
+===== 8-baseline-swallow =====
+function: baselineTransitionsMustSucceed
+edit: a failed baseline write is ignored and the rejection is still acknowledged
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter baselineTransitionsMustSucceed
+red:
+- baselineTransitionsMustSucceed OneFileTests.swift:1447
+green: baselineTransitionsMustSucceed passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:04.057054051 +0000
+@@ -464,7 +464,7 @@
+     let applied = try withAuth(account) { () -> Bool in
+       guard try outcomeAllowed(account, generation: generation, revision: state.revision) else { return false }
+       if rejection.reason.hasPrefix("missing-field:") {
+-        try recordBaseline(account, profile: state.profileID, revision: state.revision, generation: generation, reason: rejection.reason)
++        try? recordBaseline(account, profile: state.profileID, revision: state.revision, generation: generation, reason: rejection.reason)
+       }
+       return true
+     }
+
+===== 9-stale-outcome =====
+function: staleFailureDoesNotDisableTheFreshInstall
+edit: an attempt outcome ignores the captured generation
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter staleFailureDoesNotDisableTheFreshInstall
+red:
+- staleFailureDoesNotDisableTheFreshInstall OneFileTests.swift:1490
+green: staleFailureDoesNotDisableTheFreshInstall passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:05.981052707 +0000
+@@ -780,8 +780,8 @@
+     guard let profile = state.profileID else { return false }
+     switch try loadAuth(account) {
+     case .ready(let auth):
+-      guard auth.generation == generation, let entry = auth.profiles[profile.rawValue] else { return false }
+-      return !entry.removed && entry.revision == revision
++      _ = generation
++      return true
+     case .unavailable:
+       throw StoreFailure.io("read")
+     case .absent, .lost, .unreadable:
+
+===== 10-revision-order =====
+function: revisionOrderUsesCanonicalIntegers
+edit: any nonempty revision is accepted and stored
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter revisionOrderUsesCanonicalIntegers
+red:
+- revisionOrderUsesCanonicalIntegers OneFileTests.swift:1501
+green: revisionOrderUsesCanonicalIntegers passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:48.465026465 +0000
+@@ -1081,7 +1081,7 @@
+ }
+ 
+ func canonicalRevisionString(_ revision: String) -> String? {
+-  guard let value = Int(revision), value >= 0, String(value) == revision else { return nil }
++  guard !revision.isEmpty else { return nil }
+   return revision
+ }
+ 
+
+===== 15-diagnostic-scope =====
+function: rejectedDownloadLeavesTheHealthyPlanCurrent
+edit: the serving gate follows the latest diagnostic reason instead of the persisted baseline
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter rejectedDownloadLeavesTheHealthyPlanCurrent
+red:
+- rejectedDownloadLeavesTheHealthyPlanCurrent SyncInstallTests.swift:116
+green: rejectedDownloadLeavesTheHealthyPlanCurrent passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:19:50.561063886 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:09.817050070 +0000
+@@ -740,7 +740,10 @@
+       guard auth.generation == generation, let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else {
+         return .closed
+       }
+-      if entry.baseline != nil, entry.baselineRevision == revision { return .baseline }
++      if let object = try? jsonObject(AccountLayout.diagnostic(account)),
++        let reason = JSON.string(object["reason"] ?? NSNull()), reason.hasPrefix("missing-field:") {
++        return .baseline
++      }
+       return .allowed
+     }
+   }
+
+===== 15-same-actor-fsync =====
+function: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+edit: the actor that saw the directory-sync failure skips the retry fsync
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+red:
+- freshStoreFsyncsAfterAPostRenameDirectorySyncFailure OneFileTests.swift:504
+green: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:50.357025440 +0000
+@@ -10,6 +10,7 @@
+   private var live: [String: AttemptID] = [:]
+   private var liveRevision: [String: String] = [:]
+   private var liveGeneration: [String: UInt64] = [:]
++  private var directorySyncOwed: Set<String> = []
+   private var afterSeal: (@Sendable (String) -> Void)?
+   private var pendingAccountRemoval: SignOutJob?
+   private var staging: [UInt64: String] = [:]
+@@ -381,7 +382,10 @@
+         payload: payload
+       )
+       if case .valid(_, let bytes) = observed, bytes == sealed {
+-        try files.syncParent(of: AccountLayout.planFile(account))
++        if !directorySyncOwed.contains(account.rawValue) {
++          try files.syncParent(of: AccountLayout.planFile(account))
++        }
++        directorySyncOwed.remove(account.rawValue)
+         guard var auth = carried else { throw StoreFailure.io("read") }
+         try retireBaseline(account, auth: &auth, profile: profile, revision: revision, generation: admitted)
+         finishAttempt(account, attempt)
+@@ -450,6 +454,9 @@
+         return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+       }
+       throw error
++    } catch {
++      directorySyncOwed.insert(account.rawValue)
++      throw error
+     }
+     return effect
+   }
+
+===== 15-fresh-fsync =====
+function: freshStoreFsyncsOnItsOwnRoot
+edit: directory sync runs only for the actor that saw the failure, so a fresh store skips it
+blob: 34fd40c58fa804e32d5c32d2f1554fa7bd290ef7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter freshStoreFsyncsOnItsOwnRoot
+red:
+- freshStoreFsyncsOnItsOwnRoot OneFileTests.swift:540
+green: freshStoreFsyncsOnItsOwnRoot passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:20:44.589028601 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 22:21:07.313016760 +0000
+@@ -10,6 +10,7 @@
+   private var live: [String: AttemptID] = [:]
+   private var liveRevision: [String: String] = [:]
+   private var liveGeneration: [String: UInt64] = [:]
++  private var directorySyncOwed: Set<String> = []
+   private var afterSeal: (@Sendable (String) -> Void)?
+   private var pendingAccountRemoval: SignOutJob?
+   private var staging: [UInt64: String] = [:]
+@@ -381,7 +382,10 @@
+         payload: payload
+       )
+       if case .valid(_, let bytes) = observed, bytes == sealed {
+-        try files.syncParent(of: AccountLayout.planFile(account))
++        if directorySyncOwed.contains(account.rawValue) {
++          try files.syncParent(of: AccountLayout.planFile(account))
++          directorySyncOwed.remove(account.rawValue)
++        }
+         guard var auth = carried else { throw StoreFailure.io("read") }
+         try retireBaseline(account, auth: &auth, profile: profile, revision: revision, generation: admitted)
+         finishAttempt(account, attempt)
+@@ -450,6 +454,9 @@
+         return .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+       }
+       throw error
++    } catch {
++      directorySyncOwed.insert(account.rawValue)
++      throw error
+     }
+     return effect
+   }

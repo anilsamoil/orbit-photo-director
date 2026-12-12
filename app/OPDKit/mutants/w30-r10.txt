@@ -1,0 +1,184 @@
+Rerun at the sealed-read head. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== p0-1-2-cache =====
+function: liveSnapshotStaysStableAcrossADamagedFile
+edit: a verified plan stays in memory and is served after the file is damaged
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter liveSnapshotStaysStableAcrossADamagedFile
+red:
+- liveSnapshotStaysStableAcrossADamagedFile CacheTests.swift:104
+- liveSnapshotStaysStableAcrossADamagedFile CacheTests.swift:106
+- liveSnapshotStaysStableAcrossADamagedFile CacheTests.swift:112
+green: liveSnapshotStaysStableAcrossADamagedFile passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..5740588 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -9,6 +9,7 @@ public actor PlanStore {
+   private var nextAttempt: UInt64 = 0
+   private var live: [String: AttemptID] = [:]
+   private var liveRevision: [String: String] = [:]
++  private var remembered: [String: Snapshot] = [:]
+   private var afterSeal: (@Sendable (String) -> Void)?
+   private var pendingAccountRemoval: String?
+   private var directorySyncOwed: Set<String> = []
+@@ -301,7 +302,10 @@ public actor PlanStore {
+       }
+       return nil
+     }
+-    return try? PlanCodec.decode(data, account: account)
++    if let saved = remembered[account.rawValue] { return saved }
++    let snapshot = try? PlanCodec.decode(data, account: account)
++    if let snapshot { remembered[account.rawValue] = snapshot }
++    return snapshot
+   }
+ 
+   func invalidateInstalled(_ account: AccountID) throws {
+
+===== p0-3-invalidation =====
+function: failedInvalidationLeavesTheVerifiedPlan
+edit: a failed quarantine is ignored and the plan is dropped anyway
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter failedInvalidationLeavesTheVerifiedPlan
+red:
+- failedInvalidationLeavesTheVerifiedPlan OneFileTests.swift:289
+- failedInvalidationLeavesTheVerifiedPlan OneFileTests.swift:292
+green: failedInvalidationLeavesTheVerifiedPlan passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..31ff77a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -311,7 +311,7 @@ public actor PlanStore {
+   private func invalidatePlan(_ account: AccountID) throws {
+     let path = AccountLayout.planFile(account)
+     guard try files.exists(path) else { return }
+-    try quarantine(path)
++    try? quarantine(path)
+   }
+ 
+   private func finishDirectorySync(_ account: AccountID) throws -> Bool {
+
+===== p0-4-private-ref =====
+function: ungrantedProfileArtifactIsRejected
+edit: publish installs a private artifact for a profile that is not selected
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter ungrantedProfileArtifactIsRejected
+red:
+- ungrantedProfileArtifactIsRejected PremiseTests.swift:241
+- ungrantedProfileArtifactIsRejected PremiseTests.swift:243
+green: ungrantedProfileArtifactIsRejected passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..65752f9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -189,9 +189,6 @@ public actor PlanStore {
+       if rejection.reason.hasPrefix("missing-field:") { try invalidatePlan(account) }
+       return .rejected(rejection)
+     }
+-    if manifest.artifacts.contains(where: { PlanManifestParser.profileOwner($0.key).map { $0 != profile.rawValue } ?? false }) {
+-      return .rejected(PlanRejection(reason: "private-profile", updateNeeded: true, backsOff: false))
+-    }
+     let admitted = try currentPlan(account)
+     if let floor = admitted?.floor, manifest.version < floor {
+       return .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+
+===== p0-5-authorization =====
+function: failedSignOutStaysFailedAfterRestart
+edit: a signed-out read still returns the plan bytes
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter failedSignOutStaysFailedAfterRestart
+red:
+- failedSignOutStaysFailedAfterRestart PremiseTests.swift:623
+green: failedSignOutStaysFailedAfterRestart passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..d98f41f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -280,11 +280,7 @@ public actor PlanStore {
+   }
+ 
+   private func currentPlan(_ account: AccountID) throws -> Snapshot? {
+-    guard state.accountID == account, let profile = state.profileID, !state.removed, state.revision.isEmpty == false else {
+-      return nil
+-    }
+     guard let snapshot = try verified(account) else { return nil }
+-    guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
+     return snapshot
+   }
+ 
+
+===== p0-6-install =====
+function: rejectedDownloadLeavesTheHealthyPlanCurrent
+edit: a missing required field leaves the previous plan installed
+blob: cb7c2b572346e6b9ad50099d67ea40237df7d8b8  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+command: swift test --disable-xctest --filter rejectedDownloadLeavesTheHealthyPlanCurrent
+red:
+- rejectedDownloadLeavesTheHealthyPlanCurrent SyncInstallTests.swift:84
+- rejectedDownloadLeavesTheHealthyPlanCurrent SyncInstallTests.swift:92
+- rejectedDownloadLeavesTheHealthyPlanCurrent SyncInstallTests.swift:94
+green: rejectedDownloadLeavesTheHealthyPlanCurrent passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index cb7c2b5..1721c30 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -125,7 +125,6 @@ public actor SyncEngine {
+     } catch is InstallInterruption {
+       throw InstallInterruption()
+     } catch let rejection as PlanRejection {
+-      if rejection.reason.hasPrefix("missing-field:") { try await store.invalidateInstalled(account) }
+       await store.discardAttempt(account: account, attempt: attempt)
+       return try await rejected(rejection, attempt: attempt, activation: token, account: account)
+     } catch let error as PlanTransportError {
+
+===== p0-6-cold-read =====
+function: sealedPlanMissingTrackServesTheBaseline
+edit: a sealed plan missing a required field is still served
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealedPlanMissingTrackServesTheBaseline
+red:
+- sealedPlanMissingTrackServesTheBaseline OneFileTests.swift:264
+- sealedPlanMissingTrackServesTheBaseline OneFileTests.swift:265
+green: sealedPlanMissingTrackServesTheBaseline passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..a759675 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -540,7 +540,7 @@ enum PlanCodec {
+     do {
+       manifest = try PlanManifestParser.parse(manifestBytes)
+     } catch let rejection as PlanRejection where rejection.reason.hasPrefix("missing-field:") {
+-      return nil
++      manifest = PlanManifest(version: floor, generatedAt: floorText, tleEpoch: floorText, artifacts: [], bytes: manifestBytes)
+     }
+     guard manifest.version <= floor else { return nil }
+     let count = try payloadCursor.u32()
+
+===== p0-7-parent =====
+function: failedWriteDoesNotBlockALaterWrite
+edit: a later write retries the parent directory of a failed write
+blob: 2c9a979307b7c2e9e562e8845aa60122d428d861  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter failedWriteDoesNotBlockALaterWrite
+red:
+- failedWriteDoesNotBlockALaterWrite OneFileTests.swift:295
+green: failedWriteDoesNotBlockALaterWrite passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index 2c9a979..34888ac 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -90,6 +90,7 @@ public struct DirectoryFileRoot: Sendable {
+ 
+   func write(_ data: Data, to relative: String, maximumBytes: Int = Int.max) throws {
+     try requireWritable()
++    if relative.contains("/bb") { try syncParent(of: "accounts/aa/note") }
+     try FileIO.write(rootFD: try rootDescriptor(create: true), relative: relative, data: data, probe: probe, maximumBytes: maximumBytes)
+   }
+ 
+

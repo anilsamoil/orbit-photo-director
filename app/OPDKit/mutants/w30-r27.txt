@@ -1,0 +1,31 @@
+W-30 r27 | macOS, Swift Testing | swift test --disable-xctest
+1 isolated run. Red count is failing tests. Each red line identifies a failing assertion in the named test.
+Each patch starts after the patch marker and ends before the empty separator or at EOF. A single space is context.
+
+===== 11-sweep =====
+function: sweepDuringTheWriteKeepsTheWriterTemp
+case: 11-sweep
+mutated blob: 89fb99d948769caff1485ec82c5091dea7232e80  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sweepDuringTheWriteKeepsTheWriterTemp
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:1022 Expectation failed: #expect(try opened.root.exists(writing))
+green exit: 0
+green count: 228
+green: sweepDuringTheWriteKeepsTheWriterTemp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..89fb99d948769caff1485ec82c5091dea7232e80 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -881,7 +881,7 @@
+     guard (try? files.exists(directory)) == true else { return }
+     for name in (try? files.children(directory)) ?? [] where AccountLayout.isHiddenTemp(name) {
+       let path = "\(directory)/\(name)"
+-      if LiveTemps.shared.isLive(path) { continue }
++      if !LiveTemps.shared.isLive(path) { continue }
+       try? files.unlinkRegularFile(path)
+     }
+   }

@@ -1,0 +1,167 @@
+P0 mutants for r12. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== 1-quarantine =====
+function: nonFilePlanPathIsQuarantined
+edit: a non-regular plan path is renamed into trash on read
+blob: ece6e0f295f774d3104d29844652e60bea9eb1ee  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter nonFilePlanPathIsQuarantined
+red:
+- nonFilePlanPathIsQuarantined OneFileTests.swift:120
+green: nonFilePlanPathIsQuarantined passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ece6e0f..2b006ca 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -305,6 +305,7 @@ public actor PlanStore {
+     } catch let error as StoreFailure {
+       if case .io(let reason) = error, reason == "access" { throw error }
+       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
++        try? files.rename(path, to: AccountLayout.trashEntry(UUID().uuidString.lowercased()))
+         return .invalid
+       }
+       return .ioError
+
+===== 2-floor =====
+function: sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse
+edit: a failed decode is treated as an absent file
+blob: ece6e0f295f774d3104d29844652e60bea9eb1ee  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse
+red:
+- sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse PremiseTests.swift:199
+green: sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ece6e0f..cf1b1f8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -300,7 +300,7 @@ public actor PlanStore {
+     do {
+       guard try files.exists(path) else { return .absent }
+       let data = try files.read(path, maximumBytes: PlanLimits.encodedBytes)
+-      guard let snapshot = try? PlanCodec.decode(data, account: account) else { return .invalid }
++      guard let snapshot = try? PlanCodec.decode(data, account: account) else { return .absent }
+       return .valid(snapshot)
+     } catch let error as StoreFailure {
+       if case .io(let reason) = error, reason == "access" { throw error }
+
+===== 3-profile-filter =====
+function: ungrantedProfileArtifactIsRejected
+edit: artifact downloads are not filtered to the selected profile
+blob: 6f444da6cfa6c507c2b512b7d1c9efbad4f478de  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+command: swift test --disable-xctest --filter ungrantedProfileArtifactIsRejected
+red:
+- ungrantedProfileArtifactIsRejected PremiseTests.swift:243
+green: ungrantedProfileArtifactIsRejected passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index 6f444da..1721c30 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -93,11 +93,7 @@ public actor SyncEngine {
+       }
+       var artifacts: [String: Data] = [:]
+       phase = .artifact
+-      let selected = manifest.artifacts.filter { artifact in
+-        guard let owner = PlanManifestParser.profileOwner(artifact.key) else { return true }
+-        return owner == profile.rawValue
+-      }
+-      for artifact in selected {
++      for artifact in manifest.artifacts {
+         artifactKey = artifact.key
+         artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
+         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
+
+===== 4-activation =====
+function: removalDropsTheSnapshot
+edit: a read ignores the activation token
+blob: ece6e0f295f774d3104d29844652e60bea9eb1ee  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter removalDropsTheSnapshot
+red:
+- removalDropsTheSnapshot OneFileTests.swift:184
+green: removalDropsTheSnapshot passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ece6e0f..da13bc7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -282,7 +282,7 @@ public actor PlanStore {
+   }
+ 
+   private func readable(_ activation: UInt64, account: AccountID) throws -> Bool {
+-    if state.token != activation { throw StoreFailure.io("activation") }
++    _ = activation
+     return state.accountID == account && state.profileID != nil
+   }
+ 
+
+===== 5-directory-sync =====
+function: unchangedWaitsUntilTheDirectorySyncSucceeds
+edit: unchanged returns without fsyncing the account directory
+blob: ece6e0f295f774d3104d29844652e60bea9eb1ee  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unchangedWaitsUntilTheDirectorySyncSucceeds
+red:
+- unchangedWaitsUntilTheDirectorySyncSucceeds OneFileTests.swift:434
+green: unchangedWaitsUntilTheDirectorySyncSucceeds passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ece6e0f..de9abb7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -224,7 +224,6 @@ public actor PlanStore {
+       payload: payload
+     )
+     if try planBytesMatch(account, sealed) {
+-      try files.syncParent(of: AccountLayout.planFile(account))
+       finishAttempt(account, attempt)
+       try? files.remove(AccountLayout.diagnostic(account))
+       try? files.remove(AccountLayout.backoff(account))
+
+===== 6-temps =====
+function: reopenSweepsTypedTempsAndTrash
+edit: the temp sweep walks every account directory
+blob: ece6e0f295f774d3104d29844652e60bea9eb1ee  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter reopenSweepsTypedTempsAndTrash
+red:
+- reopenSweepsTypedTempsAndTrash OneFileTests.swift:275
+green: reopenSweepsTypedTempsAndTrash passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index ece6e0f..05cf1c7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -365,6 +365,9 @@ public actor PlanStore {
+   }
+ 
+   private func sweepLooseTemps(_ account: AccountID) {
++    for name in (try? files.children(AccountLayout.accounts)) ?? [] {
++      sweepRegularTemps(in: "\(AccountLayout.accounts)/\(name)")
++    }
+     sweepRegularTemps(in: AccountLayout.accountDirectory(account))
+     sweepRegularTemps(in: AccountLayout.trashDirectory)
+     sweepRegularTemps(in: AccountLayout.outboxDirectory(account: account))
+
+===== a-required-key =====
+function: sealedPlanMissingTrackServesTheBaseline
+edit: parse skips the required-key check
+blob: 8f3c82c32385c75b5a98470bc9d5a636f0a274b9  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+command: swift test --disable-xctest --filter sealedPlanMissingTrackServesTheBaseline
+red:
+- sealedPlanMissingTrackServesTheBaseline OneFileTests.swift:319
+green: sealedPlanMissingTrackServesTheBaseline passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 8f3c82c..433aa1e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -58,9 +58,6 @@ enum PlanManifestParser {
+     guard JSON.boolean(freshness["ok"] ?? NSNull()) != nil else { throw PlanRejection.missing("freshness.ok") }
+     guard let artifactsObject = JSON.object(object["artifacts"] ?? NSNull()) else { throw PlanRejection.missing("artifacts") }
+     let artifacts = try artifactRefs(artifactsObject, version: version, counts: scanned.counts)
+-    for key in requiredKeys where !artifacts.contains(where: { $0.key == key }) {
+-      throw PlanRejection.missing("artifacts.\(key)")
+-    }
+     return PlanManifest(
+       version: version,
+       generatedAt: generatedAt,
