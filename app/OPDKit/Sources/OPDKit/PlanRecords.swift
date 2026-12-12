@@ -50,6 +50,7 @@ enum CommitEffect: Equatable, Sendable {
   case installed(PlanVersion)
   case unchanged(PlanVersion)
   case rejected(PlanRejection)
+  case supersededCommit
   case staleActivation
 }
 

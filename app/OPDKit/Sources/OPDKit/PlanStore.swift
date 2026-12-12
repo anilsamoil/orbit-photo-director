@@ -58,6 +58,7 @@ public actor PlanStore {
     try requireRevision(revision)
     try finishAccountRemoval()
     let bound = try withAuth(account) { () -> (UInt64, UInt64, UInt64, String) in
+      try resumeSignOutIntent(account)
       switch try loadAuth(account) {
       case .ready(var auth):
         try settlePlanTransition(account, auth: &auth)
@@ -68,8 +69,6 @@ public actor PlanStore {
       case .absent:
         break
       }
-      try resumeSignOutIntent(account)
-      try resumeDurableCleanup(account)
       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
       let next = try advance(account, profile: profile, revision: revision)
       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
@@ -107,7 +106,6 @@ public actor PlanStore {
     try requireRevision(revision)
     guard verified[profile] == revision else { throw StoreFailure.io("activation") }
     for value in verified.values { try requireRevision(value) }
-    _ = bindSeal
     let bound = try withAuth(account) { () -> (UInt64, UInt64, UInt64, String) in
       if try files.exists(AccountLayout.cleanupReceipt(account)) { throw StoreFailure.io("sign-out") }
       if try files.exists("\(AccountLayout.accountDirectory(account))/.signout") { throw StoreFailure.io("sign-out") }
@@ -147,13 +145,16 @@ public actor PlanStore {
         case .valid(let snapshot, let bytes) = try accountFile(account),
         snapshot.profile == profile, snapshot.revision == revision {
         created.seal = SHA256.hex(of: bytes)
-      } else if try files.exists(AccountLayout.generationFile(account)) {
-        let stamp = try files.read(AccountLayout.generationFile(account), maximumBytes: 80)
-        try files.write(stamp, to: AccountLayout.predecessorStamp(account))
       }
-      try prepareAuth(account, &created)
+      try settlePending(account, verifiedRecovery: true)
+      try prepareAuth(account, created, mandatory: false)
+      if created.seal == nil, let directory = try files.pinDirectory(AccountLayout.accountDirectory(account)) {
+        let stamp = try directory.read(".generation") ?? Data()
+        let proof = "\(installation) \(next) \(directory.device) \(directory.inode) \(SHA256.hex(of: stamp))\n"
+        try files.write(Data(proof.utf8), to: AccountLayout.predecessorStamp(account))
+      }
       if created.seal != nil {
-        try files.write(Data("\(installation) \(next)\n".utf8), to: AccountLayout.generationFile(account))
+        try bindInstallation(account, installation, generation: next, seal: created.seal, force: true)
       }
       try writeAuth(account, &created, mandatory: false)
       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
@@ -184,8 +185,9 @@ public actor PlanStore {
     for value in revisions.values { try requireRevision(value) }
     let reconciled = try withAuth(account) { () -> AccountAuth in
       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
+      guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
       switch try loadAuth(account) {
-      case .ready(let auth):
+      case .ready(var auth):
         guard auth.generation == state.generation,
           auth.installation == state.installation,
           auth.grantVersion == state.grantVersion
@@ -193,6 +195,7 @@ public actor PlanStore {
         guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
           throw StoreFailure.io("activation")
         }
+        try settlePlanTransition(account, auth: &auth)
       case .unavailable:
         throw StoreFailure.io("read")
       case .absent, .lost, .unreadable:
@@ -231,48 +234,32 @@ public actor PlanStore {
     releaseAllStaging()
     live.removeAll()
     liveRevision.removeAll()
-    if let account = state.accountID, pendingAccountRemoval == nil, !state.installation.isEmpty {
-      let decision = try withAuth(account) { () -> String in
-        switch try loadAuth(account) {
-        case .ready(let auth):
-          return auth.installation == state.installation ? "match" : "other"
-        case .absent:
-          return "absent"
-        case .lost, .unreadable, .unavailable:
-          return "blocked"
-        }
-      }
-      if decision == "match" || decision == "blocked" {
-        if let existing = try readSignOutIntent(account),
-          existing.installation == state.installation,
-          existing.closedGeneration == state.generation {
-          pendingAccountRemoval = existing
-        } else {
-          pendingAccountRemoval = SignOutJob(
-            account: account.rawValue,
-            trash: derivedTrash(account, state.generation),
-            marker: UUID().uuidString.lowercased(),
-            phase: "pending",
-            closedGeneration: state.generation,
-            installation: state.installation
-          )
-        }
-      }
-    }
     if let account = state.accountID {
       try withAuth(account) {
-        if try activationCurrent(account) {
-          let text = String(decoding: try files.read(AccountLayout.sessionOwner(), maximumBytes: 200), as: UTF8.self)
-          let signedOut = text.replacingOccurrences(of: " active", with: " signed-out")
-          try files.write(Data(signedOut.utf8), to: AccountLayout.sessionOwner())
-        } else if try activationSuperseded(account) {
-          throw StoreFailure.io("activation")
+        guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
+        let existing = try readSignOutIntent(account)
+        let job = existing ?? SignOutJob(
+          account: account.rawValue, trash: derivedTrash(account, state.generation),
+          marker: UUID().uuidString.lowercased(), phase: "pending",
+          closedGeneration: state.generation, installation: state.installation
+        )
+        guard job.installation == state.installation, job.closedGeneration == state.generation else {
+          throw StoreFailure.io("sign-out")
         }
+        guard case .ready(let auth) = try loadAuth(account), auth.installation == job.installation,
+          auth.generation == job.closedGeneration, auth.cleanup == nil else { throw StoreFailure.io("sign-out") }
+        try preflightSignOut(account, auth, job)
+        try writeSignOutReceipt(account, job)
+        pendingAccountRemoval = job
+        let text = "\(activationIdentity) \(account.rawValue) \(state.installation) signed-out\n"
+        try files.write(Data(text.utf8), to: AccountLayout.sessionOwner())
+        rotateToken()
+        state = Active(token: state.token)
+        try finishAccountRemoval()
       }
+    } else {
+      try finishAccountRemoval()
     }
-    rotateToken()
-    state = Active(token: state.token)
-    try finishAccountRemoval()
     return Activation(token: state.token, accountID: nil, profileID: nil)
   }
 
@@ -280,42 +267,7 @@ public actor PlanStore {
     guard let pending = pendingAccountRemoval, let account = AccountID(pending.account) else { return }
     try withAuth(account) {
       try retry("sign-out") {
-        switch try loadAuth(account) {
-        case .unavailable, .unreadable, .lost:
-          throw StoreFailure.io("sign-out")
-        case .absent:
-          if pending.closedGeneration > 0 { throw StoreFailure.io("sign-out") }
-          pendingAccountRemoval = nil
-          return
-        case .ready(var auth):
-          if let existing = auth.cleanup, existing.installation == auth.installation,
-            existing.trash != pending.trash || existing.closedGeneration != pending.closedGeneration {
-            try runCleanup(account, auth: &auth, job: existing)
-            guard case .ready(let latest) = try loadAuth(account) else { throw StoreFailure.io("sign-out") }
-            auth = latest
-          }
-          if auth.cleanup == nil {
-            guard auth.installation == pending.installation, auth.generation == pending.closedGeneration else {
-              pendingAccountRemoval = nil
-              return
-            }
-            let (bumped, overflow) = auth.generation.addingReportingOverflow(1)
-            if overflow || bumped > UInt64(Int.max) { throw StoreFailure.io("generation") }
-            auth.generation = bumped
-            var job = pending
-            job.phase = "pending"
-            auth.cleanup = job
-            try preflightSignOut(account, auth, job)
-            try prepareAuth(account, &auth)
-            try writeSignOutReceipt(account, job)
-            try writeAuth(account, &auth, mandatory: true)
-          }
-          guard let job = auth.cleanup else { return }
-          guard job.trash == pending.trash, job.closedGeneration == pending.closedGeneration, job.account == pending.account else {
-            throw StoreFailure.corrupt
-          }
-          try runCleanup(account, auth: &auth, job: job)
-        }
+        try resumeSignOutIntent(account, cached: pending)
       }
     }
     pendingAccountRemoval = nil
@@ -337,10 +289,9 @@ public actor PlanStore {
         let hash = SHA256.hex(of: bytes)
         guard let seal = auth.seal, seal == hash else { return nil }
         return snapshot.floor
-      case .invalid(let known, _, let sealedProfile, let sealedRevision):
-        guard sealedProfile == profile, sealedRevision == state.revision, let seal = auth.seal else { return nil }
-        let planted = try files.read(AccountLayout.planFile(account), maximumBytes: PlanLimits.encodedBytes)
-        guard SHA256.hex(of: planted) == seal else { return nil }
+      case .invalid(let known, _, let sealedProfile, let sealedRevision, let digest):
+        guard sealedProfile == profile, sealedRevision == state.revision,
+          let seal = auth.seal, digest == seal else { return nil }
         return known
       case .absent, .ioError:
         return nil
@@ -350,7 +301,7 @@ public actor PlanStore {
 
   public func readPlan(for account: AccountID, activation: UInt64) throws -> PlanPair? {
     guard try readable(activation, account: account) else { return nil }
-    guard try settlePublishedPlan(account) else { return nil }
+    guard (try? settlePublishedPlan(account)) == true else { return nil }
     guard try release(account, allowingBaseline: false) else { return nil }
     guard let staged = try stagedSeal(account) else { return nil }
     let pair = describedPair(staged.snapshot)
@@ -392,63 +343,51 @@ public actor PlanStore {
 
   public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
     guard try readable(activation, account: account), let profile = state.profileID else { return nil }
-    if let baseline = try durableBaseline(account) {
-      let built = PlanDiagnostic(
-        accountID: account,
-        profileID: profile,
-        revision: state.revision,
-        reason: baseline,
-        updateNeeded: true,
-        recordedAt: clock.now()
-      )
-      guard try release(account, allowingBaseline: true) else { return nil }
+    guard let staged = try diagnosticSource(account, profile: profile) else { return nil }
+    let built = PlanDiagnostic(accountID: account, profileID: profile, revision: state.revision,
+      reason: redactedReason(staged.reason), updateNeeded: staged.updateNeeded,
+      recordedAt: staged.recordedAt ?? clock.now())
+    return try withAuth(account) {
+      guard let current = try diagnosticSource(account, profile: profile), current == staged else { return nil }
       return built
     }
-    let built: PlanDiagnostic?
-    if case .invalid(_, let reason, let sealedProfile, let sealedRevision) = try accountFile(account),
-      let reason, sealedProfile == profile, sealedRevision == state.revision {
-      built = PlanDiagnostic(
-        accountID: account,
-        profileID: profile,
-        revision: state.revision,
-        reason: redactedReason(reason),
-        updateNeeded: true,
-        recordedAt: clock.now()
-      )
-    } else if let object = try? strictObject(holdPath(account, "diagnostic", profile: profile, generation: state.generation, revision: state.revision)),
-      !redactedReason(JSON.string(object["reason"] ?? NSNull()) ?? "").isEmpty,
-      let reason = Optional(redactedReason(JSON.string(object["reason"] ?? NSNull()) ?? "")), !reason.isEmpty,
-      let updateNeeded = JSON.boolean(object["updateNeeded"] ?? NSNull()),
-      let recorded = JSON.integer(object["recordedAt"] ?? NSNull()),
-      let recordedProfile = JSON.string(object["profile"] ?? NSNull()).flatMap(ProfileID.init),
-      recordedProfile == profile,
-      JSON.string(object["account"] ?? NSNull()) == account.rawValue,
-      JSON.string(object["installation"] ?? NSNull()) == state.installation,
-      JSON.string(object["revision"] ?? NSNull()) == state.revision,
-      let recordedGeneration = JSON.integer(object["generation"] ?? NSNull()),
-      UInt64(recordedGeneration) == state.generation {
-      built = PlanDiagnostic(
-        accountID: account,
-        profileID: profile,
-        revision: state.revision,
-        reason: reason,
-        updateNeeded: updateNeeded,
-        recordedAt: Date(timeIntervalSince1970: TimeInterval(recorded) / 1000)
-      )
-    } else {
-      built = nil
+  }
+
+  private struct DiagnosticSource: Equatable {
+    enum Evidence: Equatable {
+      case baseline(String)
+      case invalid(String)
+      case sidecar(Data)
     }
-    guard let built else { return nil }
-    guard try withAuth(account, {
-      guard case .ready(let auth) = try loadAuth(account), try boundToSession(account, auth: auth) else { return false }
-      guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == state.revision else { return false }
-      guard auth.grantVersion == state.grantVersion else { return false }
+    let evidence: Evidence
+    let reason: String
+    let updateNeeded: Bool
+    let recordedAt: Date?
+  }
+
+  private func diagnosticSource(_ account: AccountID, profile: ProfileID) throws -> DiagnosticSource? {
+    try withAuth(account) {
+      guard case .ready(let auth) = try loadAuth(account), try boundToSession(account, auth: auth),
+        let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == state.revision else { return nil }
       if let baseline = entry.baseline {
-        return redactedReason(baseline) == built.reason
+        return DiagnosticSource(evidence: .baseline(baseline), reason: baseline, updateNeeded: true, recordedAt: nil)
       }
-      return true
-    }) else { return nil }
-    return built
+      if case .invalid(_, let reason, let sealedProfile, let sealedRevision, let digest) = try accountFile(account),
+        let reason, sealedProfile == profile, sealedRevision == state.revision {
+        guard let digest, auth.seal == digest else { return nil }
+        return DiagnosticSource(evidence: .invalid(digest), reason: reason, updateNeeded: true, recordedAt: nil)
+      }
+      let path = holdPath(account, "diagnostic", profile: profile, generation: state.generation, revision: state.revision)
+      guard let bytes = try? files.read(path, maximumBytes: PlanLimits.maxFileBytes),
+        let object = try? strictObject(data: bytes),
+        outcomeBinding(object, account: account, profile: profile, generation: state.generation,
+          revision: state.revision, installation: state.installation),
+        let reason = JSON.string(object["reason"] ?? NSNull()), !reason.isEmpty,
+        let update = JSON.boolean(object["updateNeeded"] ?? NSNull()),
+        let millis = JSON.integer(object["recordedAt"] ?? NSNull()) else { return nil }
+      return DiagnosticSource(evidence: .sidecar(bytes), reason: reason, updateNeeded: update,
+        recordedAt: Date(timeIntervalSince1970: TimeInterval(millis) / 1000))
+    }
   }
 
   func admitSync() throws -> Admission {
@@ -573,7 +512,7 @@ public actor PlanStore {
         }
         floor = manifest.version > current.floor ? manifest.version : current.floor
         allowEqual = manifest.version == current.manifest.version
-      case .invalid(let known, _, _, _):
+      case .invalid(let known, _, _, _, _):
         guard let known, manifest.version > known else {
           effect = .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
           return
@@ -595,12 +534,8 @@ public actor PlanStore {
       if case .valid(_, let bytes) = observed, bytes == sealed {
         try files.syncParent(of: AccountLayout.planFile(account))
         guard var auth = carried else { throw StoreFailure.io("read") }
-        auth.seal = SHA256.hex(of: sealed)
-        try retireBaseline(account, auth: &auth, profile: profile, revision: revision, generation: admitted)
-        try bindInstallation(account, auth.installation, generation: auth.generation, seal: auth.seal, force: true)
-        if try files.exists(AccountLayout.planTransition(account)) {
-          try files.unlinkRegularFile(AccountLayout.planTransition(account))
-        }
+        try publishSeal(account, auth: &auth, sealed: sealed, stage: nil)
+
         releaseStaging(attempt)
         state.transition = auth.transition
         finishAttempt(account, attempt)
@@ -654,7 +589,13 @@ public actor PlanStore {
         }
         guard try canAdmit(account, profile: profile, revision: revision, generation: admitted) else {
           releaseOwnedStage(attempt, held: held, path: temp)
-          effect = .rejected(PlanRejection(reason: "stale-revision", updateNeeded: true, backsOff: false))
+          if auth.installation == state.installation, auth.profiles[profile.rawValue]?.revision == revision,
+            try !signOutBlocked(account), let owner = try readActivation(), owner.state == "active",
+            owner.account == account.rawValue, owner.installation == auth.installation {
+            effect = .supersededCommit
+          } else {
+            effect = .staleActivation
+          }
           return
         }
         guard try stagedSealAdmissible(account, staged: sealed) else {
@@ -664,12 +605,8 @@ public actor PlanStore {
         }
         if case .valid(_, let bytes) = try accountFile(account), bytes == sealed {
           try files.syncParent(of: AccountLayout.planFile(account))
-          auth.seal = SHA256.hex(of: sealed)
-          try retireBaseline(account, auth: &auth, profile: profile, revision: revision, generation: admitted)
-          try bindInstallation(account, auth.installation, generation: auth.generation, seal: auth.seal, force: true)
-          if try files.exists(AccountLayout.planTransition(account)) {
-            try files.unlinkRegularFile(AccountLayout.planTransition(account))
-          }
+          try publishSeal(account, auth: &auth, sealed: sealed, stage: nil)
+
           state.transition = auth.transition
           finishAttempt(account, attempt)
           try? removeBound(holdPath(account, "diagnostic", profile: profile, generation: admitted, revision: revision), account: account, profile: profile, generation: admitted, revision: revision, installation: state.installation)
@@ -678,22 +615,8 @@ public actor PlanStore {
           effect = .unchanged(manifest.version)
           return
         }
-        let successor = SHA256.hex(of: sealed)
-        var anticipated = auth
-        anticipated.seal = successor
-        try prepareAuth(account, &anticipated)
-        let predecessor = (try? files.read(AccountLayout.planFile(account), maximumBytes: PlanLimits.encodedBytes)).map { SHA256.hex(of: $0) } ?? "absent"
-        try files.write(
-          Data("\(predecessor) \(successor) \(auth.installation) \(auth.generation)\n".utf8),
-          to: AccountLayout.planTransition(account)
-        )
-        auth.seal = successor
-        try files.renameOver(temp, onto: AccountLayout.planFile(account))
-        try retireBaseline(account, auth: &auth, profile: profile, revision: revision, generation: admitted)
-        try bindInstallation(account, auth.installation, generation: auth.generation, seal: auth.seal, force: true)
-        if try files.exists(AccountLayout.planTransition(account)) {
-          try files.unlinkRegularFile(AccountLayout.planTransition(account))
-        }
+        try publishSeal(account, auth: &auth, sealed: sealed, stage: temp)
+
         releaseStaging(attempt)
         state.transition = auth.transition
         finishAttempt(account, attempt)
@@ -833,27 +756,6 @@ public actor PlanStore {
     }
   }
 
-  private func floorVisible(_ account: AccountID) throws -> Bool {
-    guard let profile = state.profileID else { return false }
-    return try withAuth(account) {
-      guard case .ready(let auth) = try loadAuth(account),
-        auth.generation == state.generation,
-        let entry = auth.profiles[profile.rawValue],
-        !entry.removed,
-        entry.revision == state.revision
-      else { return false }
-      return true
-    }
-  }
-
-  private func durableBaseline(_ account: AccountID) throws -> String? {
-    guard let profile = state.profileID else { return nil }
-    return try withAuth(account) {
-      guard case .ready(let auth) = try loadAuth(account), try boundToSession(account, auth: auth) else { return nil }
-      guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == state.revision else { return nil }
-      return entry.baseline.map(redactedReason)
-    }
-  }
 
   private func stagedSealAdmissible(_ account: AccountID, staged: Data) throws -> Bool {
     let inspected = PlanCodec.inspect(staged, account: account)
@@ -871,7 +773,7 @@ public actor PlanStore {
     case .valid(let current, let bytes):
       if bytes == staged { return true }
       return stagedFloor >= current.floor
-    case .invalid(let known, _, _, _):
+    case .invalid(let known, _, _, _, _):
       guard let known else { return false }
       return stagedFloor > known
     case .ioError:
@@ -906,11 +808,11 @@ public actor PlanStore {
       case .valid(let snapshot):
         return .valid(snapshot, data)
       case .invalid(let floor, let reason, let profile, let revision):
-        return .invalid(floor: floor, reason: reason, profile: profile, revision: revision)
+        return .invalid(floor: floor, reason: reason, profile: profile, revision: revision, digest: SHA256.hex(of: data))
       }
     } catch let error as StoreFailure {
       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
-        return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
+        return .invalid(floor: nil, reason: nil, profile: nil, revision: nil, digest: nil)
       }
       return .ioError
     }
@@ -919,12 +821,7 @@ public actor PlanStore {
   private func removeBound(_ path: String, account: AccountID, profile: ProfileID, generation: UInt64, revision: String, installation: String) throws {
     guard let object = try? strictObject(path) else { return }
     let bound = outcomeBinding(object, account: account, profile: profile, generation: generation, revision: revision, installation: installation)
-    guard bound,
-      JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
-      (Int(JSON.string(object["revision"] ?? NSNull()) ?? "") ?? Int.max) <= (Int(revision) ?? -1),
-      JSON.integer(object["generation"] ?? NSNull()) == Int(generation),
-      try files.exists(path)
-    else { return }
+    guard bound, try files.exists(path) else { return }
     try files.remove(path)
   }
 
@@ -965,6 +862,7 @@ public actor PlanStore {
         try body()
         return
       } catch let error as StoreFailure {
+        if error == .corrupt { throw error }
         last = error
       } catch {
         last = StoreFailure.io(reason)
@@ -1022,7 +920,8 @@ public actor PlanStore {
     let path = holdPath(account, "backoff", profile: profile, generation: state.generation, revision: state.revision)
     guard try files.exists(path) else { return nil }
     guard let object = try? strictObject(path),
-      JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+      outcomeBinding(object, account: account, profile: profile, generation: state.generation,
+        revision: state.revision, installation: state.installation),
       let millis = JSON.integer(object["nextAttemptAt"] ?? NSNull())
     else { return nil }
     return Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
@@ -1048,17 +947,16 @@ public actor PlanStore {
   }
 
   private func writeBackoff(_ account: AccountID, generation: UInt64) throws {
-    let existing = state.profileID.map { holdPath(account, "backoff", profile: $0, generation: generation, revision: state.revision) }.flatMap { try? strictObject($0) }
+    guard let profile = state.profileID else { return }
+    let path = holdPath(account, "backoff", profile: profile, generation: generation, revision: state.revision)
+    let existing = try? strictObject(path)
     let scoped = existing.flatMap { object -> Int? in
-      guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
-        JSON.string(object["installation"] ?? NSNull()) == state.installation,
-        JSON.string(object["profile"] ?? NSNull()) == state.profileID?.rawValue,
-        JSON.string(object["revision"] ?? NSNull()) == state.revision,
-        JSON.integer(object["generation"] ?? NSNull()) == Int(generation)
-      else { return nil }
+      guard outcomeBinding(object, account: account, profile: profile, generation: generation,
+        revision: state.revision, installation: state.installation) else { return nil }
       return JSON.integer(object["failureCount"] ?? NSNull())
     }
-    let count = (scoped ?? 0) + 1
+    let count = min(scoped ?? 0, Int.max - 1) + 1
+
     let delay = min(900, 30 * (1 << min(count - 1, 5)))
     let until = clock.now().addingTimeInterval(TimeInterval(delay))
     var object: [String: Any] = [
@@ -1069,9 +967,8 @@ public actor PlanStore {
       "revision": state.revision,
       "installation": state.installation,
     ]
-    if let profile = state.profileID { object["profile"] = profile.rawValue }
-    guard let profile = state.profileID else { return }
-    try writeJSON(object, holdPath(account, "backoff", profile: profile, generation: generation, revision: state.revision))
+    object["profile"] = profile.rawValue
+    try writeJSON(object, path)
   }
 
   private func writePause(_ account: AccountID, generation: UInt64, revision: String) throws {
@@ -1177,15 +1074,15 @@ public actor PlanStore {
       return .deferred
     case .absent, .lost, .unreadable:
       return .closed
-    case .ready:
-      break
+    case .ready(var auth):
+      guard try activationCurrent(account), try !signOutBlocked(account) else { return .closed }
+      try settlePlanTransition(account, auth: &auth)
     }
     guard try canAdmit(account, profile: profile, revision: state.revision, generation: state.generation) else {
       return .closed
     }
     if try scopedHold(holdPath(account, "pause", profile: profile, generation: state.generation, revision: state.revision), account: account, profile: profile) { return .paused }
-    if try scopedHold(holdPath(account, "backoff", profile: profile, generation: state.generation, revision: state.revision), account: account, profile: profile),
-      let until = try? backoffUntil(account), clock.now() < until {
+    if let until = try? backoffUntil(account), clock.now() < until {
       return .backoff(until)
     }
     return .ready
@@ -1210,27 +1107,21 @@ public actor PlanStore {
       identityToken(recordedInstallation ?? ""),
       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
       JSON.string(object["revision"] ?? NSNull()) == revision,
-      let recorded = JSON.integer(object["generation"] ?? NSNull()),
-      UInt64(recorded) == generation
+      let recorded = object["generation"] as? NSNumber, recorded.stringValue == String(generation)
     else { return false }
     return true
-  }
-
-  private func generationMatches(_ account: AccountID) throws -> Bool {
-    switch try loadAuth(account) {
-    case .ready(let auth):
-      return auth.generation == state.generation
-    case .unavailable, .absent, .lost, .unreadable:
-      return false
-    }
   }
 
   private func outcomeAllowed(_ account: AccountID, generation: UInt64, revision: String) throws -> Bool {
     guard let profile = state.profileID else { return false }
     switch try loadAuth(account) {
-    case .ready(let auth):
-      guard auth.installation == state.installation, auth.generation == generation, let entry = auth.profiles[profile.rawValue] else { return false }
-      return !entry.removed && entry.revision == revision
+    case .ready(var auth):
+      let selected = try activationCurrent(account) && auth.grantVersion == state.grantVersion
+      let sameBinding = auth.installation == state.installation && auth.generation == generation
+      guard selected && sameBinding, let entry = auth.profiles[profile.rawValue],
+        !entry.removed, entry.revision == revision else { return false }
+      try settlePlanTransition(account, auth: &auth)
+      return true
     case .unavailable:
       throw StoreFailure.io("read")
     case .absent, .lost, .unreadable:
@@ -1319,182 +1210,115 @@ public actor PlanStore {
     }
   }
 
-  private func resumeDurableCleanup(_ account: AccountID) throws {
-    switch try loadAuth(account) {
-    case .ready(var auth):
-      if let job = auth.cleanup { try runCleanup(account, auth: &auth, job: job) }
-    case .absent, .unreadable:
-      return
-    case .lost:
-      throw StoreFailure.io("lost")
-    case .unavailable:
-      throw StoreFailure.io("read")
-    }
+  private func requireIntent(_ account: AccountID, _ job: SignOutJob) throws {
+    guard let receipt = try readSignOutIntent(account), receipt.matches(job) else { throw StoreFailure.corrupt }
   }
 
   private func runCleanup(_ account: AccountID, auth: inout AccountAuth, job: SignOutJob) throws {
-    guard job.account == account.rawValue, isIdentity(job.marker) else { throw StoreFailure.corrupt }
-    guard job.trash == derivedTrash(account, job.closedGeneration) else { throw StoreFailure.corrupt }
-    let (closedNext, overflow) = job.closedGeneration.addingReportingOverflow(1)
-    guard !overflow, auth.generation == closedNext else { throw StoreFailure.corrupt }
-    guard job.phase == "pending" || job.phase == "renamed" || job.phase == "barriers" else { throw StoreFailure.corrupt }
+    try requireIntent(account, job)
+    guard auth.generation == job.closedGeneration + 1, auth.cleanup == job else { throw StoreFailure.corrupt }
     let source = AccountLayout.accountDirectory(account)
     let destination = AccountLayout.trashEntry(job.trash)
     let identity = AccountLayout.trashIdentity(job.trash)
-    var phase = job.phase
-    if phase == "pending" {
-      let markerPath = "\(source)/.signout"
-      switch try sourceClaim(source, installation: job.installation, closed: job.closedGeneration, replacement: auth.installation, replacementGeneration: auth.generation) {
+    var trash = try files.pinDirectory(destination)
+    if job.phase == "pending" {
+      let directory = try files.pinDirectory(source)
+      switch try sourceClaim(account, directory, job, auth) {
       case .owned:
-        if try !markerEquals(markerPath, job.marker), try !files.exists(markerPath), try !files.exists(destination) {
-          try files.write(Data(job.marker.utf8), to: markerPath)
+        guard let directory, trash == nil else { throw StoreFailure.corrupt }
+        if let marker = try directory.read(".signout") {
+          guard marker == Data(job.marker.utf8) else { throw StoreFailure.corrupt }
+        } else {
+          try directory.mark(job.marker, probe: files.probe)
         }
-        if try markerEquals(markerPath, job.marker) {
-          guard let sourceIdentity = files.directoryIdentity(source) else { throw StoreFailure.corrupt }
-          try files.renameVerified(source, to: destination, device: sourceIdentity.device, inode: sourceIdentity.inode)
-        }
+        try verifyDestination(directory, at: source, identity: identity, marker: job.marker)
+        try requireIntent(account, job)
+        try files.renameVerified(directory, from: source, to: destination)
+        trash = directory
       case .absent, .other:
         break
       case .unknown:
         throw StoreFailure.io("sign-out")
       }
-      if try files.exists(destination) {
-        if try files.exists(identity), try !recordedIdentityMatches(destination, identity: identity, marker: job.marker) {
-          throw StoreFailure.corrupt
-        }
-        guard try destinationVerified(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
-        phase = "renamed"
-      } else if try sourceClaim(source, installation: job.installation, closed: job.closedGeneration, replacement: auth.installation, replacementGeneration: auth.generation) == .owned {
-        throw StoreFailure.io("sign-out")
-      } else if try sourceClaim(source, installation: job.installation, closed: job.closedGeneration, replacement: auth.installation, replacementGeneration: auth.generation) == .unknown {
-        throw StoreFailure.io("sign-out")
-      } else {
-        phase = "done"
-      }
-      var updated = job
-      updated.phase = phase == "done" ? "barriers" : phase
-      auth.cleanup = phase == "done" ? nil : updated
-      try writeAuth(account, &auth, mandatory: true)
-      if phase == "done" {
-        try clearSignOutReceipt(account)
-        try files.syncParent(of: AccountLayout.authorizationRecord(account))
-        return
+      if let trash {
+        try verifyDestination(trash, at: destination, identity: identity, marker: job.marker)
+        try requireIntent(account, job)
+        auth.cleanup?.phase = "renamed"
+        try writeAuth(account, &auth)
       }
     }
-    if phase == "renamed" {
-      guard try files.exists(destination), try destinationVerified(destination, identity: identity, marker: job.marker) else {
-        throw StoreFailure.corrupt
-      }
+    if auth.cleanup?.phase == "renamed" {
+      guard let trash else { throw StoreFailure.corrupt }
       if try files.exists(AccountLayout.accounts) { try files.syncParent(of: source) }
       try files.syncParent(of: destination)
-      phase = "barriers"
-      var updated = job
-      updated.phase = phase
-      auth.cleanup = updated
-      try writeAuth(account, &auth, mandatory: true)
+      try verifyDestination(trash, at: destination, identity: identity, marker: job.marker)
+      try requireIntent(account, job)
+      auth.cleanup?.phase = "barriers"
+      try writeAuth(account, &auth)
     }
-    if phase == "barriers" {
-      switch try sourceClaim(source, installation: job.installation, closed: job.closedGeneration, replacement: auth.installation, replacementGeneration: auth.generation) {
-      case .absent, .other:
-        break
-      case .owned, .unknown:
-        throw StoreFailure.io("sign-out")
+    try verifyRetirement(account, job, auth)
+    if let trash {
+      try verifyDestination(trash, at: destination, identity: identity, marker: job.marker)
+      if try !files.exists(identity) {
+        try files.write(Data("\(trash.device) \(trash.inode) \(job.marker)\n".utf8), to: identity)
       }
-      if try files.exists(destination) {
-        guard let current = files.directoryIdentity(destination) else { throw StoreFailure.corrupt }
-        let markerOK = try files.readChild(destination, ".signout").map { String(decoding: $0, as: UTF8.self) == job.marker } ?? false
-        let identityOK = try recordedIdentityMatches(destination, identity: identity, marker: job.marker)
-        if try files.exists(identity), !identityOK { throw StoreFailure.corrupt }
-        guard markerOK || identityOK else { throw StoreFailure.corrupt }
-        if try files.exists(identity), !identityOK { throw StoreFailure.corrupt }
-        if markerOK && !identityOK { try persistDirectoryIdentity(destination, identity: identity, marker: job.marker) }
-        guard try recordedIdentityMatches(destination, identity: identity, marker: job.marker) else { throw StoreFailure.corrupt }
-        try files.removeVerifiedDirectory(destination, device: current.device, inode: current.inode)
-      }
-      guard try !files.exists(destination) else { throw StoreFailure.io("sign-out") }
-      if try files.exists(identity) { try files.unlinkRegularFile(identity) }
-      if try files.exists(AccountLayout.cleanupReceipt(account)) {
-        try files.unlinkRegularFile(AccountLayout.cleanupReceipt(account))
-      }
-      auth.cleanup = nil
-      try writeAuth(account, &auth, mandatory: true)
-      try files.syncParent(of: AccountLayout.authorizationRecord(account))
+      try verifyDestination(trash, at: destination, identity: identity, marker: job.marker)
+      try files.removeVerifiedDirectory(trash, at: destination)
     }
+    guard try !files.exists(destination) else { throw StoreFailure.io("sign-out") }
+    if try files.exists(identity) {
+      let proof = String(decoding: try files.read(identity, maximumBytes: 160), as: UTF8.self)
+        .split(whereSeparator: { $0.isWhitespace })
+      guard proof.count == 3, proof[2] == job.marker, UInt64(proof[0]) != nil, UInt64(proof[1]) != nil else {
+        throw StoreFailure.corrupt
+      }
+      try files.unlinkRegularFile(identity)
+    }
+    try verifyRetirement(account, job, auth)
+    auth.cleanup = nil
+    auth.seal = nil
+    try writeAuth(account, &auth)
+    try clearSignOutReceipt(account, job, auth)
   }
 
-  private enum SourceClaim {
-    case absent
-    case owned
-    case other
-    case unknown
+  private func verifyRetirement(_ account: AccountID, _ job: SignOutJob, _ auth: AccountAuth) throws {
+    try requireIntent(account, job)
+    let source = try files.pinDirectory(AccountLayout.accountDirectory(account))
+    let claim = try sourceClaim(account, source, job, auth)
+    guard claim == .absent || claim == .other else { throw StoreFailure.io("sign-out") }
   }
 
-  private func sourceClaim(
-    _ directory: String,
-    installation: String,
-    closed: UInt64,
-    replacement: String?,
-    replacementGeneration: UInt64? = nil
-  ) throws -> SourceClaim {
-    guard try files.exists(directory) else { return .absent }
-    let path = "\(directory)/.generation"
-    guard try files.exists(path) else { return .unknown }
-    let text = String(decoding: try files.read(path, maximumBytes: 80), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    let parts = text.split(separator: " ")
-    guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else {
-      return .unknown
-    }
-    if String(parts[0]) == installation && generation == closed { return .owned }
-    if let predecessor = try recordedPredecessor(directory),
-      String(parts[0]) == predecessor.installation, generation == predecessor.generation {
-      return .owned
-    }
-    if String(parts[0]) != installation, let replacement, String(parts[0]) == replacement,
-      let replacementGeneration, generation == replacementGeneration {
-      return .other
-    }
+  private enum SourceClaim { case absent, owned, other, unknown }
+
+  private func sourceClaim(_ account: AccountID, _ directory: PinnedDirectory?, _ job: SignOutJob, _ auth: AccountAuth) throws -> SourceClaim {
+    guard let directory else { return .absent }
+    let stamp = try directory.read(".generation") ?? Data()
+    try directory.verify(AccountLayout.accountDirectory(account))
+    let binding = parseBinding(String(decoding: stamp, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    if binding == InstallationBinding(installation: job.installation, generation: job.closedGeneration) { return .owned }
+    if try recordedPredecessor(account, directory, job, stamp) { return .owned }
+    if let binding, binding.installation != job.installation,
+      binding.installation == auth.installation, binding.generation == auth.generation { return .other }
     return .unknown
   }
 
-  private func recordedPredecessor(_ directory: String) throws -> (installation: String, generation: UInt64)? {
-    let hex = directory.split(separator: "/").last.map(String.init) ?? ""
-    let path = "authorization/\(hex).predecessor"
-    guard try files.exists(path) else { return nil }
-    let parts = String(decoding: try files.read(path, maximumBytes: 80), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .split(separator: " ")
-    guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else { return nil }
-    return (String(parts[0]), generation)
+  private func recordedPredecessor(_ account: AccountID, _ directory: PinnedDirectory, _ job: SignOutJob, _ stamp: Data) throws -> Bool {
+    let path = AccountLayout.predecessorStamp(account)
+    guard try files.exists(path) else { return false }
+    let expected = "\(job.installation) \(job.closedGeneration) \(directory.device) \(directory.inode) \(SHA256.hex(of: stamp))\n"
+    return try files.read(path, maximumBytes: 192) == Data(expected.utf8)
   }
 
-  private func destinationVerified(_ destination: String, identity: String, marker: String) throws -> Bool {
-    if try markerEquals("\(destination)/.signout", marker) { return true }
-    return try recordedIdentityMatches(destination, identity: identity, marker: marker)
-  }
-
-  private func recordedIdentityMatches(_ destination: String, identity: String, marker: String) throws -> Bool {
-    guard try files.exists(identity), let current = files.directoryIdentity(destination) else { return false }
-    let text = String(decoding: try files.read(identity, maximumBytes: 160), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    let parts = text.split(separator: " ")
-    guard parts.count == 3, parts[2] == Substring(marker),
-      let device = UInt64(parts[0]), let inode = UInt64(parts[1])
-    else { return false }
-    return device == current.device && inode == current.inode
-  }
-
-  private func persistDirectoryIdentity(_ destination: String, identity: String, marker: String) throws {
-    guard let current = files.directoryIdentity(destination) else { throw StoreFailure.corrupt }
-    try files.write(Data("\(current.device) \(current.inode) \(marker)\n".utf8), to: identity)
-  }
-
-  private func installationGeneration(_ directory: String) throws -> UInt64? {
-    let path = "\(directory)/.generation"
-    guard try files.exists(path) else { return nil }
-    let text = String(decoding: try files.read(path, maximumBytes: 32), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return UInt64(text)
+  private func verifyDestination(_ directory: PinnedDirectory, at path: String, identity: String, marker: String) throws {
+    let marked = try directory.read(".signout")
+    if let marked, marked != Data(marker.utf8) { throw StoreFailure.corrupt }
+    if try files.exists(identity) {
+      let expected = "\(directory.device) \(directory.inode) \(marker)\n"
+      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) else { throw StoreFailure.corrupt }
+    } else if marked == nil {
+      throw StoreFailure.corrupt
+    }
+    try directory.verify(path)
   }
 
   private struct InstallationBinding: Equatable {
@@ -1504,7 +1328,8 @@ public actor PlanStore {
 
   private func parseBinding(_ text: String) -> InstallationBinding? {
     let parts = text.split(separator: " ")
-    guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]), generation > 0 else { return nil }
+    guard parts.count == 2, identityToken(String(parts[0])), let generation = UInt64(parts[1]),
+      generation > 0, generation <= UInt64(Int.max), String(generation) == parts[1] else { return nil }
     return InstallationBinding(installation: String(parts[0]), generation: generation)
   }
 
@@ -1534,7 +1359,8 @@ public actor PlanStore {
   }
 
   private func boundToSession(_ account: AccountID, auth: AccountAuth) throws -> Bool {
-    guard auth.installation == state.installation, auth.generation == state.generation else { return false }
+    guard auth.installation == state.installation, auth.generation == state.generation,
+      auth.grantVersion == state.grantVersion else { return false }
     guard try !signOutBlocked(account), try activationCurrent(account) else { return false }
     guard let binding = try readBinding(account) else { return false }
     return binding.installation == auth.installation && binding.generation == auth.generation
@@ -1543,29 +1369,20 @@ public actor PlanStore {
   private func canAdmit(_ account: AccountID, profile: ProfileID, revision: String, generation: UInt64) throws -> Bool {
     guard try !signOutBlocked(account), try activationCurrent(account) else { return false }
     guard case .ready(let auth) = try loadAuth(account) else { return false }
-    guard auth.installation == state.installation, auth.generation == generation else { return false }
+    guard auth.installation == state.installation, auth.generation == generation,
+      auth.grantVersion == state.grantVersion else { return false }
     guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else { return false }
     if auth.seal == nil { return true }
     guard let binding = try readBinding(account) else { return false }
     return binding.installation == auth.installation && binding.generation == auth.generation
   }
 
-  private func planSuccessor(_ account: AccountID) throws -> String? {
-    let path = AccountLayout.planTransition(account)
-    guard try files.exists(path) else { return nil }
-    let parts = String(decoding: try files.read(path, maximumBytes: 160), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .split(separator: " ")
-    guard parts.count == 2, digestToken(parts[1]) else { return nil }
-    return String(parts[1])
-  }
-
   private var activationIdentity = ""
 
   private func claimActivation(_ account: AccountID, installation: String) throws {
     let id = UUID().uuidString.lowercased()
-    activationIdentity = id
     try files.write(Data("\(id) \(account.rawValue) \(installation) active\n".utf8), to: AccountLayout.sessionOwner())
+    activationIdentity = id
   }
 
   private func readActivation() throws -> (id: String, account: String, installation: String, state: String)? {
@@ -1575,117 +1392,104 @@ public actor PlanStore {
       .trimmingCharacters(in: .whitespacesAndNewlines)
       .split(separator: " ")
       .map(String.init)
-    guard parts.count == 4, identityToken(parts[0]), identityToken(parts[2]) else { return nil }
+    guard parts.count == 4, identityToken(parts[0]), AccountID(parts[1]) != nil, identityToken(parts[2]),
+      parts[3] == "active" || parts[3] == "signed-out" else { return nil }
     return (parts[0], parts[1], parts[2], parts[3])
   }
 
   private func activationCurrent(_ account: AccountID) throws -> Bool {
     guard let record = try readActivation() else { return false }
-    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue
-  }
-
-  private func activationSuperseded(_ account: AccountID) throws -> Bool {
-    guard let record = try readActivation() else { return false }
-    return record.state == "active" && record.account == account.rawValue && record.id != activationIdentity
+    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue && record.installation == state.installation
   }
 
   private func signOutBlocked(_ account: AccountID) throws -> Bool {
     if try files.exists(AccountLayout.cleanupReceipt(account)) { return true }
-    if case .ready(let auth) = try loadAuth(account), auth.cleanup != nil { return true }
-    return false
+    switch try loadAuth(account) {
+    case .ready(let auth): return auth.cleanup != nil
+    case .absent: return false
+    default: return true
+    }
   }
 
-  private func resumeSignOutIntent(_ account: AccountID) throws {
-    guard let intent = try readSignOutIntent(account) else { return }
-    switch try loadAuth(account) {
-    case .ready(var auth):
-      if auth.installation != intent.installation { return }
-      if let job = auth.cleanup {
-        guard job.installation == intent.installation,
-          job.closedGeneration == intent.closedGeneration,
-          job.marker == intent.marker
-        else { throw StoreFailure.corrupt }
-        try runCleanup(account, auth: &auth, job: job)
-        return
+  private func resumeSignOutIntent(_ account: AccountID, cached: SignOutJob? = nil) throws {
+    let receipt = try readSignOutIntent(account)
+    let authState = try loadAuth(account)
+    guard case .ready(var auth) = authState else {
+      if case .absent = authState, receipt == nil, cached == nil { return }
+      throw StoreFailure.io("sign-out")
+    }
+    guard let intent = receipt ?? auth.cleanup ?? cached else { return }
+    if let cached, !cached.matches(intent) { throw StoreFailure.corrupt }
+    if let job = auth.cleanup {
+      guard job.matches(intent), auth.generation == job.closedGeneration + 1 else { throw StoreFailure.corrupt }
+      if job.installation != auth.installation {
+        let source = try files.pinDirectory(AccountLayout.accountDirectory(account))
+        guard try sourceClaim(account, source, job, auth) == .other else { throw StoreFailure.corrupt }
       }
-      let closedNext = intent.closedGeneration + 1
-      if auth.generation == intent.closedGeneration {
-        let (bumped, overflow) = auth.generation.addingReportingOverflow(1)
-        if overflow || bumped > UInt64(Int.max) { throw StoreFailure.io("generation") }
-        auth.generation = bumped
-        auth.cleanup = intent
-        try writeAuth(account, &auth, mandatory: true)
-        guard case .ready(var latest) = try loadAuth(account) else { throw StoreFailure.io("sign-out") }
-        try runCleanup(account, auth: &latest, job: intent)
-      } else if auth.generation == closedNext {
-        let source = AccountLayout.accountDirectory(account)
-        let claim = try sourceClaim(source, installation: intent.installation, closed: intent.closedGeneration, replacement: auth.installation, replacementGeneration: auth.generation)
-        if claim == .absent || claim == .other { try clearSignOutReceipt(account) }
-      }
-    case .absent, .lost, .unreadable, .unavailable:
+      if receipt == nil { try writeSignOutReceipt(account, job) }
+      try runCleanup(account, auth: &auth, job: job)
       return
+    }
+    if receipt == nil {
+      // A different activation may already have settled this cached retry.
+      guard let owner = try readActivation(), owner.id == activationIdentity,
+        owner.state == "signed-out", owner.account == account.rawValue, owner.installation == intent.installation
+      else { return }
+    }
+    if auth.generation == intent.closedGeneration && auth.installation == intent.installation {
+      try preflightSignOut(account, auth, intent)
+      try writeSignOutReceipt(account, intent)
+      auth.generation += 1
+      auth.cleanup = intent
+      auth.seal = nil
+      try writeAuth(account, &auth)
+      try runCleanup(account, auth: &auth, job: intent)
+    } else if auth.generation == intent.closedGeneration + 1 {
+      if receipt != nil { try clearSignOutReceipt(account, intent, auth) }
+    } else {
+      throw StoreFailure.corrupt
     }
   }
 
   private func readSignOutIntent(_ account: AccountID) throws -> SignOutJob? {
     let path = AccountLayout.cleanupReceipt(account)
-    guard try files.exists(path), let object = try? strictObject(path) else { return nil }
-    guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
-      let installation = JSON.string(object["installation"] ?? NSNull()), identityToken(installation),
-      let closed = JSON.integer(object["closedGeneration"] ?? NSNull()), closed >= 0,
-      let trash = JSON.string(object["trash"] ?? NSNull()),
-      let marker = JSON.string(object["marker"] ?? NSNull()), identityToken(marker),
-      let phase = JSON.string(object["phase"] ?? NSNull())
-    else { return nil }
-    return SignOutJob(
-      account: account.rawValue,
-      trash: trash,
-      marker: marker,
-      phase: phase,
-      closedGeneration: UInt64(closed),
-      installation: installation
-    )
+    guard try files.exists(path) else { return nil }
+    let object = try strictObject(path)
+    guard let job = SignOutJob.decode(object, account: account), job.phase == "pending" else { throw StoreFailure.corrupt }
+    return job
   }
 
   private func preflightSignOut(_ account: AccountID, _ auth: AccountAuth, _ job: SignOutJob) throws {
-    for phase in ["pending", "renamed", "barriers"] {
-      var copy = auth
-      var phased = job
-      phased.phase = phase
-      copy.cleanup = phased
-      guard copy.generation <= UInt64(Int.max), copy.transition <= UInt64(Int.max) else { throw StoreFailure.io("generation") }
-      let data = try JSON.data(from: copy.object())
-      guard data.count <= recordLimit(profileCount: copy.profiles.count, mandatory: true) else { throw StoreFailure.io("size") }
-      guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
+    guard auth.generation < UInt64(Int.max) else { throw StoreFailure.io("generation") }
+    var copy = auth
+    copy.generation += 1
+    copy.seal = nil
+    for phase in ["pending", "renamed", "barriers", "done"] {
+      guard copy.transition < UInt64(Int.max) else { throw StoreFailure.io("generation") }
+      copy.transition += 1
+      copy.cleanup = phase == "done" ? nil : job
+      copy.cleanup?.phase = phase
+      _ = try checkedRecord(account, copy, mandatory: true)
     }
   }
 
   private func writeSignOutReceipt(_ account: AccountID, _ job: SignOutJob) throws {
     if let existing = try readSignOutIntent(account) {
-      if existing.installation == job.installation,
-        existing.closedGeneration == job.closedGeneration,
-        existing.marker == job.marker,
-        existing.trash == job.trash {
-        return
-      }
-      throw StoreFailure.io("sign-out")
+      guard existing.matches(job) else { throw StoreFailure.io("sign-out") }
+      return
     }
-    guard job.closedGeneration <= UInt64(Int.max) else { throw StoreFailure.io("generation") }
-    let object: [String: Any] = [
-      "account": job.account,
-      "installation": job.installation,
-      "closedGeneration": Int(job.closedGeneration),
-      "trash": job.trash,
-      "marker": job.marker,
-      "phase": job.phase,
-    ]
-    try writeJSON(object, AccountLayout.cleanupReceipt(account))
+    var receipt = job
+    receipt.phase = "pending"
+    try writeJSON(receipt.object, AccountLayout.cleanupReceipt(account))
   }
 
-  private func clearSignOutReceipt(_ account: AccountID) throws {
-    if try files.exists(AccountLayout.cleanupReceipt(account)) {
-      try files.unlinkRegularFile(AccountLayout.cleanupReceipt(account))
-    }
+  private func clearSignOutReceipt(_ account: AccountID, _ job: SignOutJob, _ auth: AccountAuth) throws {
+    try verifyRetirement(account, job, auth)
+    guard auth.cleanup == nil, try !files.exists(AccountLayout.trashEntry(job.trash)) else { throw StoreFailure.corrupt }
+    try files.probe.emit(.beforeRemove(AccountLayout.cleanupReceipt(account)))
+    try verifyRetirement(account, job, auth)
+    try files.unlinkRegularFile(AccountLayout.cleanupReceipt(account))
+    try files.syncParent(of: AccountLayout.authorizationRecord(account))
   }
 
   private struct PendingTransition {
@@ -1707,12 +1511,12 @@ public actor PlanStore {
       .trimmingCharacters(in: .whitespacesAndNewlines)
     let parts = text.split(separator: " ")
     guard parts.count == 5,
-      let generation = UInt64(parts[0]),
-      let transition = UInt64(parts[1]),
+      let generation = UInt64(parts[0]), generation > 0, generation <= UInt64(Int.max),
+      let transition = UInt64(parts[1]), transition > 0, transition <= UInt64(Int.max),
       identityToken(String(parts[2])),
       digestToken(parts[3]),
       digestToken(parts[4]) || parts[4] == "absent"
-    else { return nil }
+    else { throw StoreFailure.corrupt }
     return PendingTransition(
       generation: generation,
       transition: transition,
@@ -1731,6 +1535,7 @@ public actor PlanStore {
     try withAuth(account) {
       switch try loadAuth(account) {
       case .ready(var auth):
+        guard try activationCurrent(account), try !signOutBlocked(account) else { return false }
         try settlePlanTransition(account, auth: &auth)
         return true
       case .unavailable:
@@ -1741,46 +1546,63 @@ public actor PlanStore {
     }
   }
 
+  private func publishSeal(_ account: AccountID, auth: inout AccountAuth, sealed: Data, stage: String?) throws {
+    try settlePlanTransition(account, auth: &auth)
+    let plan = AccountLayout.planFile(account)
+    let predecessor = try files.exists(plan)
+      ? SHA256.hex(of: files.read(plan, maximumBytes: PlanLimits.encodedBytes)) : "absent"
+    let successor = SHA256.hex(of: sealed)
+    guard stage != nil || predecessor == successor else { throw StoreFailure.corrupt }
+    var anticipated = auth
+    anticipated.seal = successor
+    try prepareAuth(account, anticipated)
+    let transition = "\(predecessor) \(successor) \(auth.installation) \(auth.generation)\n"
+    try files.write(Data(transition.utf8), to: AccountLayout.planTransition(account))
+    if let stage { try files.renameOver(stage, onto: plan) }
+    try settlePlanTransition(account, auth: &auth)
+    guard auth.seal == successor else { throw StoreFailure.corrupt }
+  }
+
   private func settlePlanTransition(_ account: AccountID, auth: inout AccountAuth) throws {
     let path = AccountLayout.planTransition(account)
     guard try files.exists(path) else { return }
     let parts = String(decoding: try files.read(path, maximumBytes: 220), as: UTF8.self)
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-      .split(separator: " ")
-      .map(String.init)
-    guard parts.count == 4, parts[2] == auth.installation, UInt64(parts[3]) == auth.generation else { return }
+      .trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ")
+    guard parts.count == 4, parts[0] == "absent" || digestToken(parts[0]), digestToken(parts[1]),
+      parts[2] == auth.installation, parts[3] == String(auth.generation) else { throw StoreFailure.corrupt }
     let plan = AccountLayout.planFile(account)
-    guard try files.exists(plan) else { return }
-    let hash = SHA256.hex(of: try files.read(plan, maximumBytes: PlanLimits.encodedBytes))
+    let bytes = try files.exists(plan) ? files.read(plan, maximumBytes: PlanLimits.encodedBytes) : nil
+    let hash = bytes.map { SHA256.hex(of: $0) } ?? "absent"
     if hash == parts[1] {
-      auth.seal = hash
-      try writeAuth(account, &auth, mandatory: true)
+      guard let bytes, case .valid(let snapshot) = PlanCodec.inspect(bytes, account: account),
+        var entry = auth.profiles[snapshot.profile.rawValue], !entry.removed,
+        entry.revision == snapshot.revision else { throw StoreFailure.corrupt }
+      if auth.seal != hash || entry.baseline != nil {
+        entry.baseline = nil
+        entry.baselineRevision = nil
+        auth.profiles[snapshot.profile.rawValue] = entry
+        auth.seal = hash
+        try writeAuth(account, &auth)
+      }
       try bindInstallation(account, auth.installation, generation: auth.generation, seal: hash, force: true)
-      try files.unlinkRegularFile(path)
-    } else if hash == parts[0] {
-      try files.unlinkRegularFile(path)
+      guard try readBinding(account) == InstallationBinding(installation: auth.installation, generation: auth.generation),
+        case .ready(let durable) = try loadAuth(account), durable.seal == hash,
+        durable.installation == auth.installation, durable.generation == auth.generation else { throw StoreFailure.corrupt }
+    } else if hash != parts[0] {
+      throw StoreFailure.corrupt
     }
+    try files.probe.emit(.beforeRemove(path))
+    try files.unlinkRegularFile(path)
+    try files.syncParent(of: path)
   }
 
-  private func prepareAuth(_ account: AccountID, _ auth: inout AccountAuth) throws {
+  private func prepareAuth(_ account: AccountID, _ auth: AccountAuth, mandatory: Bool = true) throws {
+    try settlePending(account)
     var probe = auth
-    if try readPending(account) == nil {
-      let (next, overflow) = try currentTransition(account).addingReportingOverflow(1)
-      if overflow || next > UInt64(Int.max) { throw StoreFailure.io("generation") }
-      probe.transition = next
-    }
-    let data = try JSON.data(from: probe.object())
-    guard data.count <= recordLimit(profileCount: probe.profiles.count, mandatory: true) else { throw StoreFailure.io("size") }
-    guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
-  }
-
-  private func markerEquals(_ path: String, _ marker: String) throws -> Bool {
-    guard try files.exists(path) else { return false }
-    return String(decoding: try files.read(path, maximumBytes: 80), as: UTF8.self) == marker
-  }
-
-  private func isIdentity(_ value: String) -> Bool {
-    identityToken(value)
+    let current = try currentTransition(account)
+    guard current < UInt64(Int.max) else { throw StoreFailure.io("generation") }
+    probe.transition = current + 1
+    _ = try checkedRecord(account, probe, mandatory: mandatory)
   }
 
   private func recordBaseline(
@@ -1800,22 +1622,6 @@ public actor PlanStore {
     entry.baselineRevision = revision
     auth.profiles[profile.rawValue] = entry
     try writeAuth(account, &auth, mandatory: true)
-  }
-
-  private func retireBaseline(
-    _ account: AccountID,
-    auth: inout AccountAuth,
-    profile: ProfileID,
-    revision: String,
-    generation: UInt64
-  ) throws {
-    guard auth.installation == state.installation, auth.generation == generation, var entry = auth.profiles[profile.rawValue], entry.revision == revision else {
-      throw StoreFailure.io("activation")
-    }
-    entry.baseline = nil
-    entry.baselineRevision = nil
-    auth.profiles[profile.rawValue] = entry
-    try writeAuth(account, &auth)
   }
 
   private func loadAuth(_ account: AccountID) throws -> AuthLoad {
@@ -1845,20 +1651,8 @@ public actor PlanStore {
       if data.count > recordLimit(profileCount: auth.profiles.count, mandatory: true) { return .unreadable }
       if let pending = try readPending(account) {
         let digest = SHA256.hex(of: data)
-        if auth.generation == pending.generation,
-          auth.transition == pending.transition,
-          auth.installation == pending.installation,
-          digest == pending.digest,
-          try permittedAdvance(account, pending: pending) {
-          try storeHighWater(account, generation: auth.generation, transition: auth.transition)
-          return .ready(auth)
-        }
-        if digest == pending.predecessor,
-          case .value(let generation, let transition) = try evidenceMark(account),
-          auth.generation == generation, auth.transition == transition {
-          return .ready(auth)
-        }
-        return .lost
+        guard try resolvePending(account, pending, auth: auth, digest: digest) else { return .lost }
+        return .ready(auth)
       }
       switch try evidenceMark(account) {
       case .value(let generation, let transition)
@@ -1883,13 +1677,11 @@ public actor PlanStore {
   }
 
   private func permittedAdvance(_ account: AccountID, pending: PendingTransition) throws -> Bool {
-    guard pending.transition > 0 else { return false }
     switch try evidenceMark(account) {
     case .value(let generation, let transition):
-      let already = pending.generation == generation && pending.transition == transition
-      let ordinary = pending.generation == generation && pending.transition == transition + 1
-      let signedOut = pending.generation == generation + 1 && pending.transition == transition + 1
-      return already || ordinary || signedOut
+      if pending.generation == generation && pending.transition == transition { return true }
+      guard transition < UInt64(Int.max), pending.transition == transition + 1 else { return false }
+      return pending.generation == generation || (generation < UInt64(Int.max) && pending.generation == generation + 1)
     case .none, .empty:
       return pending.generation == 1 && pending.transition == 1
     case .corrupt:
@@ -1897,69 +1689,72 @@ public actor PlanStore {
     }
   }
 
-  private func settlePending(_ account: AccountID) throws {
-    guard let pending = try readPending(account) else { return }
-    let path = AccountLayout.authorizationRecord(account)
-    let onDisk: Data?
-    if try files.exists(path) {
-      onDisk = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
-    } else {
-      onDisk = nil
-    }
-    let digest = onDisk.map { SHA256.hex(of: $0) }
+  private func resolvePending(_ account: AccountID, _ pending: PendingTransition, auth: AccountAuth, digest: String) throws -> Bool {
     if digest == pending.digest {
-      try storeHighWater(account, generation: pending.generation, transition: pending.transition)
-      try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
-      return
+      guard auth.generation == pending.generation, auth.transition == pending.transition,
+        auth.installation == pending.installation, try permittedAdvance(account, pending: pending) else { return false }
+      try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+    } else {
+      guard digest == pending.predecessor,
+        case .value(let generation, let transition) = try evidenceMark(account),
+        auth.generation == generation, auth.transition == transition,
+        pending.transition == transition + 1, try permittedAdvance(account, pending: pending),
+        pending.generation != generation || pending.installation == auth.installation else { return false }
     }
-    if (digest == nil && pending.predecessor == "absent") || digest == pending.predecessor {
-      if try files.exists(AccountLayout.authorizationPending(account)) {
-        try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
-      }
-      return
-    }
-    throw StoreFailure.io("lost")
+    try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+    return true
   }
 
-  private func writeAuth(_ account: AccountID, _ auth: inout AccountAuth, mandatory: Bool = true) throws {
-    if try readPending(account) != nil {
-      try settlePending(account)
+  private func settlePending(_ account: AccountID, verifiedRecovery: Bool = false) throws {
+    guard let pending = try readPending(account) else { return }
+    let path = AccountLayout.authorizationRecord(account)
+    if try files.exists(path) {
+      let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
+      let digest = SHA256.hex(of: data)
+      if let auth = AccountAuth(validating: data, account: account),
+        try resolvePending(account, pending, auth: auth, digest: digest) {
+        return
+      } else {
+        // A verified recovery may itself have stopped before replacing the damaged ledger.
+        guard verifiedRecovery, digest == pending.predecessor,
+          case .value(let generation, let transition) = try evidenceMark(account),
+          pending.generation == generation + 1, pending.transition == transition + 1 else { throw StoreFailure.io("lost") }
+        try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+      }
+    } else {
+      guard pending.predecessor == "absent", try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("lost") }
+      try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
     }
-    var createdPending = false
-    if try readPending(account) == nil {
-      let (next, overflow) = try currentTransition(account).addingReportingOverflow(1)
-      if overflow || next > UInt64(Int.max) { throw StoreFailure.io("generation") }
-      auth.transition = next
-    }
-    guard auth.generation <= UInt64(Int.max), auth.transition <= UInt64(Int.max), auth.grantVersion <= UInt64(Int.max) else {
-      throw StoreFailure.io("generation")
-    }
+  }
+
+  private func checkedRecord(_ account: AccountID, _ auth: AccountAuth, mandatory: Bool) throws -> Data {
+    guard auth.generation <= UInt64(Int.max), auth.transition <= UInt64(Int.max),
+      auth.grantVersion <= UInt64(Int.max), (auth.cleanup?.closedGeneration ?? 0) <= UInt64(Int.max)
+    else { throw StoreFailure.io("generation") }
     let data = try JSON.data(from: auth.object())
     guard data.count <= recordLimit(profileCount: auth.profiles.count, mandatory: mandatory) else { throw StoreFailure.io("size") }
     guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
+    return data
+  }
+
+  private func writeAuth(_ account: AccountID, _ auth: inout AccountAuth, mandatory: Bool = true) throws {
+    try settlePending(account)
+    let current = try currentTransition(account)
+    guard current < UInt64(Int.max) else { throw StoreFailure.io("generation") }
+    auth.transition = current + 1
+    let data = try checkedRecord(account, auth, mandatory: mandatory)
     let digest = SHA256.hex(of: data)
     let predecessor = try predecessorDigest(account)
-    let pending = PendingTransition(generation: auth.generation, transition: auth.transition, installation: auth.installation, digest: digest, predecessor: predecessor)
-    if try readPending(account) == nil {
-      try writePending(account, pending)
-      createdPending = true
-    } else {
-      try writePending(account, pending)
-    }
-    do {
-      try files.write(data, to: AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
-      try storeHighWater(account, generation: auth.generation, transition: auth.transition)
-      if try files.exists(AccountLayout.authorizationPending(account)) {
-        try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
-      }
-    } catch {
-      let readback = try? files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
-      let published = readback.map { SHA256.hex(of: $0) == digest } ?? false
-      if createdPending, readback != nil, !published, try files.exists(AccountLayout.authorizationPending(account)) {
-        try? files.unlinkRegularFile(AccountLayout.authorizationPending(account))
-      }
-      throw error
-    }
+    let pending = PendingTransition(generation: auth.generation, transition: auth.transition,
+      installation: auth.installation, digest: digest, predecessor: predecessor)
+    guard try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("generation") }
+    try writePending(account, pending)
+    // Keep the tuple until publication and both watermarks succeed, including an unreadable or ambiguous readback.
+    try files.write(data, to: AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+    let published = try files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+    guard published == data else { throw StoreFailure.io("lost") }
+    try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+    try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
   }
 
   private enum EvidenceMark {
@@ -2010,7 +1805,8 @@ public actor PlanStore {
 
   private func fixedCounter(_ token: Substring) -> UInt64? {
     guard token.count == 20, token.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
-    return UInt64(token)
+    guard let counter = UInt64(token), counter <= UInt64(Int.max) else { return nil }
+    return counter
   }
 
   private func currentTransition(_ account: AccountID) throws -> UInt64 {
@@ -2033,23 +1829,6 @@ public actor PlanStore {
     return false
   }
 
-  private enum CounterAcceptance {
-    case exact
-    case pending
-    case rejected
-  }
-
-  private func counterAcceptance(_ auth: AccountAuth, generation: UInt64, transition: UInt64) throws -> CounterAcceptance {
-    if auth.generation == generation && auth.transition == transition { return .exact }
-    let (nextTransition, transitionOverflow) = transition.addingReportingOverflow(1)
-    let (nextGeneration, generationOverflow) = generation.addingReportingOverflow(1)
-    if transitionOverflow || generationOverflow { return .rejected }
-    if auth.transition == nextTransition && (auth.generation == generation || auth.generation == nextGeneration) {
-      return .pending
-    }
-    return .rejected
-  }
-
   private func recordLimit(profileCount: Int, mandatory: Bool = true) -> Int {
     let profiles = max(profileCount, 1)
     let mandatoryRoom = Self.cleanupReserve + 128 + 64
@@ -2058,7 +1837,10 @@ public actor PlanStore {
   }
 
   private func strictObject(_ relative: String) throws -> [String: Any] {
-    let data = try files.read(relative, maximumBytes: PlanLimits.maxFileBytes)
+    try strictObject(data: files.read(relative, maximumBytes: PlanLimits.maxFileBytes))
+  }
+
+  private func strictObject(data: Data) throws -> [String: Any] {
     guard let scanned = try? JSONScan.scan(data), !scanned.duplicateKeys else { throw StoreFailure.corrupt }
     guard let object = try JSON.object(JSON.value(from: data)) else { throw StoreFailure.corrupt }
     if object.keys.contains("generation") {
@@ -2141,7 +1923,6 @@ public actor PlanStore {
   }
 
 }
-
 
 private struct Active {
   var token: UInt64 = 0
@@ -2266,16 +2047,8 @@ struct AccountAuth {
       "profiles": encoded,
     ]
     if let seal { object["seal"] = seal }
-    if let cleanup {
-      object["cleanup"] = [
-        "account": cleanup.account,
-        "trash": cleanup.trash,
-        "marker": cleanup.marker,
-        "phase": cleanup.phase,
-        "closedGeneration": Int(cleanup.closedGeneration),
-        "installation": cleanup.installation,
-      ]
-    }
+    if let cleanup { object["cleanup"] = cleanup.object }
+
     return object
   }
 
@@ -2298,13 +2071,12 @@ struct AccountAuth {
   }
 
   init?(validating data: Data, account: AccountID) {
-    guard let scanned = try? JSONScan.scan(data), !scanned.duplicateKeys else { return nil }
-    guard let token = rootCounter(data, key: "generation"), let transition = rootCounter(data, key: "transition") else { return nil }
+    guard let scanned = try? JSONScan.scan(data), !scanned.duplicateKeys,
+      let generationText = scanned.rootIntegers["generation"], let token = UInt64(generationText), String(token) == generationText,
+      let transitionText = scanned.rootIntegers["transition"], let transition = UInt64(transitionText), String(transition) == transitionText else { return nil }
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-      let generation = JSON.integer(object["generation"] ?? NSNull()), generation >= 0,
-      UInt64(generation) == token,
-      let transitionValue = JSON.integer(object["transition"] ?? NSNull()), transitionValue >= 0,
-      UInt64(transitionValue) == transition,
+      let generation = Int(exactly: token), generation > 0,
+      let transitionValue = Int(exactly: transition), transitionValue > 0,
       let profiles = object["profiles"] as? [String: Any],
       let installation = JSON.string(object["installation"] ?? NSNull()), identityToken(installation)
     else { return nil }
@@ -2327,23 +2099,9 @@ struct AccountAuth {
     let cleanup: SignOutJob?
     if object.keys.contains("cleanup") {
       guard let raw = object["cleanup"] as? [String: Any],
-        let recorded = JSON.string(raw["account"] ?? NSNull()), recorded == account.rawValue,
-        let closed = JSON.integer(raw["closedGeneration"] ?? NSNull()), closed >= 0,
-        let trash = JSON.string(raw["trash"] ?? NSNull()), trash == "\(AccountLayout.encode(recorded))-\(closed)",
-        let marker = JSON.string(raw["marker"] ?? NSNull()), identityToken(marker),
-        let phase = JSON.string(raw["phase"] ?? NSNull()),
-        phase == "pending" || phase == "renamed" || phase == "barriers"
-      else { return nil }
-      let jobInstallation = JSON.string(raw["installation"] ?? NSNull()) ?? installation
-      guard identityToken(jobInstallation) else { return nil }
-      cleanup = SignOutJob(
-        account: recorded,
-        trash: trash,
-        marker: marker,
-        phase: phase,
-        closedGeneration: UInt64(closed),
-        installation: jobInstallation
-      )
+        let job = SignOutJob.decode(raw, account: account), job.closedGeneration + 1 == token else { return nil }
+      cleanup = job
+
     } else {
       cleanup = nil
     }
@@ -2354,7 +2112,7 @@ struct AccountAuth {
     self.generation = UInt64(generation)
     self.transition = UInt64(transitionValue)
     if object.keys.contains("grantVersion") {
-      guard let literal = scanned.rootIntegers["grantVersion"], let value = UInt64(literal), String(value) == literal else { return nil }
+      guard let literal = scanned.rootIntegers["grantVersion"], let value = UInt64(literal), value <= UInt64(Int.max), String(value) == literal else { return nil }
       self.grantVersion = value
     } else {
       self.grantVersion = 0
@@ -2373,6 +2131,29 @@ struct SignOutJob: Equatable {
   var phase: String
   var closedGeneration: UInt64
   var installation: String
+
+  func matches(_ other: SignOutJob) -> Bool {
+    installation == other.installation && closedGeneration == other.closedGeneration &&
+      marker == other.marker && account == other.account && trash == other.trash
+  }
+
+  var object: [String: Any] {
+    ["account": account, "installation": installation, "closedGeneration": Int(closedGeneration),
+     "trash": trash, "marker": marker, "phase": phase]
+  }
+
+  static func decode(_ raw: [String: Any], account: AccountID) -> SignOutJob? {
+    guard JSON.string(raw["account"] ?? NSNull()) == account.rawValue,
+      let number = raw["closedGeneration"] as? NSNumber,
+      let closed = Int(number.stringValue), closed > 0, JSON.boolean(number) == nil,
+      let trash = JSON.string(raw["trash"] ?? NSNull()), trash == "\(AccountLayout.encode(account.rawValue))-\(closed)",
+      let marker = JSON.string(raw["marker"] ?? NSNull()), identityToken(marker),
+      let installation = JSON.string(raw["installation"] ?? NSNull()), identityToken(installation),
+      let phase = JSON.string(raw["phase"] ?? NSNull()), ["pending", "renamed", "barriers"].contains(phase)
+    else { return nil }
+    return SignOutJob(account: account.rawValue, trash: trash, marker: marker, phase: phase,
+      closedGeneration: UInt64(closed), installation: installation)
+  }
 }
 
 final class ActivationTokens: @unchecked Sendable {
@@ -2434,7 +2215,7 @@ final class LiveTemps: @unchecked Sendable {
 enum AccountFile {
   case absent
   case valid(Snapshot, Data)
-  case invalid(floor: PlanVersion?, reason: String?, profile: ProfileID?, revision: String?)
+  case invalid(floor: PlanVersion?, reason: String?, profile: ProfileID?, revision: String?, digest: String?)
   case ioError
 }
 

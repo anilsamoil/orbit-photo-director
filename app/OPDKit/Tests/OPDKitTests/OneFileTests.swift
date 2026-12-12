@@ -297,8 +297,21 @@ func signOutRemovesAFifoAndASymlink() async throws {
   try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
   #expect(symlink("pipe", nested.appendingPathComponent("inner").path) == 0)
   #expect(symlink(nested.path, directory.appendingPathComponent("dirlink").path) == 0)
-  try await opened.store.clearActiveSession()
+  let finished = DispatchSemaphore(value: 0)
+  let task = Task.detached {
+    defer { finished.signal() }
+    return try await opened.store.clearActiveSession()
+  }
+  let completed = await withCheckedContinuation { continuation in
+    DispatchQueue.global().async {
+      continuation.resume(returning: finished.wait(timeout: .now() + 5) == .success)
+    }
+  }
+  try #require(completed)
+  let result = try? await task.value
+  #expect(result != nil)
   #expect(FileManager.default.fileExists(atPath: directory.path) == false)
+  #expect(try !opened.root.exists(AccountLayout.trashEntry("\(AccountLayout.encode(account.rawValue))-1")))
 }
 
 @Test("an admitted sync removes only this account's regular hidden temps, plus loose temps in trash and its outbox")
@@ -401,6 +414,9 @@ func sealedPlanMissingTrackServesTheBaseline() async throws {
   try opened.root.write(missing, to: AccountLayout.planFile(account))
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == nil)
+  #expect(try await opened.store.diagnostic(for: account, activation: try await opened.store.activation().token) == nil)
+  try sealPlanted(opened.root, account, missing)
+  #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
   let diagnostic = try #require(try await opened.store.diagnostic(for: account, activation: try await opened.store.activation().token))
   #expect(diagnostic.reason == "missing-field")
   #expect(diagnostic.profileID == profile)
@@ -974,8 +990,41 @@ func sweepDuringTheWriteKeepsTheWriterTemp() async throws {
   try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   _ = try await engine.sync(.foreground)
   await transport.prepare(second, account: account, profile: profile)
+  let path = Mutex<String?>(nil)
+  let release = DispatchSemaphore(value: 0)
+  opened.root.probe.set { event in
+    if case .bytes(let name) = event, AccountLayout.isHiddenTemp(String(name.split(separator: "/").last ?? "")) {
+      let firstTemp = path.withLock { value in
+        guard value == nil else { return false }
+        value = name
+        return true
+      }
+      if firstTemp, release.wait(timeout: .now() + 30) == .timedOut {
+        Issue.record("timed out holding the writer temp during the sweep")
+      }
+    }
+  }
+  let writer = Task { try await engine.sync(.timer) }
   let other = PlanStore(root: opened.root, clock: opened.clock)
-  try await other.setActiveSession(account: account, profile: profile, revision: "1")
+  let writing: String
+  do {
+    defer { release.signal() }
+    let deadline = ContinuousClock.now + .seconds(30)
+    while path.withLock({ $0 }) == nil && ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(1))
+    }
+    writing = try #require(path.withLock { $0 })
+    try await other.setActiveSession(account: account, profile: profile, revision: "1")
+    guard case .started(let attempt, _, _, _, _) = try await other.admitSync() else {
+      Issue.record("concurrent sweep was never admitted")
+      return
+    }
+    #expect(try opened.root.exists(writing))
+    await other.discardAttempt(account: account, attempt: attempt)
+  }
+  let stopped = try? await writer.value
+  #expect(stopped == .rejected(reason: "stale-revision", updateNeeded: true, activation: try await opened.store.activation().token))
+  #expect(try !opened.root.exists(writing))
   #expect(try await engine.sync(.timer) == .noActiveSession)
   #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
   #expect(try await other.readPlan(for: account, activation: try await other.activation().token)?.plan.version == first.version)
@@ -1416,11 +1465,21 @@ func failedSignOutLeavesTheGenerationOpen() async throws {
   await #expect(throws: StoreFailure.self) {
     try await reader.setOwnProfiles([profile: "1"], activation: try await opened.store.activation().token)
   }
+  opened.root.probe.set { event in
+    if event == .bytes(AccountLayout.authorizationRecord(account)) { throw StoreFailure.io("fsync") }
+  }
+  await #expect(throws: StoreFailure.self) {
+    try await reader.setActiveSession(account: account, profile: profile, revision: "1")
+  }
+  opened.root.probe.set(nil)
+  #expect(try opened.root.exists(AccountLayout.cleanupReceipt(account)))
   let restarted = try await reader.setActiveSession(account: account, profile: profile, revision: "1")
   #expect(restarted.accountID == account)
   #expect(try await reader.activation().accountID == account)
   #expect(try opened.root.exists(AccountLayout.cleanupReceipt(account)) == false)
   #expect(try await reader.readPlan(for: account, activation: try await reader.activation().token) == nil)
+  #expect(try await SyncEngine(store: reader, transport: transport).sync(.foreground) == .installed(fixture.version, activation: restarted.token))
+  #expect(try await reader.readPlan(for: account, activation: restarted.token)?.plan.version == fixture.version)
   opened.root.probe.set { event in
     if case .beforeRename(let path) = event, path.hasPrefix(AccountLayout.trashDirectory) { throw StoreFailure.io("rename") }
   }
@@ -1450,6 +1509,7 @@ func cleanupCannotTargetAnotherAccount() async throws {
   try opened.root.write(Data("other".utf8), to: AccountLayout.planFile(otherAccount))
   var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
     "marker": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
@@ -1802,6 +1862,7 @@ func cleanupCannotDeleteAnotherTrashEntry() async throws {
   var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   record["generation"] = 2
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
     "marker": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -1935,6 +1996,7 @@ func replayedCleanupCannotRenameANewerInstallation() async throws {
   _ = try await engine.sync(.foreground)
   var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": "\(AccountLayout.encode(account.rawValue))-1",
     "marker": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -1959,6 +2021,7 @@ func barriersJobCannotClearWhileTheSourceRemains() async throws {
   var record = try #require(try JSONSerialization.jsonObject(with: try opened.root.read(AccountLayout.authorizationRecord(account))) as? [String: Any])
   record["generation"] = 2
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": "\(AccountLayout.encode(account.rawValue))-1",
     "marker": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -1991,6 +2054,7 @@ func identityFileFinishesAMarkerlessTrashEntry() async throws {
   record["generation"] = 2
   record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": trash,
     "marker": marker,
@@ -2248,6 +2312,7 @@ func cleanupDoesNotMintDestinationProof() async throws {
   record["generation"] = 2
   record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": trash,
     "marker": marker,
@@ -2452,6 +2517,7 @@ func zeroSourceMarkerDoesNotSettleCleanup() async throws {
   record["generation"] = 2
   record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": "\(AccountLayout.encode(account.rawValue))-1",
     "marker": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -2467,6 +2533,7 @@ func zeroSourceMarkerDoesNotSettleCleanup() async throws {
     try await opened.store.setActiveSession(account: account, profile: profile, revision: "1")
   }
   #expect(try opened.root.read(AccountLayout.planFile(account)) == Data("plan".utf8))
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == body)
 }
 
 @Test("a conflicting destination receipt is not deleted")
@@ -2486,6 +2553,7 @@ func conflictingDestinationReceiptIsNotDeleted() async throws {
   record["generation"] = 2
   record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": trash,
     "marker": marker,
@@ -2525,6 +2593,7 @@ func directoryReplacedAfterVerificationIsNotDeleted() async throws {
   record["generation"] = 2
   record["transition"] = (record["transition"] as? Int ?? 0) + 1
   record["cleanup"] = [
+    "installation": try #require(record["installation"] as? String),
     "account": account.rawValue,
     "trash": trash,
     "marker": marker,
@@ -2551,6 +2620,8 @@ func directoryReplacedAfterVerificationIsNotDeleted() async throws {
   }
   #expect(replaced.withLock { $0 })
   #expect(try opened.root.read("\(destination)/kept.txt") == Data("replacement".utf8))
+  #expect((try? opened.root.read("\(destination)-aside/kept.txt")) == Data("private".utf8))
+  #expect(try opened.root.read(AccountLayout.authorizationRecord(account)) == body)
 }
 
 @Test("an eligible sync does not refresh a captured grant")
@@ -2670,6 +2741,7 @@ func caseDistinctProfilesDoNotShareAnOutcomePath() throws {
   let alpha = AccountLayout.outcome(account, kind: "pause", installation: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", generation: 1, profile: "alpha", revision: "1")
   let upper = AccountLayout.outcome(account, kind: "pause", installation: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", generation: 1, profile: "Alpha", revision: "1")
   #expect(alpha != upper)
+  #expect(alpha.caseInsensitiveCompare(upper) != .orderedSame)
 }
 
 @Test("an opened stage drops its identity when the path is replaced")

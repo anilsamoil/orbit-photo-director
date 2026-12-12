@@ -151,6 +151,9 @@ public actor SyncEngine {
       return .installed(version, activation: activation)
     case .unchanged(let version):
       return .unchanged(version, activation: activation)
+    case .supersededCommit:
+      await store.discardAttempt(account: account, attempt: attempt)
+      return .rejected(reason: "stale-revision", updateNeeded: true, activation: activation)
     case .staleActivation:
       await store.discardAttempt(account: account, attempt: attempt)
       return .discardedStaleActivation(activation: activation)
