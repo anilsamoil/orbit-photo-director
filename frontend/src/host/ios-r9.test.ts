@@ -76,6 +76,34 @@ describe('score states', () => {
     expect(withheldCard.textContent).not.toContain('72');
   });
 
+  it('uses only the decoded score and components through ingestion, cards and Map hits', () => {
+    ios();
+    const components = { p_unobstructed: 87, regime_fit: 100, nadir_proximity: 80, priority_weight: 100, tle_freshness: 1 };
+    const raw = pass({ score: 99, p_unobstructed: 99, score_components: { ...components, p_unobstructed: 99 } });
+    const available = { kind: 'available' as const, score: 41, components };
+    const row = presentPass({ ...raw, scoreState: available }, 'ios');
+    expect(row.score).toBe(41);
+    expect(targetPinProperties(row, true).score).toBe(41);
+    const card = renderCard({ ...raw, scoreState: available }, NOW, false, () => undefined);
+    expect(card.querySelector('.score-breakdown')?.textContent).toContain('41');
+    expect(card.querySelector('.score-breakdown')?.textContent).toContain('87');
+    expect(card.querySelector('.score-breakdown')?.textContent).not.toContain('99');
+    const hit = (scoreState: unknown) => pickTargetAtTap([{
+      properties: { target_id: 'x', has_pass: true, score: 99, scoreState },
+      geometry: { type: 'Point', coordinates: [1, 1] },
+    }], { x: 1, y: 1 }, () => ({ x: 1, y: 1 }))!.props;
+    expect(hit(JSON.stringify(available)).score).toBe(41);
+    for (const state of [undefined, null, { kind: 'missing' }, { kind: 'other' }, { kind: 'available', score: '99' },
+      { ...available, components: { ...components, regime_fit: Number.NaN } }, { ...available, components: null }]) {
+      const source = { ...raw, scoreState: state } as unknown as PassEntry;
+      expect(presentPass(source, 'ios').scoreState.kind).toBe('missing');
+      expect(targetPinProperties(source, true).score).toBeUndefined();
+      expect(hit(state).scoreState?.kind).toBe('missing');
+      expect(hit(state).score).toBeUndefined();
+      expect(renderCard(source, NOW, false, () => undefined).querySelector('.score-breakdown')).toBeNull();
+    }
+  });
+
   it('keeps an allowed cloud sample when only Blitzortung withholds the score', () => {
     ios();
     const mixed = presentPass(pass({

@@ -243,6 +243,29 @@ export async function measureTiles({ fetchTile, tileURL, tileRequests, localURL,
   return evidence;
 }
 
+export const ACCOUNT_PATH = '/v/g1/private/g1-fixture/ios_passes.json';
+
+export async function accountResponse(method, url, response) {
+  const bytes = await response.clone().arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return {
+    method, path: url.pathname + url.search,
+    digest: Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  };
+}
+
+export function accountEvidence(receipt, manifest, root) {
+  const descriptor = manifest.artifacts.profiles['g1-fixture'].ios_passes;
+  return {
+    ...receipt,
+    declaredPath: '/' + descriptor.path,
+    expectedDigest: descriptor.sha256,
+    queueCard: root.querySelector('#cards [data-target-id="g1-account"] .card-name')?.textContent,
+    laterInQueue: Boolean(root.querySelector('#cards [data-target-id="g1-account-later"]')),
+    upcomingCard: root.querySelector('#upcoming-cards [data-target-id="g1-account-later"] .card-name')?.textContent,
+  };
+}
+
 export function createProof({ rawFetch, tile, workers, localTiles, offline, fixture, renderersEnabled = true }) {
   const documentId = `${performance.timeOrigin}-${Math.random().toString(36).slice(2)}`;
   const rendererErrors = new WeakMap();
@@ -559,13 +582,13 @@ export function createProof({ rawFetch, tile, workers, localTiles, offline, fixt
       },
     },
     6: {
-      timeoutMs: 60_000,
+      timeoutMs: 15_000,
       async run() {
         if (proof.expectsAccountPlan) {
           await proof.fixtureReady;
           const plan = proof.fixtureEvidence?.accountPlan;
-          requireValue(plan?.path === '/v/g1/private/g1-fixture/ios_passes.json', 'Private plan request was not recorded');
-          requireValue(plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+          requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+          requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
           requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
@@ -583,7 +606,7 @@ export function createProof({ rawFetch, tile, workers, localTiles, offline, fixt
           }
           verbs.push(echo);
         }
-        return { verbs };
+        return { verbs, accountPlan: proof.fixtureEvidence?.accountPlan };
       },
     },
     7: {

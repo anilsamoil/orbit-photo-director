@@ -904,7 +904,7 @@ describe('device access', () => {
       body: JSON.stringify({ version, artifacts: {} }),
       etag: 'public-manifest',
     });
-    records.set('protected/manifest.json', {
+    records.set(`protected/v/${version}/manifest.json`, {
       body: JSON.stringify({
         version,
         artifacts: {
@@ -933,10 +933,23 @@ describe('device access', () => {
     const bobDoc = await bobManifest.json() as { artifacts: { profiles: Record<string, unknown> } };
     expect(bobDoc.artifacts.profiles[aliceName]).toBeUndefined();
     expect(bobDoc.artifacts.profiles[bobName]).toBeTruthy();
+    gets.length = 0;
     const bobDenied = await protectedCall(bob.body!.token, 'GET', `/d/${alicePath}`);
     expect(bobDenied.status).toBe(404);
-    expect(await bobDenied.text()).toBe('');
-    expect(await sha256Hex('')).not.toBe(aliceSha);
+    const deniedBody = await bobDenied.text();
+    expect(deniedBody).toBe('');
+    expect(await sha256Hex(deniedBody)).not.toBe(aliceSha);
+    expect(bobDenied.headers.get('etag')).toBeNull();
+    expect(gets.filter((key) => key === 'manifest.json' || key.startsWith('protected/'))).toEqual([]);
+    const nextVersion = '20261211T010000Z';
+    const next = { body: JSON.stringify({ version: nextVersion, artifacts: {} }), etag: 'next' };
+    records.set(`protected/v/${nextVersion}/manifest.json`, next);
+    const current = await protectedCall(alice.body!.token, 'GET', '/d/manifest.json');
+    expect(await current.json()).toEqual(aliceDoc);
+    records.set('manifest.json', next);
+    const updated = await protectedCall(alice.body!.token, 'GET', '/d/manifest.json');
+    expect(await updated.json()).toEqual(JSON.parse(next.body));
+    expect((await protectedCall(alice.body!.token, 'GET', `/d/${alicePath}`)).status).toBe(404);
   });
 
   it('rechecks admission before protected GET, HEAD, and conditional headers', async () => {
@@ -950,7 +963,7 @@ describe('device access', () => {
       const path = `v/${version}/private/${name}/ios_passes.json`;
       const body = '["protected"]';
       records.set('manifest.json', { body: JSON.stringify({ version, artifacts: {} }), etag: 'public' });
-      records.set('protected/manifest.json', {
+      records.set(`protected/v/${version}/manifest.json`, {
         body: JSON.stringify({
           version,
           artifacts: { profiles: { [name]: { ios_passes: { path, sha256: 'aa', bytes: body.length } } } },
@@ -988,7 +1001,47 @@ describe('device access', () => {
     };
     await denyDuring('get');
     await denyDuring('head');
+    await denyDuring('get', { 'if-none-match': '"protected-body"' });
     await denyDuring('head', { 'if-none-match': '"protected-body"' });
+  });
+
+  it.each(['first chunk', 'conditional cancellation'])('denies protected headers after revocation during %s', async (phase) => {
+    const enrolled = await googleEnroll();
+    const name = enrolled.body!.profile.name;
+    const version = '20261211T000000Z';
+    const path = `v/${version}/private/${name}/ios_passes.json`;
+    records.set('manifest.json', { body: JSON.stringify({ version, artifacts: {} }), etag: 'public' });
+    records.set(`protected/v/${version}/manifest.json`, {
+      body: JSON.stringify({ version, artifacts: { profiles: { [name]: {
+        ios_passes: { path, sha256: await sha256Hex('[]'), bytes: 2 },
+      } } } }),
+      etag: 'protected-manifest',
+    });
+    let revocationStatus = 0;
+    const revoke = async () => {
+      const result = await call('/d/installations/revoke', { authorization: `Bearer ${enrolled.body!.revoke_proof}` }, '{}', 'POST');
+      revocationStatus = result.status;
+    };
+    const bucket = env.SITE as unknown as { get(key: string): Promise<unknown> };
+    const original = bucket.get.bind(bucket);
+    bucket.get = async (key) => key !== `protected/${path}` ? original(key) : {
+      httpEtag: '"protected-body"', size: 2,
+      body: new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          await revoke();
+          controller.enqueue(new TextEncoder().encode('[]'));
+          controller.close();
+        },
+        cancel: revoke,
+      }, { highWaterMark: 0 }),
+    };
+    const result = await protectedCall(enrolled.body!.token, 'GET', `/d/${path}`, undefined,
+      phase === 'first chunk' ? {} : { 'if-none-match': '"protected-body"' });
+    expect(result.status).toBe(404);
+    expect(revocationStatus).toBe(200);
+    expect(result.headers.get('etag')).toBeNull();
+    expect(result.headers.get('cache-control')).toBe('private, no-store');
+    expect(await result.text()).toBe('');
   });
 
   it('resolves a flat generator artifact for the owning account only', async () => {

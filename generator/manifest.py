@@ -153,7 +153,7 @@ def write_manifest(
     protected = json.loads(json.dumps(manifest))
     if protected_profiles:
         protected_block = dict(protected["artifacts"])
-        protected_block["profiles"] = protected_profiles
+        protected_block["profiles"] = {**profiles_block, **protected_profiles}
         protected["artifacts"] = protected_block
     protected_dir = out_dir / "protected"
     protected_dir.mkdir(parents=True, exist_ok=True)

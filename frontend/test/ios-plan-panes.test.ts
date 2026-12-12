@@ -20,8 +20,10 @@ vi.mock('../src/manifest', () => ({
 
 vi.mock('../src/tile-precache', async () => {
   const actual = await vi.importActual<typeof import('../src/tile-precache')>('../src/tile-precache');
-  return { ...actual, precacheTilesForTargets: vi.fn(), precacheWorldBaseTiles: vi.fn() };
+  return { ...actual, precacheTilesForTargets: vi.fn(actual.precacheTilesForTargets), precacheWorldBaseTiles: vi.fn() };
 });
+
+vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreModuleMock());
 
 vi.mock('../src/map', () => ({
   renderMap: vi.fn(async (_manifest: Manifest, pool?: PassEntry[] | null) => {
@@ -179,6 +181,128 @@ describe('one iOS pool across the panes', () => {
     expect(document.querySelector('#cards [data-target-id="cold"]')).not.toBeNull();
   });
 
+  it('updates actual mounted pins, both panes and storage while track is blocked and across same-version recovery', async () => {
+    vi.resetModules();
+    const loaded = await import('../src/manifest');
+    const main = await import('../src/main');
+    const map = await vi.importActual<typeof import('../src/map')>('../src/map');
+    const { renderedMap, resetMaplibreDouble, TRACK_FIXTURE } = await import('./maplibre-double');
+    resetMaplibreDouble();
+    const earlier = manifest('20261211T010000Z');
+    const newer = manifest('20261211T020000Z');
+    vi.mocked(loaded.fetchArtifact).mockImplementation(async (_, key) => key === 'track' ? TRACK_FIXTURE : null);
+    await map.renderMap(earlier, [pass('old', 20)]);
+    main.mountMapForTest(map);
+    const ids = () => {
+      const source = renderedMap().getSource('targets')!;
+      const data = vi.mocked(source.setData).mock.calls.at(-1)?.[0] ?? source.spec.data;
+      return (data as GeoJSON.FeatureCollection).features.map((feature) => feature.properties?.target_id);
+    };
+    expect(ids()).toEqual(['old']);
+    let release!: () => void;
+    const blocked = new Promise<null>((resolve) => { release = () => resolve(null); });
+    vi.mocked(loaded.fetchArtifact).mockImplementation(async (_, key) => key === 'track' ? blocked : null);
+    vi.mocked(loaded.fetchManifest).mockResolvedValue(newer);
+    vi.mocked(loaded.fetchTrack).mockRejectedValue(new Error('no track'));
+    vi.mocked(loaded.fetchTop5).mockRejectedValue(new Error('ranked down'));
+    vi.mocked(loaded.fetchTop24h).mockRejectedValue(new Error('ranked down'));
+    vi.mocked(loaded.fetchIosPasses).mockResolvedValue([pass('near', 15), pass('later', 121)]);
+    await main.doRefresh();
+    expect(ids()).toEqual(['near', 'later']);
+    expect(document.querySelector('#cards [data-target-id="near"]')).not.toBeNull();
+    expect(document.querySelector('#upcoming-cards [data-target-id="later"]')).not.toBeNull();
+    expect(readSnapshot()).toBeNull();
+    expect(readIosPool()?.manifest?.version).toBe(newer.version);
+    document.getElementById('cards')!.replaceChildren();
+    expect(main.bootFromSnapshot()).toBe(true);
+    expect(document.querySelector('#cards [data-target-id="near"]')).not.toBeNull();
+    expect(main.getCurrentManifest()?.version).toBe(newer.version);
+    vi.mocked(loaded.fetchManifest).mockResolvedValue(earlier);
+    vi.mocked(loaded.fetchIosPasses).mockResolvedValue([pass('regression', 40)]);
+    await main.doRefresh();
+    expect(main.getCurrentManifest()?.version).toBe(newer.version);
+    expect(ids()).toEqual(['near', 'later']);
+    vi.mocked(loaded.fetchManifest).mockResolvedValue(newer);
+    vi.mocked(loaded.fetchTrack).mockResolvedValue(track);
+    vi.mocked(loaded.fetchTop5).mockResolvedValue([pass('ranked', 20)]);
+    vi.mocked(loaded.fetchTop24h).mockResolvedValue([]);
+    vi.mocked(loaded.fetchIosPasses).mockRejectedValue(new Error('pool down'));
+    await main.doRefresh();
+    expect(ids()).toEqual([]);
+    expect(readIosPool()?.state).toBe('unavailable');
+    expect(document.getElementById('empty')?.textContent).toBe('The complete pass list is unavailable.');
+    expect(document.getElementById('upcoming-empty')?.textContent).toBe('The complete pass list is unavailable.');
+    vi.mocked(loaded.fetchIosPasses).mockResolvedValue([]);
+    await main.doRefresh();
+    expect(ids()).toEqual([]);
+    expect(readIosPool()?.state).toBe('empty');
+    expect(document.getElementById('map')?.dataset.passPool).toBe('empty');
+    expect(document.getElementById('empty')?.textContent).not.toBe('The complete pass list is unavailable.');
+    expect(document.getElementById('upcoming-empty')?.textContent).not.toBe('The complete pass list is unavailable.');
+    vi.mocked(loaded.fetchIosPasses).mockResolvedValue([pass('fixed', 15), pass('later-fixed', 122)]);
+    await main.doRefresh();
+    expect(ids()).toEqual(['fixed', 'later-fixed']);
+    expect(document.querySelector('#cards [data-target-id="fixed"]')).not.toBeNull();
+    expect(document.querySelector('#upcoming-cards [data-target-id="later-fixed"]')).not.toBeNull();
+    expect(readIosPool()?.passes?.map((row) => row.target_id)).toEqual(['fixed', 'later-fixed']);
+    release();
+  });
+
+  it('waits for the shared vendor load and mounts once for the newest cold render', async () => {
+    vi.resetModules();
+    const loaded = await import('../src/manifest');
+    const map = await vi.importActual<typeof import('../src/map')>('../src/map');
+    const { renderedMap, resetMaplibreDouble, TRACK_FIXTURE } = await import('./maplibre-double');
+    resetMaplibreDouble();
+    let release!: (value: Track) => void;
+    const stalled = new Promise<Track>((resolve) => { release = resolve; });
+    let start!: () => void;
+    const reading = new Promise<void>((resolve) => { start = resolve; });
+    vi.mocked(loaded.fetchArtifact).mockImplementation(async (doc, key) => {
+      if (key !== 'track') return null;
+      if (doc.version === 'v2') { start(); return stalled; }
+      return TRACK_FIXTURE;
+    });
+    const first = map.renderMap(manifest('v1'), [pass('obsolete', 30)]);
+    const vendor = renderedMap();
+    const emit = vi.spyOn(vendor, 'emitLoad').mockImplementation(() => {});
+    const second = map.refreshMapForManifest(manifest('v2'), [pass('pending', 35)]);
+    await Promise.resolve();
+    expect(vendor.getSource('targets')).toBeUndefined();
+    emit.mockRestore();
+    vendor.emitLoad();
+    await reading;
+    await first;
+    expect(vendor.getLayer('targets-layer')).toBeDefined();
+    await map.refreshMapForManifest(manifest('v3'), [pass('latest', 45)]);
+    release(TRACK_FIXTURE);
+    await second;
+    const source = vendor.getSource('targets')!;
+    const updates = vi.mocked(source.setData).mock.calls.map(([value]) => value as GeoJSON.FeatureCollection);
+    expect(updates.at(-1)?.features.map((entry) => entry.properties?.target_id)).toEqual(['latest']);
+    expect(updates.flatMap((batch) => batch.features.map((entry) => entry.properties?.target_id))).not.toContain('obsolete');
+    expect(vendor.handlers.filter((row) => row.event === 'mouseenter' && row.layerId === 'targets-layer')).toHaveLength(1);
+    expect(vendor.getLayer('terminator-line-layer')).toBeDefined();
+  });
+
+  it('discards a completed pool read after the selected profile changes', async () => {
+    vi.resetModules();
+    const loaded = await import('../src/manifest');
+    const main = await import('../src/main');
+    main._setProfileForTests({ name: 'first' });
+    vi.mocked(loaded.fetchManifest).mockResolvedValue(manifest('20261211T010000Z'));
+    vi.mocked(loaded.fetchTop5).mockResolvedValue([]);
+    vi.mocked(loaded.fetchTop24h).mockResolvedValue([]);
+    vi.mocked(loaded.fetchIosPasses).mockImplementation(async () => {
+      main._setProfileForTests({ name: 'next' });
+      return [pass('previous', 24)];
+    });
+    await main.doRefresh();
+    expect(readIosPool()).toBeNull();
+    expect(readSnapshot()).toBeNull();
+    expect(document.querySelector('#cards [data-target-id="previous"]')).toBeNull();
+  });
+
   it('dispatches the signed-in canonical plan and not a private or unclassified row', async () => {
     vi.resetModules();
     const loaded = await import('../src/manifest');
@@ -195,25 +319,38 @@ describe('one iOS pool across the panes', () => {
       row.provenance = 'public-catalog';
       return row;
     });
-    canonical.push(pass('unclassified', 20));
+    catalog.push({ id: 'unclassified', geom: { lat: 1, lon: 2 } });
+    catalog.push({ id: 'override', geom: { lat: 1, lon: 2 } });
+    catalog.push({ id: 'nan', geom: { lat: 1, lon: 2 } });
+    canonical.unshift(pass('unclassified', 20), { ...pass('override', 20), provenance: 'account' },
+      { ...pass('nan', 20), target_lat: Number.NaN, provenance: 'public-catalog' });
     const privateRow = pass('public-row', 20);
     privateRow.provenance = 'account';
     privateRow.target_lat = 10;
     privateRow.target_lon = 20;
     vi.mocked(loaded.fetchManifest).mockResolvedValue(manifest('20261211T050000Z'));
     vi.mocked(loaded.fetchIosPasses).mockImplementation(async (_manifest, _base, profile) => profile ? [privateRow] : canonical);
-    vi.mocked(loaded.fetchCuratedTargets).mockResolvedValue(catalog as never);
+    vi.mocked(loaded.fetchCuratedTargets).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(catalog as never);
     vi.mocked(loaded.fetchTop5).mockResolvedValue([]);
     vi.mocked(loaded.fetchTop24h).mockResolvedValue([]);
     const { doRefresh, _setProfileForTests } = await import('../src/main');
     _setProfileForTests({ name: 'jack' });
     vi.mocked(tiles.precacheTilesForTargets).mockClear();
     await doRefresh();
+    expect(tiles.precacheTilesForTargets).not.toHaveBeenCalled();
+    await doRefresh();
+    await doRefresh();
+    expect(tiles.precacheTilesForTargets).toHaveBeenCalledTimes(1);
     const dispatched = vi.mocked(tiles.precacheTilesForTargets).mock.calls.map((call) => call[0]);
     const ids = dispatched.flat().map((row) => row.target_id);
     expect(ids).toEqual(['public-row', 'second', 'third']);
     expect(ids).not.toContain('fourth');
     expect(ids).not.toContain('unclassified');
+    const requested = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('earthdata.nasa.gov'));
+    const eligible = canonical.filter((row) => ['public-row', 'second', 'third'].includes(row.target_id));
+    const expected = tiles.buildPrecacheUrls(eligible, tiles.gibsTrueColorUrl(tiles.yesterdayIso()));
+    expect(requested.length).toBeGreaterThan(0);
+    expect(requested).toEqual([...new Set(expected.filter((url) => url.includes('earthdata.nasa.gov')))]);
     expect(dispatched.flat().every((row) => row.provenance === 'public-catalog')).toBe(true);
     expect(document.querySelector('#cards [data-target-id="public-row"]')).not.toBeNull();
   });

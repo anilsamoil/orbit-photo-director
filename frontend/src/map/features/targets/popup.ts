@@ -1,5 +1,5 @@
 import { isTleStale } from '../../../banner';
-import { appendPointCredit, hostKind, noObservationSource, pointCredit, presentPass, restrictedCloudSource, type PresentedScore } from '../../../host/catalogue';
+import { appendPointCredit, hostKind, noObservationSource, pointCredit, presentPass, readScoreState, restrictedCloudSource, type PresentedScore } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -105,7 +105,7 @@ export function buildTargetPopupContent(
   const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(props.cloud_source);
 
   if (hasPass) {
-    const scoreState = props.scoreState ?? presentPass(props, hostKind()).scoreState;
+    const scoreState = readScoreState(props);
     if (scoreState.kind === 'withheld' || hideRestrictedCloud) {
       addRow('map-popup-score', 'score withheld', 'font-weight:700;margin-top:2px');
     } else if (scoreState.kind === 'available') {

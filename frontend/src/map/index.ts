@@ -378,27 +378,32 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
 }
 
 
+const mapRender: { generation: number; loading: Promise<void> | null; mounted: boolean } = {
+  generation: 0, loading: null, mounted: false,
+};
+
 export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] | null): Promise<void> {
   const container = document.getElementById('map');
   if (!container) return;
 
   const profileName = parseProfileFromURL(window.location.href);
-  const passes = hostKind() === 'ios'
-    ? await (async () => {
-      const iosPasses = restoredPool !== undefined ? restoredPool : await fetchIosPasses(manifest, '', profileName);
-      if (iosPasses === null) {
-        container.dataset.passPool = 'unavailable';
-        return [];
-      }
-      const selected = selectIosPool(ingestPasses(iosPasses), clock.now()).map;
-      container.dataset.passPool = selected.length === 0 ? 'empty' : 'ready';
-      return selected;
-    })()
-    : await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
-  const trackedRecords = await loadTrackedRecords(manifest);
+  const ios = hostKind() === 'ios';
+  const generation = ++mapRender.generation;
+  let passes: PassEntry[];
+  let track: Track | null = null;
+  if (ios) {
+    const pool = restoredPool !== undefined ? restoredPool : await fetchIosPasses(manifest, '', profileName);
+    if (generation !== mapRender.generation) return;
+    passes = selectIosPool(ingestPasses(pool ?? []), clock.now()).map;
+    container.dataset.passPool = pool === null ? 'unavailable' : passes.length === 0 ? 'empty' : 'ready';
+  } else {
+    passes = await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
+    track = await fetchArtifact<Track>(manifest, 'track');
+    if (generation !== mapRender.generation) return;
+  }
+  const tracked = loadTrackedRecords(manifest);
   setBasemapManifest(manifest);
 
-  const isFirstInit = !core;
   if (!core) {
     const dateIso = yesterdayIso();
     const vendor = createVendorMap({
@@ -409,23 +414,33 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
     core = createMapCore(vendor, clock);
     setCloudTileDate(dateIso);
     attachBasemap(core);
-    await vendor.whenLoaded();
+    mapRender.loading = vendor.whenLoaded();
+  }
+  if (mapRender.loading) {
+    await mapRender.loading;
+    mapRender.loading = null;
+    if (generation !== mapRender.generation) return;
   }
   noteTargetCore(core);
   noteLaunchCore(core);
   noteFollowCore(core);
   setTargetPasses(passes);
   setLaunchPasses(passes);
-  let track: Track | null = null;
-  try {
-    track = await fetchArtifact<Track>(manifest, 'track');
-  } catch {
-    track = null;
+  if (ios) {
+    refreshTargetsSource();
+    if (!core.hasLayer('targets-layer')) {
+      core.ensureLayer(targetsLayer());
+      bindTargetInteractions(core);
+    }
+    track = await fetchArtifact<Track>(manifest, 'track').catch(() => null);
+    if (generation !== mapRender.generation) return;
   }
-  if (track) {
-    core.setTrack(track);
-    setScrubTrack(track);
-  }
+  const trackedRecords = await tracked;
+  if (generation !== mapRender.generation) return;
+  const isFirstInit = !mapRender.mounted;
+  mapRender.mounted = true;
+  core.setTrack(track);
+  setScrubTrack(track);
 
   const legendPanel = document.getElementById('map-legend-panel');
   if (legendPanel) ensureImageryDateBadge(legendPanel, manifest);
@@ -434,7 +449,7 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   refreshMyTargetsSource();
   core.ensureLayer(myTargetsCasingLayer());
   core.ensureLayer(myTargetsLayer());
-  refreshTargetsSource();
+  if (!ios) refreshTargetsSource();
   if (!core.hasLayer('targets-layer')) {
     core.ensureLayer(targetsLayer());
     bindTargetInteractions(core);

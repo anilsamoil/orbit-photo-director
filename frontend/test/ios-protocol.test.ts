@@ -45,6 +45,7 @@ function ios(): void {
 afterEach(() => {
   delete (globalThis as { Capacitor?: unknown }).Capacitor;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('registered session protocol', () => {
@@ -69,7 +70,10 @@ describe('registered session protocol', () => {
     expect(coastline).toBe('/ne_110m_coastline.geojson');
     const transform = constructed.at(-1)?.transformRequest;
     expect(transform).toBeTypeOf('function');
-    expect((await transform!(coastline!, 'Source')).url).toBe('/ne_110m_coastline.geojson');
+    const request = await transform!(coastline!, 'Source');
+    expect(request.url).toBe('/ne_110m_coastline.geojson');
+    await fetch(request.url, request);
+    expect(fetches).toContain('/ne_110m_coastline.geojson');
   });
 
   it('serves GOES and Esri through the registered map protocol', async () => {
@@ -89,12 +93,14 @@ describe('registered session protocol', () => {
     expect((await transform!(goes, 'Tile')).url).toBe(`opdtile://${encodeURIComponent(goes)}`);
     expect((await transform!(esri, 'Tile')).cache).toBe('no-store');
     const fetches: string[] = [];
+    let fetchSignal: AbortSignal | null | undefined;
     let releaseFetch: (() => void) | null = null;
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       fetches.push(String(url));
       if (init?.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       const pending = releaseFetch;
       if (pending) {
+        fetchSignal = init?.signal;
         releaseFetch = null;
         await new Promise<void>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
@@ -104,28 +110,40 @@ describe('registered session protocol', () => {
     }) as unknown as typeof fetch;
     vi.stubGlobal('fetch', fetchImpl);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
-    const first = await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
-    const second = await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    const request = async (url: string, controller = new AbortController()) => {
+      const transformed = await transform!(url, 'Tile');
+      if (transformed.url.startsWith('opdtile://')) return handler(transformed, controller);
+      const response = await fetch(transformed.url, { ...transformed, signal: controller.signal });
+      return { data: new Uint8Array(await (await response.blob()).arrayBuffer()) };
+    };
+    const first = await request(goes);
+    const second = await request(goes);
     expect(new TextDecoder().decode(first.data)).toBe(goes);
     expect(second.data.byteLength).toBe(first.data.byteLength);
     expect(fetches.filter((url) => url === goes)).toEqual([goes]);
     vi.spyOn(Date, 'now').mockReturnValue(NOW + 31 * 60 * 1000);
-    await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    await request(goes);
     expect(fetches.filter((url) => url === goes)).toEqual([goes, goes]);
     for (let index = 1; index <= 8; index += 1) {
       const url = tile(layerById('gibs-goes-east-ir')!.url!, String(index));
-      await handler({ url: `opdtile://${encodeURIComponent(url)}` }, new AbortController());
+      await request(url);
     }
     const before = fetches.filter((url) => url === goes).length;
-    await handler({ url: `opdtile://${encodeURIComponent(goes)}` }, new AbortController());
+    await request(goes);
     expect(fetches.filter((url) => url === goes).length).toBe(before + 1);
     await handler({ url: (await transform!(esri, 'Tile')).url }, new AbortController());
     await handler({ url: (await transform!(esri, 'Tile')).url }, new AbortController());
     expect(fetches.filter((url) => url === esri)).toEqual([esri, esri]);
+    fetches.length = 0;
+    await request(esri);
+    await request(esri);
+    expect(fetches).toEqual([esri, esri]);
     releaseFetch = () => {};
     const controller = new AbortController();
-    const pending = handler({ url: `opdtile://${encodeURIComponent(tile(layerById('gibs-goes-east-ir')!.url!, '9'))}` }, controller);
-    await vi.waitFor(() => expect(fetches.some((url) => url.includes('/9'))).toBe(true));
+    const inFlight = tile(layerById('gibs-goes-east-ir')!.url!, '9');
+    const pending = request(inFlight, controller);
+    await vi.waitFor(() => expect(fetches).toContain(inFlight));
+    expect(fetchSignal).toBe(controller.signal);
     controller.abort();
     await expect(pending).rejects.toThrow(/aborted/i);
   });

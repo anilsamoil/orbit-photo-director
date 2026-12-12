@@ -331,7 +331,7 @@ export type ScoreComponents = {
 export type PresentedScore =
   | { kind: 'withheld' }
   | { kind: 'missing' }
-  | { kind: 'available'; score: number; components?: { p_unobstructed: number } };
+  | { kind: 'available'; score: number; components?: ScoreComponents };
 
 export function presentedScore(pass: {
   score?: number;
@@ -354,34 +354,38 @@ function finiteScore(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function scoreComponents(value: unknown): { p_unobstructed: number } | undefined {
-  if (!value || typeof value !== 'object') return undefined;
-  const component = (value as { p_unobstructed?: unknown }).p_unobstructed;
-  return typeof component === 'number' && Number.isFinite(component) ? { p_unobstructed: component } : undefined;
+function scoreComponents(value: unknown): ScoreComponents | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const keys = ['p_unobstructed', 'regime_fit', 'nadir_proximity', 'priority_weight', 'tle_freshness'] as const;
+  if (!keys.every((key) => finiteScore(raw[key]) !== undefined)) return undefined;
+  return Object.fromEntries(keys.map((key) => [key, raw[key]])) as ScoreComponents;
 }
 
 /** A finite legacy score is admitted only when no discriminator was supplied.
  *  A present null, an unknown kind, or a malformed available state does not
  *  fall back to the raw scalar. Withholding and a restricted source win first. */
-export function readScoreState(value: unknown): PresentedScore {
+export function readScoreState(value: unknown, host: HostKind = hostKind()): PresentedScore {
   if (!value || typeof value !== 'object') return { kind: 'missing' };
   const record = value as Record<string, unknown>;
   const source = typeof record.cloud_source === 'string' ? record.cloud_source : undefined;
   const lightning = typeof record.lightning_source === 'string' ? record.lightning_source : undefined;
-  if (hostKind() === 'ios' && (
-    record.score_withheld === true
-    || restrictedCloudSource(source)
+  if (host === 'ios' && (
+    restrictedCloudSource(source)
     || lightning === 'blitzortung'
   )) {
     return { kind: 'withheld' };
   }
   if (record.score_withheld === true) return { kind: 'withheld' };
-  if (!Object.prototype.hasOwnProperty.call(record, 'scoreState') || record.scoreState === undefined) {
+  if (!Object.prototype.hasOwnProperty.call(record, 'scoreState')) {
     const raw = finiteScore(record.score);
     if (raw === undefined) return { kind: 'missing' };
     return { kind: 'available', score: raw, components: scoreComponents(record.score_components) };
   }
-  const state = record.scoreState;
+  let state = record.scoreState;
+  if (typeof state === 'string') {
+    try { state = JSON.parse(state); } catch { return { kind: 'missing' }; }
+  }
   if (state === null || typeof state !== 'object') return { kind: 'missing' };
   const kind = (state as { kind?: unknown }).kind;
   if (kind === 'withheld') return { kind: 'withheld' };
@@ -389,7 +393,10 @@ export function readScoreState(value: unknown): PresentedScore {
   if (kind === 'available') {
     const score = finiteScore((state as { score?: unknown }).score);
     if (score === undefined) return { kind: 'missing' };
-    return { kind: 'available', score, components: scoreComponents((state as { components?: unknown }).components) };
+    const supplied = (state as { components?: unknown }).components;
+    const components = scoreComponents(supplied);
+    if (supplied !== undefined && !components) return { kind: 'missing' };
+    return { kind: 'available', score, components };
   }
   return { kind: 'missing' };
 }
@@ -442,18 +449,13 @@ export function presentPass<T extends {
   obstruction_class?: T['obstruction_class'];
   score_withheld?: boolean;
 } {
-  const scored = typeof pass.score === 'number' && Number.isFinite(pass.score)
-    ? { kind: 'available' as const, score: pass.score, components: pass.score_components }
-    : { kind: 'missing' as const };
+  const scored = readScoreState(pass, host);
   const restrictCloud = host === 'ios' && restrictedCloudSource(pass.cloud_source);
-  const restrictScore = host === 'ios' && (
-    pass.score_withheld === true
-    || pass.scoreState?.kind === 'withheld'
-    || restrictCloud
-    || pass.lightning_source === 'blitzortung'
-  );
-  if (!restrictScore && !restrictCloud) return { ...pass, scoreState: scored };
-  const next: Record<string, unknown> = { ...pass, score_withheld: true, scoreState: { kind: 'withheld' } };
+  if (scored.kind === 'available') {
+    return { ...pass, scoreState: scored, score: scored.score, score_components: scored.components as T['score_components'] };
+  }
+  const next: Record<string, unknown> = { ...pass, scoreState: scored };
+  if (scored.kind === 'withheld') next.score_withheld = true;
   delete next.score;
   delete next.score_components;
   if (restrictCloud) {
@@ -461,12 +463,12 @@ export function presentPass<T extends {
     delete next.p_unobstructed;
     delete next.obstruction_class;
   }
-  if (pass.lightning_source === 'blitzortung') {
+  if (host === 'ios' && pass.lightning_source === 'blitzortung') {
     for (const field of BLITZ_FIELDS) delete next[field];
   }
   return next as Omit<T, 'score' | 'score_components' | 'cloud_fraction' | 'p_unobstructed' | 'obstruction_class'> & {
     scoreState: PresentedScore;
-    score_withheld: true;
+    score_withheld?: boolean;
     cloud_fraction?: number;
     obstruction_class?: T['obstruction_class'];
   };

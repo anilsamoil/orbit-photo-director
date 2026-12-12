@@ -246,9 +246,12 @@ export function renderCard(
     ? makeTag('obs-noobs', 'score withheld')
     : shown.kind === 'missing'
       ? makeTag('obs-noobs', 'score unavailable')
-      : shown.kind === 'available' && p.score_components && p.p_unobstructed !== undefined
-        ? renderScoreWithBreakdown({ ...p, score: shown.score })
-        : renderScoreValue(shown.kind === 'available' ? shown.score : 0);
+      : shown.components && p.score_components
+        ? renderScoreWithBreakdown({
+          ...p, score: shown.score, score_components: shown.components,
+          p_unobstructed: shown.components.p_unobstructed,
+        })
+        : renderScoreValue(shown.score);
 
   // v2 — 🌍 CEO zoom imagery button (Jack feedback 2026-05-27). v3.2
   // (Anil 2026-05-26) — offered on EVERY card, not just personal targets:

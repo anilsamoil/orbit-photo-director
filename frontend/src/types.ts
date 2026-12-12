@@ -159,14 +159,8 @@ export interface PassEntry {
   sample_time?: string;
   score?: number;
   score_withheld?: boolean;
-  scoreState?: { kind: 'withheld' } | { kind: 'missing' } | { kind: 'available'; score: number; components?: { p_unobstructed: number } };
-  score_components?: {
-    p_unobstructed: number;
-    regime_fit: number;
-    nadir_proximity: number;
-    priority_weight: number;
-    tle_freshness: number;
-  };
+  scoreState?: import('./host/catalogue').PresentedScore;
+  score_components?: import('./host/catalogue').ScoreComponents;
   iss_at_closest: { lat: number; lon: number; alt_km: number };
   /** Present iff this PassEntry came from the V3.0 launch pipeline (the
    *  generator wrapped a rocket launch's site as a synthetic target).
