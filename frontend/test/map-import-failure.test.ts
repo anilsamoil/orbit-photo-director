@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"http://127.0.0.1:42700"}
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bannerAuthExpired } from '../src/banner';
 import {
@@ -45,7 +46,7 @@ const net = vi.hoisted(() => ({
   probeGate: null as Promise<void> | null,
 }));
 
-vi.mock('../src/map-import', async () => {
+const mapImportMock = vi.hoisted(() => async () => {
   const actual = await vi.importActual<typeof import('../src/map-import')>('../src/map-import');
   return {
     ...actual,
@@ -60,6 +61,7 @@ vi.mock('../src/map-import', async () => {
     loadFreshMapModule: vi.fn(async () => import('../src/map')),
   };
 });
+vi.mock('../src/map-import', mapImportMock);
 
 vi.mock('../src/network-status', async () => {
   const actual = await vi.importActual<typeof import('../src/network-status')>('../src/network-status');
@@ -96,7 +98,7 @@ vi.mock('../src/aurora', async () => {
   return { ...actual, fetchKpData: vi.fn(async () => null), renderKpWidget: vi.fn(), initKpWidget: vi.fn() };
 });
 
-vi.mock('../src/map', () => {
+function mapMock() {
   mapGate.evaluations += 1;
   if (mapGate.mode === 'delay' || mapGate.mode === 'delay-stale') {
     return (mapGate.wait ?? Promise.resolve()).then(() => {
@@ -129,7 +131,7 @@ vi.mock('../src/map', () => {
     getSatelliteTopbarReadouts: vi.fn(() => []),
     applyFollowISS: vi.fn(),
   };
-});
+}
 
 const DOM = `
   <header class="topbar">
@@ -160,19 +162,6 @@ const DOM = `
 type IntervalId = ReturnType<typeof window.setInterval>;
 
 const intervals: IntervalId[] = [];
-
-function resetCachedMapModule(): void {
-  const worker = (globalThis as { __vitest_worker__?: { moduleCache?: ModuleCache } }).__vitest_worker__;
-  const cache = worker?.moduleCache;
-  if (!cache) return;
-  for (const [path, mod] of cache) {
-    if (String(path).startsWith('mock:')) cache.invalidateModule(mod);
-  }
-}
-
-interface ModuleCache extends Iterable<[unknown, object]> {
-  invalidateModule(mod: object): void;
-}
 
 function memoryStore(): MapImportFlagStore {
   const bag = new Map<string, string>();
@@ -375,7 +364,8 @@ describe('map import recovery', () => {
 
   it('returns null when the chunk probe never answers', async () => {
     net.hang = true;
-    const result = await readChunkStatus('http://127.0.0.1:42700/assets/map-stale.js', 30, 'probe');
+    const result = await readChunkStatus('http://127.0.0.1:42700/assets/map-stale.js', 30, '30');
+    expect(mapFetch.mock.calls.some(([url]) => String(url).includes('map-probe=30'))).toBe(true);
     expect(result).toBeNull();
   });
 
@@ -390,6 +380,7 @@ describe('map import recovery', () => {
 });
 
 let nativeHeadAppend: typeof document.head.appendChild;
+let mapFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(''));
 
 beforeEach(() => {
   nativeHeadAppend = document.head.appendChild.bind(document.head);
@@ -413,8 +404,9 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.resetModules();
-  resetCachedMapModule();
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  vi.doMock('../src/map', mapMock);
+  vi.doMock('../src/map-import', mapImportMock);
+  mapFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/assets/index-ENTRY.js')) {
       if (net.entryGate) await net.entryGate;
@@ -437,7 +429,8 @@ beforeEach(() => {
       return new Response('missing', { status: net.chunkStatus });
     }
     return new Response('{"targets":[],"entries":[]}', { status: 200 });
-  }));
+  });
+  installAdapterTransport(mapFetch);
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   const realSetInterval = window.setInterval.bind(window);
   vi.spyOn(window, 'setInterval').mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
@@ -474,7 +467,7 @@ describe('map pane when the chunk fails', () => {
     expect(String(replace.mock.calls[0]?.[0])).toContain('map-chunk=1');
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
     expect(document.getElementById('status-banner')?.textContent ?? '').not.toContain("Map couldn't load");
-    const fetchMock = vi.mocked(globalThis.fetch);
+    const fetchMock = mapFetch;
     const probeCall = fetchMock.mock.calls.find((call) => String(call[0]).includes('map-probe='));
     expect(probeCall).toBeTruthy();
     expect(probeCall?.[1]).toMatchObject({ cache: 'no-store' });
@@ -649,7 +642,7 @@ describe('map pane when the chunk fails', () => {
     expect(sessionStorage.getItem(MAP_IMPORT_URL_KEY)).toContain('index-MAP.js');
     expect(sessionStorage.getItem(MAP_IMPORT_URL_KEY)).not.toContain('maplibre-vendor');
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
+    expect(mapFetch.mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
   });
 
   it('probes the failed dependency even when the reported entry URL is healthy', async () => {
@@ -677,7 +670,7 @@ describe('map pane when the chunk fails', () => {
     await init();
     await vi.waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
     expect(sessionStorage.getItem(MAP_IMPORT_RETRY_KEY)).toBe('1');
-    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
+    expect(mapFetch.mock.calls.some(([url]) => String(url).includes('maplibre-vendor-V.js?map-probe='))).toBe(true);
   });
 
   it('loads the build map entry when the stylesheet error is dispatched during insertion', async () => {
@@ -898,7 +891,7 @@ describe('map error footer stays on the map', () => {
     const { init, setAuthBanner } = await import('../src/main');
     await init();
     await vi.waitFor(() => {
-      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('map-probe='))).toBe(true);
+      expect(mapFetch.mock.calls.some(([url]) => String(url).includes('map-probe='))).toBe(true);
     });
     if (destination === 'auth') setAuthBanner(bannerAuthExpired(200));
     else document.getElementById(destination === 'Queue' ? 'tab-queue' : 'tab-iss')?.click();

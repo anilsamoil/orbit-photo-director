@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../../../../test/adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Manifest } from '../../../types';
@@ -155,7 +156,7 @@ describe('basemap', () => {
   it('hides the IR layer once the last good frame is past the 3 hour hold', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     const gate = { status: 200 };
-    vi.stubGlobal('fetch', vi.fn(async () => ({ status: gate.status })));
+    installAdapterTransport(vi.fn(async () => ({ status: gate.status })));
     const vendor = mounted();
     vendor.setCenter([-137, 0]);
     const host = document.createElement('div');
@@ -181,7 +182,7 @@ describe('basemap', () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     const waiters: Array<(value: { status: number; body: null }) => void> = [];
     let mode: 'ok' | 'hang' | 'miss' = 'ok';
-    vi.stubGlobal('fetch', vi.fn(() => {
+    installAdapterTransport(vi.fn(() => {
       if (mode === 'hang') {
         return new Promise((resolve) => {
           waiters.push(resolve);
@@ -215,7 +216,7 @@ describe('basemap', () => {
   it('replaces the previous satellite frame line while the next probe is pending', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
-    vi.stubGlobal('fetch', vi.fn(() => (
+    installAdapterTransport(vi.fn(() => (
       hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
     )));
     const vendor = mounted();
@@ -241,7 +242,7 @@ describe('basemap', () => {
     const urls: string[] = [];
     const signals: AbortSignal[] = [];
     const pending: Array<(value: { status: number; body: null }) => void> = [];
-    vi.stubGlobal('fetch', vi.fn((input: unknown, init?: RequestInit) => {
+    installAdapterTransport(vi.fn((input: unknown, init?: RequestInit) => {
       urls.push(String(input));
       if (init?.signal) signals.push(init.signal);
       return new Promise((resolve) => {
@@ -285,7 +286,7 @@ describe('basemap', () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     const pending: Array<{ signal: AbortSignal | undefined; resolve: (value: { status: number; body: null }) => void }> = [];
     let hang = false;
-    vi.stubGlobal('fetch', vi.fn((_input: unknown, init?: RequestInit) => {
+    installAdapterTransport(vi.fn((_input: unknown, init?: RequestInit) => {
       if (!hang) return Promise.resolve({ status: 200, body: null });
       return new Promise((resolve) => {
         pending.push({ signal: init?.signal ?? undefined, resolve });
@@ -324,7 +325,7 @@ describe('basemap', () => {
     const gate: { release: (value: { status: number; body: null }) => void } = {
       release: () => undefined,
     };
-    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+    installAdapterTransport(vi.fn(() => new Promise((resolve) => {
       gate.release = resolve;
     })));
     const vendor = mounted();
@@ -346,7 +347,7 @@ describe('basemap', () => {
   it('replaces a timed-out scan with the held frame, or feed unavailable when there is none', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
-    vi.stubGlobal('fetch', vi.fn(() => (
+    installAdapterTransport(vi.fn(() => (
       hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
     )));
     const vendor = mounted();
@@ -388,7 +389,7 @@ describe('basemap', () => {
 
   it('reports Meteosat unavailable on idle while a GIBS probe is still pending', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    installAdapterTransport(vi.fn(() => new Promise(() => undefined)));
     const vendor = mounted();
     vendor.setCenter([-137, 0]);
     const host = document.createElement('div');
@@ -405,7 +406,7 @@ describe('basemap', () => {
   it('clears the hold timer when IR turns off and arms it again for the displayed frame', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
-    vi.stubGlobal('fetch', vi.fn(() => (
+    installAdapterTransport(vi.fn(() => (
       hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
     )));
     const vendor = mounted();
@@ -432,7 +433,7 @@ describe('basemap', () => {
   it('marks a selected GIBS frame unavailable when the layer idles blank during a probe', async () => {
     vi.setSystemTime(new Date('2026-12-03T21:00:00Z'));
     let hang = false;
-    vi.stubGlobal('fetch', vi.fn(() => (
+    installAdapterTransport(vi.fn(() => (
       hang ? new Promise(() => undefined) : Promise.resolve({ status: 200, body: null })
     )));
     const vendor = mounted();

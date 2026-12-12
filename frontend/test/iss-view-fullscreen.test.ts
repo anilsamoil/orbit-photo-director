@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -523,7 +524,7 @@ describe('ISS fullscreen frame', () => {
       sources: [{ kind: 'schedule', url: 'https://example.org/launch', fetched_at: iso(1) }],
     });
     const body = await envelope(artifact([chance], { revision: 'r-stale', generated_at: iso(1) }));
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       return new Response(path.includes('launch/latest.json') ? JSON.stringify(body.pointer) : body.body);
     }));

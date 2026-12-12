@@ -32,8 +32,7 @@ export function createAppShellMatcher(denylist: readonly RegExp[]) {
  * the manifest route uses on a slow ISS link. Offline uses that shell.
  * The response is index.html for every app navigation, including /anil.
  */
-export function createAppShellHandler() {
-  return new Function('{ request }', `
+export const APP_SHELL_HANDLER_SOURCE = `
     var cacheName = 'opd-shell';
     var timeoutMs = 8000;
     var network = fetch(new Request('/', { cache: 'reload' })).then(function (response) {
@@ -52,5 +51,15 @@ export function createAppShellHandler() {
         return cached || response || fetch(request);
       });
     });
-  `) as (args: { request: Request }) => Promise<Response>;
+  `;
+
+export function createAppShellHandler(fetchImpl: typeof fetch = globalThis.fetch) {
+  const run = new Function('fetch', 'caches', 'Request', 'setTimeout', 'request', APP_SHELL_HANDLER_SOURCE) as (
+    fetchImpl: typeof fetch,
+    caches: CacheStorage,
+    requestType: typeof Request,
+    timer: typeof setTimeout,
+    request: Request,
+  ) => Promise<Response>;
+  return (args: { request: Request }) => run(fetchImpl, globalThis.caches, globalThis.Request, globalThis.setTimeout, args.request);
 }

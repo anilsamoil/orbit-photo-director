@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { tileTemplate } from '../src/host/tiles';
 import { createVendorMap, maplibreMapOptions, maplibreStyle } from '../src/map/adapters/maplibre';
 import type { StyleSpec } from '../src/map/map-core/layer-spec';
 import type { Hit, VendorMap } from '../src/map/map-core/vendor-map';
@@ -14,7 +15,7 @@ vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreM
 
 const STYLE: StyleSpec = {
   sources: {
-    'carto-dark': { type: 'raster', tiles: ['https://c/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 20, attribution: 'c' },
+    'carto-dark': { type: 'raster', tiles: [tileTemplate('esri-dark')], tileSize: 256, maxzoom: 20, attribution: 'c' },
     'iss-track': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
@@ -160,8 +161,8 @@ describe('layers and sources', () => {
     vendor.setGeoJson('targets', data);
     expect(map.sources.get('targets')?.setData).toHaveBeenCalledWith(data);
 
-    vendor.setRasterTiles('carto-dark', ['https://d/{z}/{x}/{y}.png']);
-    expect(map.tilesSetOn('carto-dark')).toEqual([['https://d/{z}/{x}/{y}.png']]);
+    vendor.setRasterTiles('carto-dark', [tileTemplate('esri-imagery')]);
+    expect(map.tilesSetOn('carto-dark')).toEqual([[tileTemplate('esri-imagery')]]);
 
     vendor.removeSource('targets');
     expect(vendor.hasSource('targets')).toBe(false);

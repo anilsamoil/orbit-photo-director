@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /** Jack's edit-a-target flow (2026-06-23).
  *
  *  Covers the inline edit form + the optimistic fresh-GET→apply→PUT pathway:
@@ -77,7 +78,7 @@ function mockGetThenPut(serverTargets: PersonalTarget[], putStatus = 200) {
     }
     return new Response('{}', { status: 200 });
   });
-  vi.stubGlobal('fetch', fetchMock);
+  installAdapterTransport(fetchMock);
   return { fetchMock, putBodies };
 }
 
@@ -165,7 +166,7 @@ describe('handleEdit — optimistic fresh-GET → apply → PUT', () => {
       }
       return new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const result = await _test.handleEdit(PROFILE, { ...t, lon: -99, name: 'Bad' });
     expect(result).not.toBe('ok');
@@ -181,7 +182,7 @@ describe('handleEdit — optimistic fresh-GET → apply → PUT', () => {
     saveProfile(createDefaultProfile(PROFILE)); // no additions
     mount(PROFILE);
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const result = await _test.handleEdit(PROFILE, makeTarget());
     expect(result).not.toBe('ok');
@@ -212,7 +213,7 @@ describe('inline edit form (DOM)', () => {
     saveProfile(addPersonalTarget(createDefaultProfile(PROFILE), t));
     mount(PROFILE);
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     _test.setEditingTargetId(t.id);
     // Re-render so the form mounts, then drive it.

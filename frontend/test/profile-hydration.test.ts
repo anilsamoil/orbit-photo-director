@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 6b — Profile pane API hydration tests.
  *
  *  Covers the one-shot GET that fires on Profile-pane render:
@@ -75,7 +76,7 @@ describe('getProfileTargets', () => {
   it('sends a same-origin session GET without a token to the right URL', async () => {
     localStorage.removeItem(TOKEN_KEY);
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ targets: [] }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect((await getProfileTargets(PROFILE)).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(`/api/browser/profiles/${PROFILE}/targets`, expect.objectContaining({ method: 'GET', credentials: 'same-origin' }));
   });
@@ -83,7 +84,7 @@ describe('getProfileTargets', () => {
   it('parses targets array out of the response body', async () => {
     const t1 = makeServerTarget('Server Alpha');
     const t2 = makeServerTarget('Server Beta');
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, targets: [t1, t2] }), { status: 200 }),
     ));
     const r = await getProfileTargets(PROFILE);
@@ -95,7 +96,7 @@ describe('getProfileTargets', () => {
   });
 
   it('rejects a missing targets field', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       // Some unexpected shape — body is {ok:true} but no targets.
       new Response(JSON.stringify({ ok: true }), { status: 200 }),
     ));
@@ -104,7 +105,7 @@ describe('getProfileTargets', () => {
   });
 
   it('reports http on 5xx', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     const r = await getProfileTargets(PROFILE);
@@ -116,7 +117,7 @@ describe('getProfileTargets', () => {
   });
 
   it('reports network on fetch throw', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('offline'); }));
     const r = await getProfileTargets(PROFILE);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toBe('network');
@@ -144,7 +145,7 @@ describe('hydratePersonalTargets', () => {
         removedCuratedUpdatedAt: '2026-09-27T00:00:00.000Z',
       }), { status: 200 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.hydratePersonalTargets(PROFILE);
     await vi.waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'PUT')).toBe(true);
@@ -166,7 +167,7 @@ describe('hydratePersonalTargets', () => {
         removedCuratedUpdatedAt: null,
       }), { status: 200 });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.hydratePersonalTargets(PROFILE);
     await vi.waitFor(() => {
       expect(fetchMock.mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === 'PUT')).toBe(true);
@@ -178,7 +179,7 @@ describe('hydratePersonalTargets', () => {
 
   it('adopts the server hide list onto a device that has not hidden anything', async () => {
     saveProfile(createDefaultProfile(PROFILE));
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({
         targets: [],
         removedCuratedIds: ['verify-mesa'],
@@ -196,7 +197,7 @@ describe('hydratePersonalTargets', () => {
       makeServerTarget('Server 2'),
       makeServerTarget('Server 3'),
     ];
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, targets: serverTargets }), { status: 200 }),
     ));
     // Mount section so the rerender side-effect has something to replace.
@@ -218,7 +219,7 @@ describe('hydratePersonalTargets', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ targets: [{ ...local[0], name: 'Older server Alpha' }, local[1], tuvalu] })),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     await _test.hydratePersonalTargets(PROFILE);
 
@@ -233,7 +234,7 @@ describe('hydratePersonalTargets', () => {
     const local = makeServerTarget('Unsynced local');
     const remote = makeServerTarget('Other device');
     saveProfile(addPersonalTarget(createDefaultProfile(PROFILE), local));
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ targets: [remote, remote] }))));
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({ targets: [remote, remote] }))));
     await _test.hydratePersonalTargets(PROFILE);
     expect(loadProfile(PROFILE)!.additions).toEqual([local, remote]);
   });
@@ -243,7 +244,7 @@ describe('hydratePersonalTargets', () => {
     session.account = { name: 'other', displayName: 'Other' };
     const foreign = { ...makeServerTarget('Foreign'), id: makePersonalTargetId('other') };
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ targets: [foreign] })));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.hydratePersonalTargets(PROFILE);
     expect(fetchMock).not.toHaveBeenCalled();
     session.account = { name: PROFILE, displayName: 'Jack' };
@@ -255,7 +256,7 @@ describe('hydratePersonalTargets', () => {
     saveProfile(createDefaultProfile(PROFILE));
     session.account = { name: PROFILE, displayName: 'Jack' };
     let resolve!: (r: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
+    installAdapterTransport(vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
     const hydrate = _test.hydratePersonalTargets(PROFILE);
     session.account = { name: 'other', displayName: 'Other' };
     resolve(new Response(JSON.stringify({ targets: [makeServerTarget('Jack server')] })));
@@ -267,7 +268,7 @@ describe('hydratePersonalTargets', () => {
     saveProfile(createDefaultProfile(PROFILE));
     let resolve!: (r: Response) => void;
     const fetchMock = vi.fn(() => new Promise<Response>((r) => { resolve = r; }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const first = _test.hydratePersonalTargets(PROFILE);
     const second = _test.hydratePersonalTargets(PROFILE);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -281,7 +282,7 @@ describe('hydratePersonalTargets', () => {
     const retained = makeServerTarget('Keep me');
     saveProfile({ ...createDefaultProfile(PROFILE), additions: [removed, retained] });
     let resolve!: (r: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
+    installAdapterTransport(vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
     const hydrate = _test.hydratePersonalTargets(PROFILE);
     saveProfile(removePersonalTarget(loadProfile(PROFILE)!, removed.id));
     resolve(new Response(JSON.stringify({ targets: [removed, retained] })));
@@ -297,7 +298,7 @@ describe('hydratePersonalTargets', () => {
     const fetchMock = vi.fn((_url: string, init?: RequestInit) => init?.method === 'DELETE'
       ? new Promise<Response>((r) => { resolveDelete = r; })
       : Promise.resolve(new Response(JSON.stringify({ targets: [removed, retained] }))));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const deleting = _test.handleDelete(PROFILE, removed);
     await _test.hydratePersonalTargets(PROFILE);
     expect(loadProfile(PROFILE)!.additions).toEqual([retained]);
@@ -322,7 +323,7 @@ describe('hydratePersonalTargets', () => {
     const before = localStorage.getItem(`opd-profile-${PROFILE}`);
     const revision = profileTargetRevision(PROFILE);
     let resolve!: (r: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
+    installAdapterTransport(vi.fn(() => new Promise<Response>((r) => { resolve = r; })));
     const hydrate = _test.hydratePersonalTargets(PROFILE);
     markProfileTargetsChanged(PROFILE); // Tab A receives confirmed DELETE.
     resetProfileTargetSyncForTests(); // Its module-local guard is not Tab B's.
@@ -338,7 +339,7 @@ describe('hydratePersonalTargets', () => {
     localStorage.removeItem(TOKEN_KEY);
     const targets = [makeServerTarget('Signed-in target')];
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ targets })));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await _test.hydratePersonalTargets(PROFILE);
     expect(loadProfile(PROFILE)!.additions).toEqual(targets);
     expect(fetchMock).toHaveBeenCalled();
@@ -346,7 +347,7 @@ describe('hydratePersonalTargets', () => {
 
   it('silently no-ops when the server returns 5xx', async () => {
     saveProfile(createDefaultProfile(PROFILE));
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'storage_unavailable' }), { status: 503 }),
     ));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -360,7 +361,7 @@ describe('hydratePersonalTargets', () => {
 
   it('silently no-ops when fetch throws (offline)', async () => {
     saveProfile(createDefaultProfile(PROFILE));
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('offline'); }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await _test.hydratePersonalTargets(PROFILE);
@@ -375,7 +376,7 @@ describe('hydratePersonalTargets', () => {
     const serverTargets = [makeServerTarget('Server 1')];
     let resolveFetch: (r: Response) => void = () => {};
     const pending = new Promise<Response>((resolve) => { resolveFetch = resolve; });
-    vi.stubGlobal('fetch', vi.fn(() => pending));
+    installAdapterTransport(vi.fn(() => pending));
 
     const hydrate = _test.hydratePersonalTargets(PROFILE);
 
@@ -408,7 +409,7 @@ describe('buildCrudSection hydration wiring', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true, targets: serverTargets }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     const body = document.getElementById('profile-body')!;
     body.appendChild(buildCrudSection(PROFILE));
@@ -434,7 +435,7 @@ describe('buildCrudSection hydration wiring', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ targets: [], entries: [] }), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     document.getElementById('profile-body')!.appendChild(buildCrudSection(PROFILE));
     await new Promise((r) => setTimeout(r, 0));
@@ -447,7 +448,7 @@ describe('buildCrudSection hydration wiring', () => {
   });
 
   it('credits the exact Tuvalu point separately from generic OSM geocoding', () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
+    installAdapterTransport(vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
     saveProfile(createDefaultProfile(PROFILE));
     const section = buildCrudSection(PROFILE);
     expect(section.querySelector('#profile-add-search-attribution')?.textContent).toContain('Geoscience Australia');

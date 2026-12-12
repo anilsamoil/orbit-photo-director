@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /**
  * Integration tests for main.ts orchestration: boot order, transactional
  * refresh, !isOnline guard, offline-banner branches, pending-sync badge.
@@ -210,7 +211,7 @@ beforeEach(async () => {
     return id;
   });
   restoreIntervalSpy = () => intervalSpy.mockRestore();
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
+  installAdapterTransport(vi.fn(async () => new Response('{"targets":[],"entries":[]}')));
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 
@@ -748,7 +749,7 @@ describe('main.ts: hide-from-card (v3)', () => {
     const hiding = handleHideAction(buildPass({ target_id: removed.id, target_name: removed.name }));
     expect(p.loadProfile('anil')!.additions).toEqual([other]);
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ targets: [removed, other] })));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await hydratePersonalTargets('anil');
     expect(fetchMock).not.toHaveBeenCalled();
     const later = { ...other, id: 'personal:anil:later', name: 'Added while waiting' };
@@ -1198,7 +1199,7 @@ describe('main.ts: common launch lane', () => {
       path: `launch/catalog/v/${body.revision}.json`,
       sha256,
     };
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
       const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname;
       const payload = path === '/launch/catalog/latest.json' ? JSON.stringify(pointer) : text;
       if (path !== '/launch/catalog/latest.json' && path !== `/${pointer.path}`) return new Response('missing', { status: 404 });
@@ -1399,7 +1400,7 @@ describe('main.ts: expired session banner holds through the countdown', () => {
     vi.mocked(manifestModule.fetchTrack).mockResolvedValue(buildTrack());
     const aurora = await import('../src/aurora');
     vi.mocked(aurora.fetchKpData).mockResolvedValue(null);
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    installAdapterTransport(vi.fn(async (url: string) => {
       const target = String(url);
       if (target.includes('/__opd_probe')) return new Response(null, { status: 204 });
       if (target.includes('/api/app')) {
@@ -1487,7 +1488,7 @@ it('requires an uncached probe to confirm recovery even when the manifest is fre
   vi.mocked(aurora.fetchKpData).mockResolvedValue(null);
   const probes: string[] = [];
   let reachable = false;
-  vi.stubGlobal('fetch', async (url: string) => {
+  installAdapterTransport(async (url: string) => {
     if (!url.startsWith('/__opd_probe?')) return new Response(null, { status: 404 });
     probes.push(url);
     if (!reachable) throw new TypeError('Connection lost');
@@ -1532,7 +1533,7 @@ describe('main.ts: online roster link verification', () => {
     const network = {
       granted: true, connected: true, manifestStatus: 200, dropManifestBody: false, requests: [] as string[],
     };
-    vi.stubGlobal('fetch', async (url: string) => {
+    installAdapterTransport(async (url: string) => {
       network.requests.push(url);
       if (!network.connected) throw new TypeError('Failed to fetch');
       if (url === '/api/browser/session') {

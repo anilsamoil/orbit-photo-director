@@ -6,6 +6,11 @@
  * refreshes every 60s. The map view is loaded lazily when the user toggles to it.
  */
 
+import './host/install-browser';
+import { bundledMapRecovery, devSourcePath } from './map-retry-mode';
+
+export { bundledMapRecovery, devSourcePath };
+import { hostRequest, installedHost } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
@@ -27,13 +32,13 @@ import {
   bannerWithLaunchesOverlay,
   bannerWithTleOverlay,
 } from './banner';
-import { buildPayload, drainQueue, postCalib, queuedCalibCount } from './calib';
+import { buildPayload, drainQueue, postCalib } from './calib';
 import type { BannerState } from './banner';
 import { liveIssNow } from './iss';
 import { createPollScheduler, isOnline, type PollScheduler } from './network-status';
 import { DEFAULT_DISTANCE_THRESHOLD_KM, filterPassesByDistance, filterRemovedCurated } from './pass-filter';
 import { emptyQueueHint, EMPTY_HINT_THRESHOLD_MIN } from './empty-hint';
-import { NetworkTransportError, probeConnectivity } from './network-probe';
+import { NetworkTransportError } from './network-probe';
 import { buildIcs } from './ics';
 import { shareOrDownloadIcs } from './calendar-share';
 import { clearShotlist, isInShotlist, nextSequence, pruneExpired, shotlistCount, toggleShotlist } from './shotlist';
@@ -213,7 +218,7 @@ function setAuthBanner(state: BannerState): void {
 async function isAccessSessionExpired(): Promise<boolean> {
   accessProbeUnknown = false;
   try {
-    const r = await fetch(ACCESS_REAUTH_PATH, {
+    const r = await hostRequest(ACCESS_REAUTH_PATH, {
       method: 'GET',
       redirect: 'manual',
       cache: 'no-store',
@@ -258,7 +263,7 @@ function onRosterProfile(): boolean {
 function updatePendingSyncBadge(): void {
   const el = document.getElementById('pending-sync-badge');
   if (!el) return;
-  const n = onRosterProfile() ? 0 : queuedCalibCount();
+  const n = onRosterProfile() ? 0 : installedHost().outbox.count();
   if (n === 0) {
     el.hidden = true;
     el.textContent = '';
@@ -353,7 +358,7 @@ async function doRefresh(): Promise<void> {
     // the service worker can still serve that manifest from cache.
     const ageMin = (Date.now() - Date.parse(manifest.generated_at)) / 60_000;
     const needsProbe = currentlyOffline || (Number.isFinite(ageMin) && ageMin >= EMPTY_HINT_THRESHOLD_MIN);
-    const connected = !needsProbe || await probeConnectivity();
+    const connected = !needsProbe || await installedHost().probe();
     currentlyOffline = !connected || !isOnline();
 
     // Persist atomically AFTER all artifacts loaded successfully — but ONLY
@@ -1779,13 +1784,12 @@ async function ensureMapLibreStyles(): Promise<void> {
   await loadStylesheet(MAP_STYLESHEET_URL);
 }
 
-async function loadMapModule(): Promise<typeof import('./map')> {
+export async function loadMapModule(): Promise<typeof import('./map')> {
   const nonce = new URL(window.location.href).searchParams.get('map-retry');
   if (!nonce) return importMap();
   const script = await readMapModuleUrl();
-  if (!script) {
-    // Development has no bundled graph or persistent failed hashed modules.
-    if (import.meta.env.DEV) return importMap();
+  if (!script || !bundledMapRecovery(import.meta.env.DEV, script)) {
+    if (import.meta.env.DEV || (script != null && devSourcePath(script))) return importMap();
     throw new Error('map module identity is unavailable');
   }
   await ensureMapLibreStyles();
@@ -2199,6 +2203,7 @@ if (typeof document !== 'undefined' && import.meta.env.MODE !== 'test') {
 }
 
 export {
+  isAccessSessionExpired,
   init,
   refresh,
   rerenderCountdowns,

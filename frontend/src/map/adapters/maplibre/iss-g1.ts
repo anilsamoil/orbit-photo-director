@@ -9,8 +9,8 @@ import {
 import type { SkySpecification } from '@maplibre/maplibre-gl-style-spec';
 
 import {
-  BLACK_MARBLE_2016_TEMPLATE,
-  BLUE_MARBLE_TEMPLATE,
+  blackMarbleTemplate,
+  blueMarbleTemplate,
   compositeRgba,
   fillTileUrl,
 } from '../../../iss-g1/lighting';
@@ -110,8 +110,8 @@ export function registerIssLighting(subsolar: Subsolar): void {
     try {
       if (signal.aborted) throw new DOMException('The lighting tile was cancelled', 'AbortError');
       const [day, night] = await Promise.all([
-        fetchRgba(fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y), signal),
-        fetchRgba(fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y), signal),
+        fetchRgba(fillTileUrl(blueMarbleTemplate(), z, x, y), signal),
+        fetchRgba(fillTileUrl(blackMarbleTemplate(), z, x, y), signal),
       ]);
       if (day.width !== night.width || day.height !== night.height || day.width !== 256) {
         throw new Error(`NASA tile size ${day.width}x${day.height} / ${night.width}x${night.height}`);

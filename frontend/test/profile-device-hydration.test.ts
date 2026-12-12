@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonalTarget } from '../src/profile';
 import type { LogEntry } from '../src/log';
@@ -27,7 +28,7 @@ beforeEach(() => {
   logReads = 0;
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+  installAdapterTransport(vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/browser/session') {
       return new Response(JSON.stringify({ ok: true, profile: { name: 'josh', displayName: 'Josh' } }));
     }

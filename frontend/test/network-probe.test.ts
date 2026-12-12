@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /** Tests for network-probe.ts — the cache-busting connectivity probe that
  *  disambiguates "offline (LOS)" from "generator slow" when data is stale.
  *
@@ -7,7 +8,7 @@
  *  and the cache-buster + no-store request shape. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PROBE_PATH, probeConnectivity } from '../src/network-probe';
+import { PROBE_PATH, probeConnectivity, probeTargetUrl } from '../src/network-probe';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -16,23 +17,23 @@ afterEach(() => {
 
 describe('probeConnectivity', () => {
   it('returns true when the fetch resolves with a real status (online)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 200 }));
-    expect(await probeConnectivity('/manifest.json')).toBe(true);
+    installAdapterTransport(vi.fn().mockResolvedValue({ status: 200 }));
+    expect(await probeConnectivity(PROBE_PATH)).toBe(true);
   });
 
   it('treats any real HTTP status as reachable, even 404/5xx', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 503 }));
-    expect(await probeConnectivity('/manifest.json')).toBe(true);
+    installAdapterTransport(vi.fn().mockResolvedValue({ status: 503 }));
+    expect(await probeConnectivity(PROBE_PATH)).toBe(true);
   });
 
   it('returns false when the fetch rejects (network down / offline)', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    expect(await probeConnectivity('/manifest.json')).toBe(false);
+    installAdapterTransport(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    expect(await probeConnectivity(PROBE_PATH)).toBe(false);
   });
 
   it('appends a cache-busting _probe query and requests cache:no-store', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await probeConnectivity();
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toMatch(/^\/__opd_probe\?_probe=\d+$/);
@@ -52,9 +53,11 @@ describe('probeConnectivity', () => {
 
   it('uses & as the separator when the URL already has a query', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
-    vi.stubGlobal('fetch', fetchMock);
-    await probeConnectivity('/x?a=1');
-    expect(fetchMock.mock.calls[0][0]).toMatch(/^\/x\?a=1&_probe=\d+$/);
+    installAdapterTransport(fetchMock);
+    expect(await probeConnectivity(`${PROBE_PATH}?ready=1`)).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(probeTargetUrl(`${PROBE_PATH}?ready=1`, 17)).toBe(`${PROBE_PATH}?ready=1&_probe=17`);
+    expect(probeTargetUrl(PROBE_PATH, 17)).toBe(`${PROBE_PATH}?_probe=17`);
   });
 
   it('returns false when the probe times out (abort fires)', async () => {
@@ -66,7 +69,7 @@ describe('probeConnectivity', () => {
         );
       }),
     );
-    vi.stubGlobal('fetch', fetchMock);
-    expect(await probeConnectivity('/manifest.json', 30)).toBe(false);
+    installAdapterTransport(fetchMock);
+    expect(await probeConnectivity(PROBE_PATH, 30)).toBe(false);
   });
 });

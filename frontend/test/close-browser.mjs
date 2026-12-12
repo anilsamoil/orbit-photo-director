@@ -40,8 +40,10 @@ function whenExited(child) {
   });
 }
 
-function releaseStdio(child) {
-  for (const stream of child.stdio ?? []) stream?.destroy?.();
+function releaseOutput(child) {
+  const streams = child.stdio ?? [];
+  streams[1]?.destroy?.();
+  streams[2]?.destroy?.();
 }
 
 function begin(work) {
@@ -59,15 +61,16 @@ function beginClientClose(browser) {
 }
 
 async function graceful(session) {
-  const client = beginClientClose(session.browser);
   const server = session.server;
   const child = server?.process?.();
   if (child) {
+    beginClientClose(session.browser);
     if (typeof server.close === 'function') begin(() => server.close());
     const status = await whenExited(child);
-    releaseStdio(child);
+    releaseOutput(child);
     return status;
   }
+  const client = beginClientClose(session.browser);
   if (server && typeof server.close === 'function') {
     await Promise.all([client, Promise.resolve().then(() => server.close())]);
     return 'closed';

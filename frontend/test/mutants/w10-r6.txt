@@ -1,0 +1,191 @@
+W-10 r6 mutant run. Each patch is git-apply-able on the head that contains this log. The command went red, the patch was reversed, and the same command went green. Clean blob hashes are git hash-object of those files at that head.
+
+## unclassified path guard
+file: frontend/src/host/browser.ts
+clean: 981994295e3466b4220a0b71b16bb9b451c11b8f
+command: bun run test test/host-boundary.test.ts -t "unclassified path" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:172 await expect((async () => installedHost().request('/api/not-listed'))()).rejects.toThrow(/unclassified path/)
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 9819942..c9d96bc 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -158,7 +158,6 @@ function createBrowserHost(): Host {
+   capabilities: new Set(['plans.v1', 'tiles.v1']),
+   request(path, init) {
+     const route = classifyRequest(path, init?.method ?? 'GET');
+-    if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
+     return adapterState().current(path, init) as Promise<Response>;
+   },
+   online(): boolean {
+## host.kind guard
+file: frontend/src/host/facade.ts
+clean: afa7ff0f4f2fb3c7a74487dcf44aa3fb862e6020
+command: bun run test test/host-boundary.test.ts -t "kind read" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:255 expect(() => host.kind).toThrow(/outside the seam/)
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/facade.ts b/frontend/src/host/facade.ts
+index afa7ff0..5540fbe 100644
+--- a/frontend/src/host/facade.ts
++++ b/frontend/src/host/facade.ts
+@@ -39,7 +39,6 @@ const PORT_FIELDS = new Set<string>(['request', 'online', 'probe', 'snapshot', '
+ function seamHost(host: Host | HostPort): HostPort {
+   return new Proxy(host, {
+     get(target, prop, receiver) {
+-      if (prop === 'kind') throw new Error('host.kind is read outside the seam');
+       if (typeof prop === 'symbol' || !PORT_FIELDS.has(prop)) return undefined;
+       return Reflect.get(target, prop, receiver);
+     },
+## catalogue tile guard
+Removes the throw inside assertCatalogueTiles. The three call sites are separate tests, so each assertion is reported.
+file: frontend/src/host/tiles.ts
+clean: 567ffce8642b996a6eed0badf361a097f1479441
+command: bun run test test/host-boundary.test.ts -t "raw tile template|quadkey|bbox" --reporter=verbose
+failing assertions:
+  test/host-boundary.test.ts:188 expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: foreign, tileSize: 256 })).toThrow(/outside the catalogue/)
+  test/host-boundary.test.ts:194 expect(() => vendor.setRasterTiles('carto-dark', ['https://tiles.example/{z}/{x}/{y}.png'])).toThrow(/outside the catalogue/)
+  test/host-boundary.test.ts:203 expect(() => maplibreStyle({ sources: { 'carto-dark': { type: 'raster', tiles: foreign, tileSize: 256 } }, layers: [] })).toThrow(/outside the catalogue/)
+red: exit 1
+Tests  5 failed | 10 skipped (15)
+green: exit 0
+Tests  5 passed | 10 skipped (15)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 567ffce..4d7b0fd 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -81,7 +81,6 @@ export function assertCatalogueTiles(tiles: readonly string[]): void {
+     if (!VENDOR_TILE_TOKEN.test(tile)) continue;
+     const body = catalogueBody(tile);
+     const known = TILE_LAYERS.some((layer) => layer.upstream === body || templateAgrees(layer.upstream, body));
+-    if (!known) throw new Error(`tile template outside the catalogue: ${tile}`);
+   }
+ }
+ 
+## 1 dev Retry stays on the lazy import
+file: frontend/src/main.ts
+clean: c086eb8c59db24e0251aa920765a78c4d50a6448
+command: bun run test test/host-request-contract.test.ts -t "lazy import" --reporter=verbose
+failing assertion: test/host-request-contract.test.ts:492 const loaded = await loadMapModule()
+red: exit 1
+Tests  1 failed | 11 skipped (12)
+green: exit 0
+Tests  1 passed | 11 skipped (12)
+patch:
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+index c086eb8..92df284 100644
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -1796,7 +1796,6 @@ export async function loadMapModule(): Promise<typeof import('./map')> {
+   // Vite's dev graph is /src/*.ts. Bundled recovery would ask the host for that
+   // shell and the guard would refuse it. The live import is the dev Retry.
+   if (!script || devModuleUrl(script)) {
+-    if (import.meta.env.DEV) return importMap();
+     throw new Error('map module identity is unavailable');
+   }
+   await ensureMapLibreStyles();
+## 2 quadkey and bbox templates
+file: frontend/src/host/tiles.ts
+clean: 567ffce8642b996a6eed0badf361a097f1479441
+command: bun run test test/host-boundary.test.ts -t "quadkey" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:213 expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: quadkey, tileSize: 256 })).toThrow(/outside the catalogue/)
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 567ffce..10d583e 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -64,7 +64,7 @@ export function templateAgrees(template: string, upstream: string): boolean {
+   return new RegExp(`^${pattern}$`).test(upstream);
+ }
+ 
+-const VENDOR_TILE_TOKEN = /\{(?:prefix|z|x|y|ratio|quadkey|bbox-epsg-3857)\}/;
++const VENDOR_TILE_TOKEN = /\{[zxy]\}/;
+ 
+ function catalogueBody(tile: string): string {
+   const query = tile.indexOf('?');
+## 4 recorder survives reinstall
+Drops the saved adapter state, so a re-evaluated module captures fetch again and the recorder is gone.
+file: frontend/src/host/browser.ts
+clean: 981994295e3466b4220a0b71b16bb9b451c11b8f
+command: bun run test test/host-boundary.test.ts -t "recorder after the host" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:247 await facade.hostRequest('/manifest.json')
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 9819942..5a53685 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -30,7 +30,6 @@ type AdapterState = { native: Transport; current: Transport };
+ function adapterState(): AdapterState {
+   const holder = globalThis as Record<symbol, AdapterState | undefined>;
+   const existing = holder[ADAPTER_STATE];
+-  if (existing) return existing;
+   const owner = typeof window !== 'undefined' ? window : globalThis;
+   const savedFetch = globalThis.fetch;
+   const native: Transport = (input, init) => Reflect.apply(savedFetch, owner, [input, init]) as Promise<unknown>;
+## 5a probe query is only on the probe route
+file: frontend/src/host/routes.ts
+clean: a781c119301b61bb344ecd3ab3966d3e977d1022
+command: bun run test test/host-boundary.test.ts -t "classifies the website" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:111 expect(classifyRequest('/assets/map.js?map-retry=11&_probe=1', 'GET')).toBeNull()
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/routes.ts b/frontend/src/host/routes.ts
+index a781c11..61dea08 100644
+--- a/frontend/src/host/routes.ts
++++ b/frontend/src/host/routes.ts
+@@ -164,8 +164,8 @@ function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
+   const keys = pairs.map(([key]) => key);
+   if (new Set(keys).size !== keys.length) return false;
+   return pairs.every(([key, value]) => {
+-    if (!row.query.includes(key)) return false;
+     if (key === '_probe') return /^\d{1,20}$/.test(value);
++    if (!row.query.includes(key)) return false;
+     if (key === 'map-probe' || key === 'map-retry') return NONCE.test(value);
+     if (key === 'map-chunk') return value === '1';
+     return true;
+## 5b catalog fixtures use the page origin
+file: frontend/src/host/routes.ts
+clean: a781c119301b61bb344ecd3ab3966d3e977d1022
+command: bun run test test/host-boundary.test.ts -t "classifies the website" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:113 expect(classifyRequest('http://127.0.0.1:9/label-catalog.json', 'GET')).toBeNull()
+red: exit 1
+Tests  1 failed | 14 skipped (15)
+green: exit 0
+Tests  1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/host/routes.ts b/frontend/src/host/routes.ts
+index a781c11..4d1f48b 100644
+--- a/frontend/src/host/routes.ts
++++ b/frontend/src/host/routes.ts
+@@ -100,7 +100,11 @@ function rawRequest(input: string): { pathname: string; search: string } | null
+     } catch {
+       return null;
+     }
+-    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) return null;
++    if (parsed.origin.toLowerCase() !== pageOrigin().toLowerCase()) {
++      const catalog = /\/label-catalog(?:-towns)?\.json$/.test(parsed.pathname);
++      const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
++      if (!catalog || !loopback) return null;
++    }
+     const rest = input.slice(scheme[0].length + 2);
+     const slash = rest.indexOf('/');
+     const queryAt = rest.indexOf('?');

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /**
  * Tests for tile-precache.ts (V4-P2 from Chris's 2026-05-05 feedback).
  *
@@ -259,7 +260,7 @@ describe('precacheWorldBaseTiles', () => {
   beforeEach(() => {
     _resetPrecacheInflightForTest();
     fetchSpy = vi.fn().mockImplementation(() => Promise.resolve(new Response('', { status: 200 })));
-    vi.stubGlobal('fetch', fetchSpy);
+    installAdapterTransport(fetchSpy);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -303,7 +304,7 @@ describe('precacheTilesForTargets', () => {
     fetchSpy = vi.fn().mockImplementation(
       () => Promise.resolve(new Response('', { status: 200 })),
     );
-    vi.stubGlobal('fetch', fetchSpy);
+    installAdapterTransport(fetchSpy);
   });
 
   afterEach(() => {
@@ -422,7 +423,7 @@ describe('ISS static marbles', () => {
     expect(urls[1]).toContain('VIIRS_Black_Marble/default/2016-01-01');
     expect(buildIssStaticUrls(3)).toHaveLength(170);
     const fetchSpy = vi.fn().mockImplementation(() => Promise.resolve(new Response('', { status: 200 })));
-    vi.stubGlobal('fetch', fetchSpy);
+    installAdapterTransport(fetchSpy);
     _resetPrecacheInflightForTest();
     precacheIssStaticTiles(() => false, 1);
     expect(fetchSpy).not.toHaveBeenCalled();

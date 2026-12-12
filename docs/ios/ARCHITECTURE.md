@@ -95,6 +95,8 @@ export interface Host {
 
 Members marked `?` exist only on the `ios` host. Web code checks `capabilities`, never `kind`.
 
+The test runtime guard is the boundary. It records every `fetch`, XHR, socket, beacon, or `importScripts` that is not the installed adapter's own transport, including when the caller catches the throw. Provider calls are allowed only when the parsed URL host is exactly the provider host. A static lint for the `fetch` and `XMLHttpRequest` identifiers is a backstop only. It does not see computed property access or a dynamic `import()`.
+
 The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has two cases: `public` with the selected baseline version, and `account` with the selected verified account snapshot version. Read it from native state for the committed bundled document. Bind the descriptor, the snapshot read and the local artifact routes to the same document scope. Native starts a new document when switching between public and account scope.
 
 ### What each member does on each host
@@ -116,7 +118,7 @@ The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has 
 | --- | --- | --- |
 | `/manifest.json`, `/v/<version>/*` | plan | From the same serving snapshot as `host.snapshot.read()`. While the public baseline serves, only its manifest and indexed artifact paths resolve. After account snapshot activation, only that account's installed plan and granted artifacts resolve. |
 | `/launch/latest.json`, `/launch/v/*`, `/launch/catalog/*` | published | Verified stored pointers, bodies and [schedule evidence](#launch-schedule-evidence), refreshed independently of the account manifest. Apply the selected feed and validity rules in [Alerts](#alerts) before scheduling. |
-| `/hazards/v1/*` | published | Network; last good copy, marked stale, when offline |
+| `/hazards/v2/*` | published | Network; last good copy, marked stale, when offline |
 | `/lightning/latest.json` | live | Network only. It is stale after eight minutes by design. |
 | `/api/browser/session` | identity | The serving account snapshot's validated answer from `/d/session`, refreshed by sync. The public baseline uses the local startup descriptor. The route is unavailable in a public document. |
 | `/api/log` POST | outbox | Not called. `calib.ts` uses `host.outbox` when the capability exists. |

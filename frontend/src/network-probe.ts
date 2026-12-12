@@ -22,6 +22,8 @@
  *    - Online it returns a real HTTP response (the static host 404s it), so any
  *      status > 0 means reachable. Offline the fetch rejects.
  */
+import { hostRequest } from './host/facade';
+
 export const PROBE_PATH = '/__opd_probe';
 
 export class NetworkTransportError extends Error {
@@ -31,12 +33,16 @@ export class NetworkTransportError extends Error {
   }
 }
 
+export function probeTargetUrl(probePath: string, nowMs: number): string {
+  const sep = probePath.includes('?') ? '&' : '?';
+  return `${probePath}${sep}_probe=${nowMs}`;
+}
+
 export async function probeConnectivity(
   probePath: string = PROBE_PATH,
   timeoutMs = 3000,
 ): Promise<boolean> {
-  const sep = probePath.includes('?') ? '&' : '?';
-  const url = `${probePath}${sep}_probe=${Date.now()}`;
+  const url = probeTargetUrl(probePath, Date.now());
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -44,7 +50,7 @@ export async function probeConnectivity(
     // suspenders against any intermediary. Any real HTTP response (even 404)
     // means the network is reachable — only a network error / timeout / abort
     // counts as offline.
-    const resp = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    const resp = await hostRequest(url, { cache: 'no-store', signal: controller.signal });
     return resp.status > 0;
   } catch {
     return false;

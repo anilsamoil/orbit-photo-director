@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MALFORMED_TLE_MESSAGE,
@@ -153,7 +154,7 @@ describe('resolveTimestampToIssPosition', () => {
   });
 
   it('shows the out-of-date message when every TLE is too old to propagate', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => {
+    installAdapterTransport(vi.fn(async () => {
       throw new Error('celestrak blocked');
     }));
     document.body.innerHTML = `
