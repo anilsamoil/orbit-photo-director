@@ -7,6 +7,7 @@
  */
 
 import { buildPayload, getToken, postCalib } from './calib';
+import { hostKind } from './host/catalogue';
 import { formatUtcLabel } from './countdown';
 import type { CalibPayload } from './types';
 import { getAccountProfile } from './profile-session';
@@ -17,9 +18,27 @@ export interface LogEntry {
   pass_time: string;
   action: 'shoot' | 'skip' | 'rate';
   score_at_time?: number;
+  score_provenance?: string;
   rating?: number;
   observed_obstruction?: string;
   received_at?: string;
+}
+
+export function permittedScoreProvenance(_value: string | undefined): boolean {
+  return false;
+}
+
+function historicalScoreVisible(row: { score_at_time?: number; score_provenance?: string }): boolean {
+  if (row.score_at_time === undefined) return false;
+  if (hostKind() !== 'ios') return true;
+  return permittedScoreProvenance(row.score_provenance);
+}
+
+function withoutUnverifiedScore<T extends { score_at_time?: number; score_provenance?: string }>(row: T): T {
+  if (hostKind() !== 'ios' || permittedScoreProvenance(row.score_provenance)) return row;
+  const next = { ...row };
+  delete next.score_at_time;
+  return next;
 }
 
 export interface MergedRow {
@@ -28,6 +47,7 @@ export interface MergedRow {
   pass_time: string;
   action: 'shoot' | 'skip';
   score_at_time?: number;
+  score_provenance?: string;
   rating?: number;
   observed_obstruction?: string;
   received_at?: string;
@@ -96,7 +116,7 @@ export async function fetchLogResult(
       if (!Array.isArray(body?.entries) || !body.entries.every((entry) => entry
         && typeof entry.target_id === 'string' && typeof entry.pass_time === 'string'
         && ['shoot', 'skip', 'rate'].includes(entry.action))) return { ok: false, reason: 'unavailable' };
-      return { ok: true, entries: body.entries };
+      return { ok: true, entries: body.entries.map((entry) => withoutUnverifiedScore(entry)) };
     } catch {
       return { ok: false, reason: 'unavailable' };
     }
@@ -122,7 +142,8 @@ export function mergeLogEntries(entries: LogEntry[], names: ReadonlyMap<string, 
           target_name: logTargetName(e, names),
           pass_time: e.pass_time,
           action: e.action,
-          score_at_time: e.score_at_time,
+          score_at_time: withoutUnverifiedScore(e).score_at_time,
+          score_provenance: e.score_provenance,
           received_at: e.received_at,
         });
       }
@@ -204,8 +225,8 @@ function renderRow(row: MergedRow, onRate: (row: MergedRow) => void): HTMLElemen
   const meta = document.createElement('div');
   meta.className = 'row-meta';
   meta.appendChild(span(formatUtcLabel(row.pass_time)));
-  if (row.score_at_time !== undefined) {
-    meta.appendChild(span(`score ${Math.round(row.score_at_time)}`));
+  if (historicalScoreVisible(row)) {
+    meta.appendChild(span(`score ${Math.round(row.score_at_time ?? 0)}`));
   }
   if (row.observed_obstruction) {
     meta.appendChild(span(`observed: ${row.observed_obstruction}`));
@@ -247,8 +268,13 @@ function span(text: string): HTMLElement {
 /** Open the rating modal. Returns a promise that resolves when the user
  *  submits OR cancels. On submit, posts a Rate event and resolves true.
  */
+export function ratingPayload(row: MergedRow): CalibPayload {
+  const ratedScore = historicalScoreVisible(row) ? row.score_at_time ?? 0 : undefined;
+  return buildPayload('rate', row.target_id, row.pass_time, ratedScore, row.target_name);
+}
+
 export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
-  const initialPayload = buildPayload('rate', row.target_id, row.pass_time, row.score_at_time ?? 0, row.target_name);
+  const initialPayload = ratingPayload(row);
   return new Promise((resolve) => {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -260,7 +286,9 @@ export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
     h3.textContent = `Rate this shoot: ${row.target_name}`;
     const metaP = document.createElement('p');
     metaP.className = 'modal-meta';
-    metaP.textContent = `Pass at ${formatUtcLabel(row.pass_time)} · predicted score ${Math.round(row.score_at_time ?? 0)}`;
+    metaP.textContent = historicalScoreVisible(row)
+      ? `Pass at ${formatUtcLabel(row.pass_time)} · predicted score ${Math.round(row.score_at_time ?? 0)}`
+      : `Pass at ${formatUtcLabel(row.pass_time)}`;
 
     const ratingLabel = document.createElement('label');
     ratingLabel.textContent = 'Image quality (1-5)';
@@ -312,7 +340,7 @@ export function openRateModal(row: MergedRow, baseUrl = ''): Promise<boolean> {
     submit.type = 'button';
     submit.textContent = 'Save';
     submit.addEventListener('click', async () => {
-      if (initialPayload.profile !== buildPayload('rate', row.target_id, row.pass_time, row.score_at_time ?? 0, row.target_name).profile) {
+      if (initialPayload.profile !== ratingPayload(row).profile) {
         submit.disabled = true;
         submit.textContent = 'Profile changed — close and reopen this rating';
         return;

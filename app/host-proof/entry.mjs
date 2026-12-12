@@ -1,5 +1,5 @@
 import fixture from 'virtual:g1-fixture';
-import { createProof, TAB_STORAGE_KEY, waitFor, withDeadline } from './probes.mjs';
+import { ACCOUNT_PATH, accountEvidence, accountResponse, createProof, TAB_STORAGE_KEY, waitFor, withDeadline } from './probes.mjs';
 
 const rawFetch = globalThis.fetch.bind(globalThis);
 const tile = Uint8Array.from(atob(fixture.tile), (character) => character.charCodeAt(0));
@@ -9,10 +9,12 @@ const offline = {
   policy: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content ?? null,
   serviceWorkerControlled: null,
   fixtureResponses: 0, deniedFetches: 0, blockedResources: 0,
+  accountRequest: null,
 };
 const local = new URL(location.href);
 const renderersEnabled = globalThis.__opdG1RenderersDisabled !== true;
 const proof = createProof({ rawFetch, tile, workers, localTiles, offline, fixture, renderersEnabled });
+proof.expectsAccountPlan = local.protocol === 'capacitor:' || Boolean(globalThis.Capacitor);
 window.__opdG1 = proof;
 
 async function fixtureFetch(input, init) {
@@ -24,7 +26,9 @@ async function fixtureFetch(input, init) {
     const body = fixture.files[url.pathname];
     if (Object.hasOwn(fixture.files, url.pathname)) {
       offline.fixtureResponses++;
-      return new Response(body, { headers: { 'content-type': 'application/json' } });
+      const response = new Response(body, { headers: { 'content-type': 'application/json' } });
+      if (url.pathname === ACCOUNT_PATH) offline.accountRequest = await accountResponse(method, url, response);
+      return response;
     }
     if (/^\/(assets|fonts|glyphs)\//.test(url.pathname) || url.pathname === '/ne_110m_coastline.geojson') {
       return rawFetch(input, init);
@@ -103,19 +107,30 @@ proof.fixtureReady = withDeadline(async () => {
     const active = main.getCurrentManifest();
     return active?.version === 'g1-fixture' && active;
   }, 'active fixture plan');
-  const card = await waitFor(() => {
-    const name = document.querySelector('#cards [data-target-id="g1-synthetic"] .card-name')?.textContent;
+  let accountPlan;
+  if (proof.expectsAccountPlan) {
+    await waitFor(() => offline.accountRequest, 'private account plan request');
+    await waitFor(() => {
+      const plan = accountEvidence(offline.accountRequest, manifest, document);
+      return plan.queueCard === 'Account proof target' && plan.upcomingCard === 'Account later target';
+    }, 'fixture queue and upcoming cards');
+    accountPlan = accountEvidence(offline.accountRequest, manifest, document);
+    if (accountPlan.laterInQueue) throw new Error('later account row is in Queue');
+    if (accountPlan.digest !== accountPlan.expectedDigest) throw new Error('private plan digest does not match the descriptor');
+  }
+  const queueCard = accountPlan?.queueCard ?? await waitFor(() => {
+    const name = document.querySelector('#cards .card-name')?.textContent;
     return name === 'Synthetic proof target' && name;
-  }, 'fixture queue card');
+  }, 'website fixture queue card');
   proof.fixtureEvidence = {
     version: manifest.version,
     generatedAt: manifest.generated_at,
     trackSHA256: manifest.artifacts.track.sha256,
-    queueCard: card,
+    queueCard, accountPlan,
   };
   if (recoveredTab === 'tab-iss') {
     await waitFor(() => proof.state().tab === recoveredTab, 'restored ISS tab');
   }
 }, 45_000, 'Proof fixture startup');
-// The native digest and bridge checks still run if fixture rendering fails.
+// Check 6 also observes fixture startup failures. Other independent checks can still run.
 void proof.fixtureReady.catch(() => {});

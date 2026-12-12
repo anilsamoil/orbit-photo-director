@@ -143,9 +143,10 @@ describe('renderMap bring-up', () => {
   it('constructs the map from buildStyle and initialCamera, not an inline literal', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     const container = document.getElementById('map')!;
-    const { style, container: constructedContainer, ...camera } = renderedMap().options;
+    const { style, container: constructedContainer, transformRequest, ...camera } = renderedMap().options;
     expect(constructedContainer).toBe(container);
     expect(style).toEqual(maplibreStyle(mapModule.buildStyle()));
+    expect(transformRequest).toEqual(expect.any(Function));
     expect(camera).toEqual(maplibreMapOptions(initialCamera(container.clientWidth || window.innerWidth)));
   });
 

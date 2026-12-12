@@ -3,6 +3,8 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 
+import { hostKind, iosMapRequest, layerById, readSessionTile } from '../../../host/catalogue';
+
 import {
   asLayerId,
   type GeoJsonSourceId,
@@ -57,11 +59,12 @@ function gesturePending(map: maplibregl.Map): boolean {
 
 /** The MapLibre constructor options for an initial camera. Every gesture is
  *  on, the world repeats across the antimeridian, a rotate near north stays
- *  put, and the map page does not mount the attribution control. */
+ *  put, and the browser map page does not mount the attribution control.
+ *  The iOS host does, so catalogue credits render with the data. */
 export function maplibreMapOptions(camera: InitialCamera): {
   center: LngLat;
   zoom: number;
-  attributionControl: false;
+  attributionControl: false | { compact: boolean };
   renderWorldCopies: true;
   bearingSnap: 0;
   dragPan: true;
@@ -73,7 +76,7 @@ export function maplibreMapOptions(camera: InitialCamera): {
   return {
     center: camera.center,
     zoom: camera.zoom,
-    attributionControl: false,
+    attributionControl: hostKind() === 'ios' ? { compact: false } : false,
     renderWorldCopies: true,
     bearingSnap: 0,
     dragPan: true,
@@ -441,12 +444,42 @@ function exposeForEndToEnd(map: maplibregl.Map): void {
   (window as unknown as { __opdMap?: maplibregl.Map }).__opdMap = map;
 }
 
+const sessionProtocol = { registered: false };
+
+export async function sessionTileProtocol(
+  params: { url: string },
+  abortController: { signal: AbortSignal },
+): Promise<{ data: Uint8Array }> {
+  const data = await readSessionTile(params.url, abortController.signal);
+  return { data: new Uint8Array(data) };
+}
+
+function registerSessionProtocol(): void {
+  if (sessionProtocol.registered || typeof maplibregl.addProtocol !== 'function') return;
+  sessionProtocol.registered = true;
+  maplibregl.addProtocol('opdtile', sessionTileProtocol);
+}
+
 export function createVendorMap(options: VendorMapOptions): VendorMap {
+  if (hostKind() === 'ios') {
+    options.container.classList.add('ios-map-credits');
+    registerSessionProtocol();
+  }
   const map = new maplibregl.Map({
     container: options.container,
     style: maplibreStyle(options.style),
     ...maplibreMapOptions(options.camera),
+    transformRequest: (url: string, resourceType?: string) => iosMapRequest(url, resourceType),
   });
+  if (hostKind() === 'ios') {
+    const credit = document.createElement('p');
+    credit.className = 'map-ios-credit';
+    const imagery = layerById('esri-world-imagery')?.attribution ?? '';
+    const holder = document.createElement('div');
+    holder.innerHTML = imagery;
+    credit.textContent = holder.textContent ?? imagery;
+    options.container.insertAdjacentElement('afterend', credit);
+  }
   map.addControl(new maplibregl.NavigationControl(), 'top-left');
   collapseAttribution(options.container);
   exposeForEndToEnd(map);

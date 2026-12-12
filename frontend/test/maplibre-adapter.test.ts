@@ -42,6 +42,7 @@ describe('construction', () => {
       container: expect.any(HTMLDivElement),
       style: maplibreStyle(STYLE),
       ...maplibreMapOptions({ center: [10, 20], zoom: 3 }),
+      transformRequest: expect.any(Function),
     });
     expect(maplibreStyle(STYLE)).toEqual({ version: 8, sources: STYLE.sources, layers: STYLE.layers });
     expect(maplibreMapOptions({ center: [1, 2], zoom: 4 })).toEqual({

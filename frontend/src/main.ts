@@ -7,6 +7,7 @@
  */
 
 import { renderCards, type CardAction } from './card';
+import { hostKind, ingestPasses, iosQueuePasses, presentStatus, selectIosPool, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
 import { bindMapChrome, syncMapChrome } from './map-chrome';
@@ -42,20 +43,20 @@ import { betaNoticeText, scanBetaForecast } from './beta-angle';
 import { initSunWidget } from './sun';
 import { loadOrCreateProfileFromURL, loadProfile, removePersonalTarget, saveProfile, toggleCuratedRemoved, type Profile } from './profile';
 import { EDIT_TARGET_EVENT, subscribeProfileChanged } from './profile-events';
-import { getAccountProfile, invalidateRosterReadScope, resolveAccountProfile } from './profile-session';
+import { getAccountProfile, getSignedInAccountProfile, invalidateRosterReadScope, resolveAccountProfile } from './profile-session';
 import { bindLinkedRosterPageLifecycle, pollLinkedRosterTargets, setLinkedRosterTargetsOffline } from './profile-roster-targets';
 import { isRosterProfile } from './crew-roster';
 import { mountProfileMenu } from './profile-menu';
 import { deleteProfileTarget, putRemovedCuratedIds } from './profile-api';
 import { rememberPublishedIssTle } from './iss-tle';
 import { markProfileTargetsChanged } from './profile-target-sync';
-import { clearSnapshot, readSnapshot, saveSnapshot, type Snapshot } from './snapshot';
+import { applicableIosPool, clearSnapshot, readIosPool, readSnapshot, saveIosPool, saveSnapshot, type IosPoolRecord, type Snapshot } from './snapshot';
 import { getSortOrder, setSortOrder, sortPassesByOrder, type SortOrder } from './sort-pref';
 import { applyTargetFilter, getQueueFilter, getTargetFilter, setQueueFilter, setTargetFilter, type TargetFilter } from './target-filter-pref';
 import type { Manifest, PassEntry, Status, Track } from './types';
-import { fetchCupolaWindows, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
+import { fetchCupolaWindows, fetchCuratedTargets, fetchIosPasses, fetchManifest, fetchStatus, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
 import { setupCupolaPane } from './cupola-pane';
-import { gibsTrueColorUrl, precacheTilesForTargets, precacheWorldBaseTiles, yesterdayIso } from './tile-precache';
+import { gibsTrueColorUrl, precacheTilesForTargets, precacheWorldBaseTiles, publicPrefetchPasses, yesterdayIso } from './tile-precache';
 import { fetchLog, fetchLogResult, mergeLogEntries, openRateModal, renderLog } from './log';
 import type { MergedRow } from './log';
 import { aggregateShootCounts, claimMapShotFetch, publishShotCounts } from './shot-counts';
@@ -89,6 +90,8 @@ const COUNTDOWN_TICK_MS = 1_000;
 let currentManifest: Manifest | null = null;
 let currentTop5: PassEntry[] = [];
 let currentTop24h: PassEntry[] = [];
+let currentIosPasses: PassEntry[] | null = null;
+let lastPrefetchedVersion: string | null = null;
 let currentTrack: Track | null = null;
 // V3.0: status drives the launches-stale banner overlay (per ARCH-1, the
 // `launches_last_successful_fetch` field on status.json is the source of
@@ -276,10 +279,79 @@ function isStaleManifest(manifest: Manifest, nowMs: number): boolean {
   return ageMin >= 60 || !manifest.freshness.ok;
 }
 
+function accountName(): string {
+  const signedIn = hostKind() === 'ios' ? getSignedInAccountProfile()?.name : undefined;
+  return signedIn ?? getAccountProfile()?.name ?? currentProfile?.name ?? '';
+}
+
+function poolRecord(manifest: Manifest, passes: PassEntry[] | null): IosPoolRecord {
+  return {
+    version: manifest.version,
+    account: accountName(),
+    profile: currentProfile?.name ?? accountName(),
+    manifest,
+    state: passes === null ? 'unavailable' : passes.length === 0 ? 'empty' : 'ready',
+    passes: passes ?? undefined,
+  };
+}
+
+function applyStoredPool(record: IosPoolRecord | null): void {
+  if (!record) {
+    currentIosPasses = null;
+    return;
+  }
+  currentIosPasses = record.state === 'unavailable'
+    ? null
+    : record.state === 'empty'
+      ? []
+      : ingestPasses(record.passes ?? []);
+}
+
+async function prefetchVerified(manifest: Manifest, passes: PassEntry[], account: string, profile?: string): Promise<void> {
+  if (lastPrefetchedVersion === manifest.version || !acceptsRefresh(manifest, account, profile)) return;
+  const catalog = await fetchCuratedTargets(manifest).catch(() => []);
+  if (!acceptsRefresh(manifest, account, profile)) return;
+  const admitted = publicPrefetchPasses(selectIosPool(passes, Date.now()).queue, catalog);
+  if (!admitted.length || currentManifest?.version !== manifest.version || !isOnline()) return;
+  precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
+  lastPrefetchedVersion = manifest.version;
+}
+
+function acceptsRefresh(manifest: Manifest, account: string, profile?: string): boolean {
+  if (hostKind() !== 'ios') return true;
+  if (accountName() !== account || currentProfile?.name !== profile) return false;
+  const stored = readIosPool();
+  if (stored?.account === account && (stored.profile ?? account) === (profile ?? account)
+    && stored.version > manifest.version) return false;
+  const ranked = readSnapshot();
+  return !(ranked && (!ranked.ios_plan || ranked.ios_plan.account === account) && ranked.manifest.version > manifest.version)
+    && !(currentManifest && currentManifest.version > manifest.version);
+}
+
+function acceptIosPool(manifest: Manifest, passes: PassEntry[] | null): void {
+  if (currentManifest?.version !== manifest.version) {
+    currentTrack = null;
+    currentStatus = null;
+    currentTop5 = [];
+    currentTop24h = [];
+  }
+  currentManifest = manifest;
+  currentIosPasses = passes;
+  saveIosPool(poolRecord(manifest, passes));
+  renderQueue();
+  renderPendingMapPane();
+  if (mapModule) {
+    void mapModule.refreshMapForManifest(manifest, currentIosPasses).catch((error: unknown) => {
+      // eslint-disable-next-line no-console
+      console.warn('[map] pool refresh failed', error);
+    });
+  }
+}
+
 async function refresh(): Promise<void> {
   const online = isOnline();
   if (online && !sessionBannerHeld) pollLinkedRosterTargets();
-  void launchCatalog.refresh(online);
+  if (showLaunchRows(hostKind())) void launchCatalog.refresh(online);
   if (refreshInFlight) return refreshInFlight;
   refreshInFlight = Promise.all([launchStore.refresh(online), doRefresh()]).then(() => {}).finally(() => {
     refreshInFlight = null;
@@ -306,7 +378,10 @@ async function doRefresh(): Promise<void> {
     return;
   }
   try {
+    const account = accountName();
+    const profileName = currentProfile?.name;
     const manifest = await fetchManifest();
+    if (!acceptsRefresh(manifest, account, profileName)) return;
     // Stage everything before mutating module state so a partial failure
     // (any artifact 404, JSON parse, etc.) leaves currentManifest/Top5/Track
     // pointing at the previous snapshot. This is the transactional refresh
@@ -323,27 +398,49 @@ async function doRefresh(): Promise<void> {
     // declares one. Falls back to canonical when no variant exists.
     // Track is profile-agnostic (ISS orbit is universal) and stays
     // canonical-only.
-    const profileName = currentProfile?.name;
-    const [top5, top24h, track, status] = await Promise.all([
-      fetchTop5(manifest, '', profileName),
-      fetchTop24h(manifest, '', profileName),
-      fetchTrack(manifest),
-      // Promise.resolve() defends against synchronous undefined returns
-      // (test mocks default to undefined; the real fetchStatus is async).
-      // .catch() then handles the actual fetch-rejection case for older
-      // manifests that don't have status.json in the artifacts map.
-      Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
-    ]);
-    currentManifest = manifest;
-    currentTop5 = top5;
-    currentTop24h = top24h;
-    currentTrack = track;
-    rememberPublishedIssTle(track);
-    publishIssSnapshot();
-    insetHost?.sync();
-    currentStatus = status ?? null;
-    renderPendingMapPane();
-
+    const loadPasses = (profile?: string) => fetchIosPasses(manifest, '', profile).then(
+      (value) => ({ ok: true as const, value }),
+      () => ({ ok: false as const, value: null as PassEntry[] | null }),
+    );
+    const iosTask = hostKind() === 'ios'
+      ? loadPasses(profileName)
+      : Promise.resolve({ ok: true as const, value: null as PassEntry[] | null });
+    const canonicalTask = hostKind() === 'ios'
+      ? (profileName ? loadPasses(undefined) : iosTask)
+      : Promise.resolve({ ok: true as const, value: null as PassEntry[] | null });
+    let top5: PassEntry[];
+    let top24h: PassEntry[];
+    let track: Track;
+    let status: Status | null;
+    try {
+      const ranked = await Promise.all([
+        fetchTop5(manifest, '', profileName),
+        fetchTop24h(manifest, '', profileName),
+        fetchTrack(manifest),
+        // Promise.resolve() defends against synchronous undefined returns
+        // (test mocks default to undefined; the real fetchStatus is async).
+        // .catch() then handles the actual fetch-rejection case for older
+        // manifests that don't have status.json in the artifacts map.
+        Promise.resolve(fetchStatus(manifest, '', profileName)).catch(() => null),
+      ]);
+      top5 = ranked[0];
+      top24h = ranked[1];
+      track = ranked[2];
+      status = ranked[3];
+    } catch (error) {
+      const ios = await iosTask;
+      if (!acceptsRefresh(manifest, account, profileName)) return;
+      if (hostKind() === 'ios') {
+        acceptIosPool(manifest, ios.ok && ios.value !== null ? ingestPasses(ios.value) : null);
+        const canonical = await canonicalTask;
+        if (canonical.ok && canonical.value) {
+          await prefetchVerified(manifest, ingestPasses(canonical.value), account, profileName);
+        }
+        return;
+      }
+      throw error;
+    }
+    const ios = await iosTask;
     // Disambiguate "stale data" → offline (LOS) vs genuine generator lag.
     // fetchManifest can SUCCEED while offline because the SW serves the last
     // manifest from cache, and iOS reports navigator.onLine===true in Airplane
@@ -355,6 +452,21 @@ async function doRefresh(): Promise<void> {
     const needsProbe = currentlyOffline || (Number.isFinite(ageMin) && ageMin >= EMPTY_HINT_THRESHOLD_MIN);
     const connected = !needsProbe || await probeConnectivity();
     currentlyOffline = !connected || !isOnline();
+
+    if (!acceptsRefresh(manifest, account, profileName)) return;
+    currentManifest = manifest;
+    currentTop5 = ingestPasses(top5);
+    currentTop24h = ingestPasses(top24h);
+    if (hostKind() === 'ios') {
+      if (!ios.ok || ios.value === null) currentIosPasses = null;
+      else currentIosPasses = ingestPasses(ios.value);
+    }
+    currentTrack = track;
+    rememberPublishedIssTle(track);
+    publishIssSnapshot();
+    insetHost?.sync();
+    currentStatus = presentStatus(status ?? null);
+    renderPendingMapPane();
 
     // Persist atomically AFTER all artifacts loaded successfully — but ONLY
     // when the manifest version is STRICTLY NEWER than what's on disk AND we're
@@ -370,33 +482,51 @@ async function doRefresh(): Promise<void> {
     //      otherwise overwrite a newer snapshot with older data — silent
     //      data corruption the user never sees. Versions are timestamped
     //      slugs (YYYYMMDDTHHMMSSZ), so lexicographic comparison works.
-    const onDiskVersion = readSnapshot()?.manifest.version ?? null;
+    const storedSnapshot = readSnapshot();
+    const onDiskVersion = storedSnapshot?.manifest.version ?? null;
     const isNewer = manifest.version !== lastSavedManifestVersion
       && (onDiskVersion === null || manifest.version > onDiskVersion);
-    if (isNewer && !currentlyOffline) {
+    const storedPool = hostKind() === 'ios' ? readIosPool() : null;
+    const poolState = hostKind() !== 'ios'
+      ? null
+      : currentIosPasses === null
+        ? 'unavailable'
+        : currentIosPasses.length === 0
+          ? 'empty'
+          : 'ready';
+    const poolChanged = poolState !== null && (
+      storedPool?.state !== poolState
+      || storedPool?.version !== manifest.version
+      || storedPool?.account !== account
+      || storedPool?.profile !== (profileName ?? account)
+      || JSON.stringify(storedPool?.passes) !== JSON.stringify(currentIosPasses ?? undefined)
+    );
+    if (poolChanged && !currentlyOffline) {
+      saveIosPool(poolRecord(manifest, poolState === 'unavailable' ? null : currentIosPasses));
+    }
+    if ((isNewer || poolChanged) && !currentlyOffline) {
       saveSnapshot({
         manifest,
-        top5,
-        top_24h: top24h,
+        top5: ingestPasses(top5),
+        top_24h: ingestPasses(top24h),
+        ios_passes: poolState === 'unavailable' ? undefined : currentIosPasses ?? undefined,
+        ios_plan: poolState ? { version: manifest.version, account, state: poolState } : undefined,
         track,
         // Status now fetched alongside the others (V3.0). Tolerates null
         // for older snapshots that predate this field.
-        status,
+        status: presentStatus(status),
         savedAt: Date.now(),
       });
-      lastSavedManifestVersion = manifest.version;
+      if (isNewer) lastSavedManifestVersion = manifest.version;
       // V4-P2 (Chris 2026-05-05): pre-cache basemap + cloud tiles for the
       // top-3 Queue targets at z6/z8/z10. Fire-and-forget; SW's CacheFirst
       // rules write to the tile caches automatically. Skipped when offline.
-      // GATED on `isNewer` (same as saveSnapshot): refresh() runs every
-      // 60s but the manifest only republishes hourly. Without the gate
-      // we'd fire 18 tiles × 60 polls/h = 1080 fetches/h instead of 18 —
-      // 60× over the budgeted carto rate limit, plus pointless because
-      // the same tile bytes are already in the SW cache from the previous
-      // version. Top-3 targets only change when the manifest does.
-      precacheTilesForTargets(top5, gibsTrueColorUrl(yesterdayIso()));
+      // The website gate stays on a newer manifest. On iOS the canonical
+      // plan is prefetched once, including the retry that first makes it usable.
+      if (isNewer && hostKind() !== 'ios') {
+        precacheTilesForTargets(ingestPasses(top5), gibsTrueColorUrl(yesterdayIso()));
+      }
     }
-
     // Keep the Map tab's ground track + marker current as new manifests land.
     // doRefresh() polls every 60s but historically never re-rendered the map,
     // so the ground-track polyline froze at the manifest from when the tab was
@@ -405,11 +535,19 @@ async function doRefresh(): Promise<void> {
     // poll; refreshMapForManifest itself no-ops until the map has been created
     // (first Map-tab visit), so this stays free for operators who never open
     // the Map tab.
-    if (isNewer && mapModule) {
-      void mapModule.refreshMapForManifest(manifest).catch((e: unknown) => {
+    if ((isNewer || poolChanged) && mapModule) {
+      void mapModule.refreshMapForManifest(manifest, hostKind() === 'ios' ? currentIosPasses : undefined).catch((e: unknown) => {
         // eslint-disable-next-line no-console
         console.warn('[map] manifest refresh failed', e);
       });
+    }
+
+    if (hostKind() === 'ios') {
+      renderQueue();
+      if (!currentlyOffline) {
+        const canonical = await canonicalTask;
+        if (canonical.ok && canonical.value) await prefetchVerified(manifest, ingestPasses(canonical.value), account, profileName);
+      }
     }
 
     // World-view basemap (z0-3) precache — once per session, online only. The
@@ -461,7 +599,7 @@ async function doRefresh(): Promise<void> {
       }
     });
 
-    renderQueue();
+    if (hostKind() !== 'ios') renderQueue();
     const accessWasExpired = sessionBannerHeld;
     if (currentlyOffline) {
       // Stale data + failed probe = LOS. Show the "LOS" framing (snapshot-age
@@ -482,7 +620,7 @@ async function doRefresh(): Promise<void> {
           bannerFromManifest(manifest.generated_at, manifest.freshness.ok, Date.now()),
           track.tle_age_hours,
         ),
-        launchesStaleHours(status, Date.now()),
+        launchesStaleHours(presentStatus(status), Date.now()),
       ));
     }
     updatePendingSyncBadge();
@@ -594,9 +732,18 @@ function renderQueue(): void {
   }
   const queueFilter = getQueueFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
+  const iosQueue = hostKind() === 'ios' ? iosQueuePasses(currentIosPasses, now) : null;
+  if (hostKind() === 'ios' && iosQueue === null) {
+    cards.replaceChildren();
+    empty.textContent = 'The complete pass list is unavailable.';
+    empty.hidden = false;
+    renderUpcoming(now, stale);
+    return;
+  }
+  const pool = hostKind() === 'ios' ? iosQueue ?? [] : currentTop5;
   const ground = queueFilter === 'launches' ? [] : applyTargetFilter(
     filterPassesByDistance(
-      upcomingPasses(filterRemovedCurated(currentTop5.filter((p) => !isLaunchPass(p)), hidden), now),
+      upcomingPasses(filterRemovedCurated(pool.filter((p) => !isLaunchPass(p)), hidden), now),
       queueDistanceThresholdKm(),
     ),
     queueFilter === 'mine' ? 'mine' : 'all',
@@ -647,13 +794,38 @@ function thumbnailRenderer(): ((p: PassEntry) => HTMLElement) | undefined {
  *  is the recovery surface. */
 function bootFromSnapshot(): boolean {
   const snap: Snapshot | null = readSnapshot();
+  const account = accountName();
+  const profile = currentProfile?.name ?? account;
+  const pool = hostKind() === 'ios' ? applicableIosPool(snap?.manifest.version ?? '', account, profile) : null;
+  if (pool?.manifest && (!snap || pool.version > snap.manifest.version)) {
+    currentManifest = pool.manifest;
+    currentTop5 = [];
+    currentTop24h = [];
+    currentTrack = null;
+    currentStatus = null;
+    applyStoredPool(pool);
+    renderQueue();
+    setBanner(bannerFromManifest(pool.manifest.generated_at, pool.manifest.freshness.ok, Date.now()));
+    return true;
+  }
   if (!snap) return false;
   currentManifest = snap.manifest;
-  currentTop5 = snap.top5;
-  currentTop24h = snap.top_24h;
+  currentTop5 = ingestPasses(snap.top5);
+  currentTop24h = ingestPasses(snap.top_24h);
+  if (pool) applyStoredPool(pool);
+  else if (hostKind() === 'ios' && !readIosPool() && snap.ios_plan && profile === account
+    && snap.ios_plan.account === account && snap.ios_plan.version === snap.manifest.version) {
+    currentIosPasses = snap.ios_plan.state === 'unavailable'
+      ? null
+      : snap.ios_plan.state === 'empty'
+        ? []
+        : snap.ios_passes ? ingestPasses(snap.ios_passes) : null;
+  } else {
+    currentIosPasses = null;
+  }
   currentTrack = snap.track;
   rememberPublishedIssTle(snap.track);
-  currentStatus = snap.status;
+  currentStatus = presentStatus(snap.status);
   // Init the version-skip cache from the loaded snapshot so the first
   // refresh doesn't write a redundant identical-version snapshot.
   lastSavedManifestVersion = snap.manifest.version;
@@ -730,12 +902,21 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   if (!cards || !empty) return;
   const filter = getTargetFilter();
   const hidden = currentProfile?.removedCuratedIds ?? [];
-  const tiers = launchCatalog.read(nowMs);
+  if (hostKind() === 'ios' && currentIosPasses === null) {
+    cards.replaceChildren();
+    empty.textContent = 'The complete pass list is unavailable.';
+    empty.hidden = false;
+    return;
+  }
+  const upcomingPool = hostKind() === 'ios'
+    ? selectIosPool(currentIosPasses ?? [], nowMs).upcoming
+    : currentTop24h;
+  const tiers = showLaunchRows(hostKind()) ? launchCatalog.read(nowMs) : null;
   if (tiers) {
     const launchCards = tiers.upcoming.map((launch) => renderTierCard(launch, showLaunchOnMap, isLaunchShownOnMap));
     const visible = applyTargetFilter(
       filterPassesByDistance(
-        upcomingPasses(filterRemovedCurated(currentTop24h.filter((p) => !isLaunchPass(p)), hidden), nowMs),
+        upcomingPasses(filterRemovedCurated(upcomingPool.filter((p) => !isLaunchPass(p)), hidden), nowMs),
         queueDistanceThresholdKm(),
       ),
       filter,
@@ -761,14 +942,14 @@ function renderUpcoming(nowMs: number, stale: boolean): void {
   const launchSelections = selectLaunches(launches, nowMs, 'upcoming');
   const visible = applyTargetFilter(
     filterPassesByDistance(
-      upcomingPasses(filterRemovedCurated(currentTop24h.filter((p) => !isLaunchPass(p)), hidden), nowMs),
+      upcomingPasses(filterRemovedCurated(upcomingPool.filter((p) => !isLaunchPass(p)), hidden), nowMs),
       queueDistanceThresholdKm(),
     ),
     filter,
   );
   // One global fallback mode. Legacy launches remain map-only and never
   // consume an immediate Queue slot or pass through personal filters.
-  const legacy = launches.artifact ? [] : [...currentTop5, ...currentTop24h]
+  const legacy = hostKind() === 'ios' || launches.artifact ? [] : [...currentTop5, ...currentTop24h]
     .filter((p, index, all) => p.launch && all.findIndex((other) => other.launch?.name === p.launch?.name && other.launch?.t0 === p.launch?.t0) === index)
     .filter((p) => legacyLaunchInHorizon(p, nowMs, 36 * 3600_000));
   if (visible.length === 0 && launchSelections.length === 0 && legacy.length === 0) {
@@ -1702,6 +1883,14 @@ async function loadLogPane(): Promise<void> {
 }
 
 let mapModule: typeof import('./map') | null = null;
+
+export function _setProfileForTests(profile: { name: string } | null): void {
+  currentProfile = profile as Profile | null;
+}
+
+export function mountMapForTest(module: typeof import('./map')): void {
+  mapModule = module;
+}
 /** Set when the operator opened the Map tab BEFORE the first manifest
  *  landed (slow uplink / LOS — exactly the station's network). doRefresh
  *  consumes it to render the pane the moment data arrives. Without this,
@@ -1966,7 +2155,8 @@ async function loadMapPane(): Promise<void> {
   const loaded = await ensureMapModule(generation);
   if (!loaded || !currentManifest || !currentMapLoad(generation)) return;
   try {
-    await loaded.renderMap(currentManifest);
+    if (hostKind() === 'ios') mapModule = loaded;
+    await loaded.renderMap(currentManifest, hostKind() === 'ios' ? currentIosPasses : undefined);
     if (!currentMapLoad(generation)) return;
   } catch (error) {
     if (!currentMapLoad(generation)) return;
@@ -2163,6 +2353,7 @@ async function init(): Promise<void> {
     currentManifest = null;
     currentTop5 = [];
     currentTop24h = [];
+    currentIosPasses = null;
     currentTrack = null;
     lastSavedManifestVersion = null;
   }

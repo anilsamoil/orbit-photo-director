@@ -1,3 +1,5 @@
+import { hostKind, iosMayRequest } from './host/catalogue';
+
 /** v3 — Component B (Anil 2026-05-26): Nominatim geocoding helper for
  *  the Profile-tab "Add target by name" mode. The operator types
  *  "San Diego," hits Search, picks a match → form autofills lat/lon.
@@ -92,6 +94,7 @@ export async function geocode(query: string): Promise<GeocodeApiResult> {
   if (trimmed.length === 0) {
     return { ok: false, reason: 'empty_query' };
   }
+  if (hostKind() === 'ios') return { ok: false, reason: 'network' };
   const cacheKey = trimmed.toLowerCase();
 
   if (TUVALU_ALIASES.has(cacheKey.replace(/[,\s]+/g, ' '))) {
@@ -109,6 +112,9 @@ export async function geocode(query: string): Promise<GeocodeApiResult> {
     limit: '5',
     addressdetails: '1',
   }).toString()}`;
+  if (!iosMayRequest(url, hostKind())) {
+    return { ok: false, reason: 'network' };
+  }
 
   const controller = new AbortController();
   const timeoutHandle = (typeof window !== 'undefined' ? window : globalThis)

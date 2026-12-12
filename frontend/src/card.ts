@@ -1,4 +1,14 @@
 import type { PassEntry } from './types';
+import {
+  appendPointCredit,
+  hostKind,
+  pointCredit,
+  noObservationSource,
+  readScoreState,
+  restrictedCloudSource,
+  showLightningSource,
+  surfaceCredit,
+} from './host/catalogue';
 import { categoryPaint } from './category-style';
 import { formatCountdown, formatScore, formatUtcLabel } from './countdown';
 import { paintEqualDigits } from './digits';
@@ -134,7 +144,9 @@ export function renderCard(
     meta.appendChild(chip);
   }
   meta.appendChild(makeTag(`regime-${p.pass_regime}`, p.pass_regime));
-  meta.appendChild(makeTag(obstructionClass(p.obstruction_class), p.obstruction_class));
+  if (p.obstruction_class) {
+    meta.appendChild(makeTag(obstructionClass(p.obstruction_class), p.obstruction_class));
+  }
   meta.appendChild(makeTag('', `${formatUtcLabel(p.closest_approach)}`));
   meta.appendChild(makeTag('', `nadir ${Math.round(p.nadir_distance_km)} km`));
   // Angle off nadir → WORF window vs Cupola hint. Older manifests may not
@@ -145,7 +157,11 @@ export function renderCard(
   // ⚡ lightning tag: only when potential > 0.05 (placeholder sampler in
   // v1.3.1 always returns 0; this short-circuits silently). Source text
   // differentiates observed vs forecast.
-  if (typeof p.lightning_potential === 'number' && p.lightning_potential > 0.05) {
+  if (
+    typeof p.lightning_potential === 'number'
+    && p.lightning_potential > 0.05
+    && showLightningSource(p.lightning_source ?? '', hostKind())
+  ) {
     const source = p.lightning_source ?? '';
     const observedSource = p.lightning_observed_at !== undefined
       || source === 'blitzortung' || /^glm(?:-\d+m)?$/.test(source);
@@ -153,6 +169,10 @@ export function renderCard(
       && p.flash_rate_per_min !== 0;
     const label = obs ? '⚡ observed lightning flashes' : '⚡ lightning forecast';
     meta.appendChild(makeTag('weather-lightning', label));
+    if (/^glm/.test(source)) {
+      const glmCredit = surfaceCredit(['noaa-glm'], hostKind());
+      if (glmCredit) meta.appendChild(makeTag('weather-credit', glmCredit));
+    }
   }
   // 🌀 hurricane tag: real-data even in v1.3.1 (NHC tracker is shipped).
   if (p.hurricane_nearby) {
@@ -161,6 +181,8 @@ export function renderCard(
       'weather-hurricane',
       `🌀 ${h.classification} ${h.name}`,
     ));
+    const nhcCredit = surfaceCredit(['nhc-hurricanes'], hostKind());
+    if (nhcCredit) meta.appendChild(makeTag('weather-credit', nhcCredit));
   }
   // 🔥 fire tag (v1.21.0.0): FIRMS-observed significant fire complex within
   // 100 km of the target. The generator only emits fire_activity above the
@@ -170,6 +192,8 @@ export function renderCard(
       'weather-fire',
       `🔥 ${p.fire_activity.count} fires · ${Math.round(p.fire_activity.nearest_km)} km`,
     ));
+    const firmsCredit = surfaceCredit(['firms-fires'], hostKind());
+    if (firmsCredit) meta.appendChild(makeTag('weather-credit', firmsCredit));
   }
   if (typeof p.angle_off_nadir_deg === 'number') {
     const deg = p.angle_off_nadir_deg;
@@ -187,7 +211,10 @@ export function renderCard(
       label,
     ));
   }
-  if (isNoObservationSource(p.cloud_source)) {
+  const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(p.cloud_source);
+  if (hideRestrictedCloud) {
+    meta.appendChild(makeTag('obs-noobs', 'cloud withheld'));
+  } else if (noObservationSource(p.cloud_source)) {
     // Tell the user the cloud score is a placeholder, not a real measurement.
     meta.appendChild(makeTag('obs-noobs', 'no cloud obs'));
   } else if (p.sample_time) {
@@ -208,9 +235,23 @@ export function renderCard(
       'forecast-tag',
       horizon ? `forecast ${horizon}` : 'forecast',
     ));
+    if (hostKind() === 'ios' && p.cloud_source === 'gfs-forecast') {
+      const credit = pointCredit(p.cloud_source);
+      if (credit) appendPointCredit(meta, credit);
+    }
   }
 
-  const score = renderScoreWithBreakdown(p);
+  const shown = readScoreState(p);
+  const score = shown.kind === 'withheld'
+    ? makeTag('obs-noobs', 'score withheld')
+    : shown.kind === 'missing'
+      ? makeTag('obs-noobs', 'score unavailable')
+      : shown.components && p.score_components
+        ? renderScoreWithBreakdown({
+          ...p, score: shown.score, score_components: shown.components,
+          p_unobstructed: shown.components.p_unobstructed,
+        })
+        : renderScoreValue(shown.score);
 
   // v2 — 🌍 CEO zoom imagery button (Jack feedback 2026-05-27). v3.2
   // (Anil 2026-05-26) — offered on EVERY card, not just personal targets:
@@ -435,21 +476,6 @@ function obstructionClass(c: string): string {
   return '';
 }
 
-const NO_OBSERVATION_SOURCES = new Set([
-  'combined-no-coverage',
-  'gibs-no-obs',
-  'gibs-nodata',
-  'geo-ir-no-coverage',
-  'geo-ir-nodata',
-  'himawari-no-coverage',
-  'himawari-night',
-  'mock',
-]);
-
-function isNoObservationSource(source: string): boolean {
-  return NO_OBSERVATION_SOURCES.has(source);
-}
-
 /** Render the launch's NET (No Earlier Than) window half-width as a
  *  human-readable confidence chip. 0s = "T-0 exact"; under 60s = seconds;
  *  under 60min = minutes; otherwise hours. The "±" prefix is critical —
@@ -503,6 +529,9 @@ export function _resetOpenBreakdownsForTest(): void {
  *  the comment on that Set for why it's tracked external to the DOM.
  */
 export function renderScoreWithBreakdown(p: PassEntry): HTMLElement {
+  if (p.score === undefined || !p.score_components || p.p_unobstructed === undefined) {
+    return renderScoreValue(p.score ?? 0);
+  }
   const wrap = document.createElement('div');
   wrap.className = 'card-score-wrap';
   const key = breakdownKey(p);
@@ -574,8 +603,20 @@ function buildBreakdownHeader(stars: number, rawScore: number): HTMLElement {
   return header;
 }
 
+function renderScoreValue(score: number): HTMLElement {
+  const line = document.createElement('div');
+  line.className = 'score-line';
+  line.append(renderStarBlock(scoreToStars(score)));
+  const text = document.createElement('span');
+  text.className = 'score-label';
+  text.textContent = `score ${formatScore(score)}`;
+  line.append(text);
+  return line;
+}
+
 function buildBreakdownTable(p: PassEntry): HTMLElement {
   const c = p.score_components;
+  if (!c || p.score === undefined) return document.createElement('table');
   // Each row: [name, value 0-100 from generator, what it means]. The
   // generator publishes each component on a 0-100 scale (see
   // generator/score.py:compute_score). Final score is the product divided

@@ -1,5 +1,10 @@
 {
   "src/map/adapters/maplibre/gesture.test.ts": 0.427,
+  "src/host/catalogue.test.ts": 0.2,
+  "src/host/ios-gates.test.ts": 0.3,
+  "src/host/ios-r8.test.ts": 0.3,
+  "src/host/ios-r9.test.ts": 0.4,
+  "test/ios-protocol.test.ts": 0.4,
   "src/map/features/basemap/basemap.test.ts": 0.475,
   "src/map/features/follow-iss/follow-iss.test.ts": 0.572,
   "src/map/features/ground-track/ground-track.test.ts": 0.478,
@@ -96,6 +101,7 @@
   "test/log-load-state.test.ts": 0.538,
   "test/log.test.ts": 0.555,
   "test/main-integration.test.ts": 4.081,
+  "test/ios-plan-panes.test.ts": 1,
   "test/manifest.test.ts": 0.538,
   "test/map-basemap.test.ts": 0.449,
   "test/map-bearing-retarget.test.ts": 118.902,

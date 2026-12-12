@@ -1372,6 +1372,7 @@ def _run_tick_body(settings: Settings, n: datetime) -> dict[str, Any]:
         "passes": canonical_artifacts["passes"],
         "top5": canonical_artifacts["top5"],
         "top_24h": canonical_artifacts["top_24h"],
+        "ios_passes": canonical_artifacts["ios_passes"],
         "track": v_dir / "track.json",
         "status": canonical_artifacts["status"],
         "targets": v_dir / "targets.json",
@@ -1399,6 +1400,31 @@ def _run_tick_body(settings: Settings, n: datetime) -> dict[str, Any]:
     log.info("tick complete: version=%s passes=%d profiles=%d", version,
              len(all_passes), len(profile_artifacts))
     return json.loads(manifest_path.read_text())
+
+
+def profile_plan_path(out_dir: Path, version: str, profile_name: str) -> Path:
+    return out_dir / "v" / version / "private" / profile_name / "ios_passes.json"
+
+
+def authorize_profile_plan(caller: str | None, requested: str) -> bool:
+    return caller is not None and caller == requested
+
+
+def ios_candidate_passes(
+    passes: list[dict[str, Any]], *, provenance: str = "public-catalog",
+) -> list[dict[str, Any]]:
+    """Time-ordered ground passes. Score does not decide membership.
+
+    ``provenance`` is stamped by the writer. The canonical plan uses
+    ``public-catalog``. A profile plan uses ``account``, so a same-id override
+    is not treated as the public catalogue row.
+    """
+    ground = [
+        p for p in passes
+        if not p.get("launch") and not str(p.get("target_id", "")).startswith("launch:")
+    ]
+    ordered = sorted(ground, key=lambda p: p.get("closest_approach", ""))
+    return [{**p, "provenance": provenance} for p in ordered]
 
 
 def _write_view_artifacts(
@@ -1447,6 +1473,9 @@ def _write_view_artifacts(
     # there is the worst-case product failure for V3.
     next_90 = _reserve_launch_slot_in_queue(
         next_90, launch_pass_entries, n, queue_horizon_minutes=90,
+    )
+    ios_passes = ios_candidate_passes(
+        all_passes, provenance="account" if profile_name else "public-catalog",
     )
 
     top25 = top_n(all_passes, DEFAULT_TOP_MAP)
@@ -1516,13 +1545,22 @@ def _write_view_artifacts(
     top5_path.write_text(json.dumps(next_90, indent=2))
     top_24h_path.write_text(json.dumps(upcoming, indent=2))
     status_path.write_text(json.dumps(status_data, indent=2))
-
-    return {
+    published = {
         "passes": passes_path,
         "top5": top5_path,
         "top_24h": top_24h_path,
         "status": status_path,
     }
+    if profile_name is None:
+        ios_path = v_dir / "ios_passes.json"
+        ios_path.write_text(json.dumps(ios_passes, indent=2))
+        published["ios_passes"] = ios_path
+    else:
+        private = profile_plan_path(settings.out_dir, version, profile_name)
+        private.parent.mkdir(parents=True, exist_ok=True)
+        private.write_text(json.dumps(ios_passes, indent=2))
+        published["ios_passes"] = private
+    return published
 
 
 def _run_profile_multiplex(

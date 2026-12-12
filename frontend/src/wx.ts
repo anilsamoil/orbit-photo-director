@@ -18,6 +18,8 @@
  */
 import type { PassEntry } from './types';
 
+import { hostKind, surfaceCredit } from './host/catalogue';
+
 export interface WxCloudLayer {
   cover: string;
   base_ft: number | null;
@@ -186,6 +188,8 @@ function renderWxInto(col: HTMLElement, data: WxData): void {
     }
   }
   if (data.degraded) col.appendChild(row('pass-thumbnail-wx-degraded', '· last good'));
+  const aviationCredit = surfaceCredit(['awc-aviation-weather'], hostKind());
+  if (aviationCredit) col.appendChild(row('pass-thumbnail-wx-credit', aviationCredit));
 }
 
 /**

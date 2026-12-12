@@ -500,23 +500,10 @@ export class AccountGate {
   }
 
   private async chooseArtifact(admitted: Admission, key: string, version: string): Promise<'ok' | 'missing' | 'unavailable'> {
-    let object: R2ObjectBody | null = null;
-    try {
-      object = await this.env.SITE.get('manifest.json');
-    } catch {
-      return 'unavailable';
-    }
-    if (!this.matches(admitted)) {
-      await cancelBody(object);
-      return 'missing';
-    }
-    let raw: unknown = null;
-    try {
-      raw = object ? await object.json() : null;
-    } catch {
-      return 'unavailable';
-    }
-    const projected = raw ? projectManifest(raw, [admitted.name]) : null;
+    const raw = await this.planManifest(admitted);
+    if (raw === 'unavailable') return 'unavailable';
+    if (raw === 'missing') return 'missing';
+    const projected = projectManifest(raw, [admitted.name]);
     if (!projected || projected.version !== version || !allowedPaths(projected).has(key)) return 'missing';
     return this.matches(admitted) ? 'ok' : 'missing';
   }
@@ -544,23 +531,9 @@ export class AccountGate {
   private async emitManifest(body: Record<string, unknown>): Promise<Response> {
     const admitted = this.transition(() => this.admitRelease(String(body.realm), String(body.deviceId), null));
     if (!admitted) return this.denial(404);
-    let object: R2ObjectBody | null = null;
-    try {
-      object = await this.env.SITE.get('manifest.json');
-    } catch {
-      return this.denial(503);
-    }
-    if (!this.matches(admitted)) {
-      await cancelBody(object);
-      return this.denial(404);
-    }
-    let raw: unknown = null;
-    try {
-      raw = object ? await object.json() : null;
-    } catch {
-      return this.denial(503);
-    }
-    if (!raw || !this.matches(admitted)) return this.denial(404);
+    const raw = await this.planManifest(admitted);
+    if (raw === 'unavailable') return this.denial(503);
+    if (raw === 'missing' || !this.matches(admitted)) return this.denial(404);
     const projected = projectManifest(raw, [admitted.name]);
     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
@@ -585,7 +558,7 @@ export class AccountGate {
   }
 
   private async streamFrom(body: Record<string, unknown>, admitted: Admission): Promise<Response> {
-    const key = String(body.key);
+    const key = String(body.key).includes('/private/') ? `protected/${String(body.key)}` : String(body.key);
     const head = Boolean(body.head);
     const inbound = new Headers(body.headers as HeadersInit);
     if (head) {
@@ -595,7 +568,7 @@ export class AccountGate {
       } catch {
         return this.denial(503);
       }
-      if (!described?.httpEtag) return this.denial(404);
+      if (!described?.httpEtag || !this.matches(admitted)) return this.denial(404);
       return await this.describedResponse(inbound, described, null, admitted);
     }
     let object: R2ObjectBody | null;
@@ -604,11 +577,39 @@ export class AccountGate {
     } catch {
       return this.denial(503);
     }
-    if (!object?.httpEtag) {
+    if (!object?.httpEtag || !this.matches(admitted)) {
       await cancelBody(object);
       return this.denial(404);
     }
     return await this.describedResponse(inbound, object, object, admitted);
+  }
+
+  private async planManifest(admitted: Admission): Promise<unknown | 'missing' | 'unavailable'> {
+    try {
+      const pointer = await this.env.SITE.get('manifest.json');
+      if (!pointer) return 'missing';
+      if (!this.matches(admitted)) {
+        await cancelBody(pointer);
+        return 'missing';
+      }
+      const publicPlan = await pointer.json();
+      const version = manifestVersion(publicPlan);
+      if (!version || !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(version)) return 'unavailable';
+      if (!this.matches(admitted)) return 'missing';
+      // One committed pointer selects both projections. An interrupted upload
+      // of a future version cannot replace the active private descriptor.
+      const object = await this.env.SITE.get(`protected/v/${version}/manifest.json`);
+      if (!object) return publicPlan; // Pre-W-40 publications have only a website plan.
+      if (!this.matches(admitted)) {
+        await cancelBody(object);
+        return 'missing';
+      }
+      const protectedPlan = await object.json();
+      if (!this.matches(admitted)) return 'missing';
+      return manifestVersion(protectedPlan) === version ? protectedPlan : 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
   }
 
   private async describedResponse(inbound: Headers, described: { httpEtag: string; size: number; uploaded?: Date; httpMetadata?: { contentType?: string } }, object: R2ObjectBody | null, admitted: Admission): Promise<Response> {
@@ -617,21 +618,39 @@ export class AccountGate {
     headers.set('etag', described.httpEtag);
     if (described.uploaded) headers.set('last-modified', httpDate(described.uploaded));
     const offered = inbound.get('if-none-match');
-    if (offered !== null) {
-      if (offered.length > 0 && weakMatch(offered, described.httpEtag)) {
-        await cancelBody(object);
-        return new Response(null, { status: 304, headers });
-      }
-    } else if (notModifiedSince(inbound.get('if-modified-since'), described.uploaded)) {
+    const unchanged = offered !== null
+      ? offered.length > 0 && weakMatch(offered, described.httpEtag)
+      : notModifiedSince(inbound.get('if-modified-since'), described.uploaded);
+    if (unchanged) {
       await cancelBody(object);
+      if (!this.matches(admitted)) return this.denial(404);
       return new Response(null, { status: 304, headers });
     }
     if (!object) return new Response(null, { status: 200, headers });
-    return new Response(this.guarded(readerFrom(object), admitted), { status: 200, headers });
+    const reader = readerFrom(object).getReader();
+    let staged: Awaited<ReturnType<typeof takeChunk>>;
+    try {
+      staged = await takeChunk(reader, null);
+    } catch {
+      await reader.cancel().catch(() => {});
+      return this.denial(503);
+    }
+    if (!this.matches(admitted)) {
+      await reader.cancel().catch(() => {});
+      return this.denial(404);
+    }
+    return new Response(this.guardedReader(reader, admitted, staged), { status: 200, headers });
   }
 
   private guarded(source: ReadableStream<Uint8Array>, admitted: Admission): ReadableStream<Uint8Array> {
-    const reader = source.getReader();
+    return this.guardedReader(source.getReader(), admitted);
+  }
+
+  private guardedReader(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    admitted: Admission,
+    staged?: Awaited<ReturnType<typeof takeChunk>>,
+  ): ReadableStream<Uint8Array> {
     let carry: Uint8Array | null = null;
     const closed = () => this.epoch !== admitted.epoch || this.revision !== admitted.revision;
     return new ReadableStream<Uint8Array>({
@@ -641,7 +660,8 @@ export class AccountGate {
           await reader.cancel();
           return;
         }
-        const next = await takeChunk(reader, carry);
+        const next = staged ?? await takeChunk(reader, carry);
+        staged = undefined;
         carry = next.rest;
         if (closed()) {
           controller.error(new Error('authorization_closed'));
@@ -722,6 +742,12 @@ function artifactEntry(value: unknown): value is { path: string; sha256: string;
   const record = value as Record<string, unknown>;
   return typeof record.path === 'string' && typeof record.sha256 === 'string' && typeof record.bytes === 'number'
     && Object.keys(record).every((key) => key === 'path' || key === 'sha256' || key === 'bytes');
+}
+
+function manifestVersion(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const version = (raw as { version?: unknown }).version;
+  return typeof version === 'string' ? version : null;
 }
 
 function projectManifest(raw: unknown, names: string[]): Record<string, unknown> | null {

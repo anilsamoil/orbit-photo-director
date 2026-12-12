@@ -66,6 +66,7 @@ export function makeFixture(tle) {
   };
   const values = {
     passes: [pass], top5: [pass], top_24h: [{ ...pass, target_id: 'g1-later', closest_approach: iso(120 * 60_000) }],
+    ios_passes: [pass, { ...pass, target_id: 'g1-later', closest_approach: iso(120 * 60_000) }],
     targets: [{ id: pass.target_id, name: pass.target_name, geom: { type: 'point', lat: 28, lon: -97 }, regime: 'day', priority: 3 }],
     track: {
       iss_polynomial: { start: iso(-60_000), duration_seconds: 14_400, lat_coeffs: [-0.001, 28], lon_coeffs: [0.012, -97], polynomial_order: 1 },
@@ -82,6 +83,16 @@ export function makeFixture(tle) {
     version: 'g1-fixture', generated_at: iso(), tle_epoch: values.track.tle_epoch, cloud_composite_hour: iso(),
     target_data_version: 'g1', build_version: 'g1-proof', freshness: { tle_hours: 0.5, cloud_hours: 0, ok: true },
     artifacts: Object.fromEntries(Object.entries(files).map(([path, body]) => [path.split('/').at(-1).replace('.json', ''), { path: path.slice(1), sha256: sha(body), bytes: Buffer.byteLength(body) }])),
+  };
+  const accountPasses = [
+    { ...pass, target_id: 'g1-account', target_name: 'Account proof target', closest_approach: iso(30 * 60_000) },
+    { ...pass, target_id: 'g1-account-later', target_name: 'Account later target', closest_approach: iso(120 * 60_000) },
+  ];
+  const accountBody = JSON.stringify(accountPasses);
+  const accountPath = 'v/g1/private/g1-fixture/ios_passes.json';
+  files[`/${accountPath}`] = accountBody;
+  manifest.artifacts.profiles = {
+    'g1-fixture': { ios_passes: { path: accountPath, sha256: sha(accountBody), bytes: Buffer.byteLength(accountBody) } },
   };
   files['/manifest.json'] = JSON.stringify(manifest);
   const profile = { name: 'g1-fixture', displayName: 'Proof fixture' };

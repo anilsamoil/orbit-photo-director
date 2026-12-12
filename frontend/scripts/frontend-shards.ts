@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { webKitCaseId } from './webkit-floor';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const includeRoots = ['test', join('src', 'map')];
+const includeRoots = ['test', join('src', 'map'), join('src', 'host')];
 
 export const SHARD_COUNT = 2;
 export const UNSHARDED_WEBKIT_CASES = 251;

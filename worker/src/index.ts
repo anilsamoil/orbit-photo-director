@@ -20,6 +20,7 @@ import { handleAuroraRequest } from './ovation';
 import { handleCloudRequest } from './cloud';
 import { handleWxRequest } from './wx';
 import { handleProfilesRequest } from './profiles';
+import { privatePlanResponse } from './private-plan';
 import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
@@ -61,6 +62,7 @@ interface LogRequest {
    *  to the implicit "anil" profile. Same regex as /api/profiles/<name>.
    *  Rejected with 400 if present but malformed. */
   profile?: string;
+  score_provenance?: string;
 }
 
 /** Default profile assigned to records that lack the `profile` field.
@@ -315,8 +317,9 @@ async function handleLog(request: Request, env: Env): Promise<Response> {
     // ("anil") so historical reads return naturally when scoped to that
     // profile. Per-profile reads filter on this field; multi-tenant
     // isolation depends on it being on every record.
+    const { score_provenance: _droppedProvenance, ...storedPayload } = payload;
     const record = {
-      ...payload,
+      ...storedPayload,
       profile: payload.profile ?? LEGACY_DEFAULT_PROFILE,
       received_at: now.toISOString().replace(/\.\d+Z$/, 'Z'),
     };
@@ -388,11 +391,36 @@ const CONTENT_TYPE_BY_EXT: Record<string, string> = {
   woff2: 'font/woff2',
 };
 
+function stripPrivatePlanDescriptors(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw) as { artifacts?: { profiles?: Record<string, Record<string, { path?: string }>> } };
+    const profiles = parsed.artifacts?.profiles;
+    if (!profiles || typeof profiles !== 'object') return raw;
+    for (const block of Object.values(profiles)) {
+      if (!block || typeof block !== 'object') continue;
+      for (const [name, entry] of Object.entries(block)) {
+        if (name === 'ios_passes' || (entry && typeof entry.path === 'string' && entry.path.includes('/private/'))) {
+          delete block[name];
+        }
+      }
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return raw;
+  }
+}
+
+async function projectedEtag(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `"${hex}"`;
+}
+
 async function handleStatic(pathname: string, env: Env): Promise<Response> {
   const key = pathToKey(pathname);
   // Defense-in-depth: never serve internal calibration prefixes from the SITE bucket
   // (the bucket doesn't host them anyway, but a future misconfig shouldn't expose them).
-  if (key.startsWith('log/')) {
+  if (key.startsWith('log/') || key.startsWith('private/') || key.startsWith('protected/') || key.includes('/private/') || key.includes('ios_passes_')) {
     return jsonResponse({ error: 'not_found' }, 404);
   }
   let obj: R2ObjectBody | null;
@@ -404,6 +432,17 @@ async function handleStatic(pathname: string, env: Env): Promise<Response> {
   }
   if (!obj) {
     return jsonResponse({ error: 'not_found' }, 404);
+  }
+  if (key === 'manifest.json') {
+    const text = stripPrivatePlanDescriptors(await obj.text());
+    return new Response(text, {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': cacheControlFor(key, obj.httpMetadata?.cacheControl),
+        etag: await projectedEtag(text),
+      },
+    });
   }
   const ext = key.split('.').pop()?.toLowerCase() ?? '';
   const ct = obj.httpMetadata?.contentType ?? CONTENT_TYPE_BY_EXT[ext] ?? 'application/octet-stream';
@@ -703,6 +742,33 @@ export default {
     ) {
       // Serve a client-built .ics as text/calendar so iOS offers "Add to Calendar".
       response = handleCalendar(url);
+      if (request.method === 'HEAD') {
+        response = new Response(null, { status: response.status, headers: response.headers });
+      }
+    } else if (/^\/api\/profiles\/[^/]+\/ios-passes$/.test(url.pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+      const requested = url.pathname.split('/')[3] ?? '';
+      const auth = await authenticateCalibration(request, env);
+      if ('denied' in auth) {
+        response = auth.denied;
+      } else if (auth.principal.kind === 'access') {
+        const resolved = await resolveBrowserProfile(auth.principal, env);
+        response = 'denied' in resolved
+          ? resolved.denied
+          : await privatePlanResponse(
+            resolved.profiles.some((profile) => profile.name === requested) ? requested : resolved.profiles[0]?.name ?? null,
+            requested,
+            async (name) => {
+              const version = url.searchParams.get('version');
+              const key = version
+                ? `v/${version}/private/${name}/ios_passes.json`
+                : `private/${name}/ios_passes.json`;
+              const object = await env.SITE.get(key);
+              return object ? await object.text() : null;
+            },
+          );
+      } else {
+        response = jsonResponse({ error: 'profile_forbidden' }, 403);
+      }
       if (request.method === 'HEAD') {
         response = new Response(null, { status: response.status, headers: response.headers });
       }

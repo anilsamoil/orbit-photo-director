@@ -36,32 +36,38 @@ if [ ! -f "$OUT_DIR/manifest.json" ]; then
   exit 3
 fi
 
-echo "==> Uploading new versioned artifacts (additive copy): $OUT_DIR/v/ -> $REMOTE/v/"
-rclone copy "$OUT_DIR/v/" "$REMOTE/v/" \
-  --transfers 4 \
-  --checkers 8 \
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+VERSION=$(python3 "$(dirname "$0")/stage_plan.py" "$OUT_DIR" "$STAGE" rclone)
+# A failed listing must fail the publisher, including on a tick without profiles.
+find "$STAGE/protected" -type f -path "$STAGE/protected/v/$VERSION/private/*" -print > "$STAGE/private.list"
+echo "==> Uploading verified artifacts for $VERSION"
+rclone copy "$STAGE/v/$VERSION/" "$REMOTE/v/$VERSION/" \
+  --transfers 4 --checkers 8 \
   --header-upload "Cache-Control: public, max-age=3600, immutable" \
   $VERBOSE_FLAG
 
-# V4-P2 forecast cloud frames (additive copy BEFORE the manifest flip, same
-# rationale as /v/: the manifest must never reference a frame set that isn't
-# fully uploaded). Scoped to the run the manifest actually references (ship
-# review 2026-06-11): new tiles exist twice a day, but this deploy runs
-# every tick — copying the whole clouds-fcst tree paid a ~3,200-file no-op
-# listing 22 of 24 times. Run dirs are immutable once published; pruning
-# lives in prune_versions.sh (no-sync-deletes discipline, same as /v/).
-FCST_PREFIX=$(python3 -c "import json;print((json.load(open('$OUT_DIR/manifest.json')).get('forecast_clouds') or {}).get('prefix',''))" 2>/dev/null || true)
-if [ -n "$FCST_PREFIX" ] && [ -d "$OUT_DIR/$FCST_PREFIX" ]; then
-  echo "==> Uploading forecast cloud frames (additive copy): $OUT_DIR/$FCST_PREFIX/ -> $REMOTE/$FCST_PREFIX/"
-  rclone copy "$OUT_DIR/$FCST_PREFIX/" "$REMOTE/$FCST_PREFIX/" \
-    --transfers 8 \
-    --checkers 16 \
+while IFS= read -r FILE; do
+  REL_PATH="${FILE#$STAGE/}"
+  rclone copyto "$FILE" "$REMOTE/$REL_PATH" \
+    --header-upload "Cache-Control: private, no-store" \
+    $VERBOSE_FLAG
+done < "$STAGE/private.list"
+
+if [ -f "$STAGE/forecast" ]; then
+  FCST_PREFIX=$(cat "$STAGE/forecast")
+  rclone copy "$STAGE/$FCST_PREFIX/" "$REMOTE/$FCST_PREFIX/" \
+    --transfers 8 --checkers 16 \
     --header-upload "Cache-Control: public, max-age=21600, immutable" \
     $VERBOSE_FLAG
 fi
 
-echo "==> Atomic pointer flip: copying manifest.json LAST"
-rclone copyto "$OUT_DIR/manifest.json" "$REMOTE/manifest.json" \
+# The public version selects both projections. Commit it only after staging
+# the matching protected manifest, even for ticks with no private profiles.
+rclone copyto "$STAGE/protected/manifest.json" "$REMOTE/protected/v/$VERSION/manifest.json" \
+  --header-upload "Cache-Control: private, no-store" \
+  $VERBOSE_FLAG
+rclone copyto "$STAGE/manifest.json" "$REMOTE/manifest.json" \
   --header-upload "Cache-Control: public, max-age=10" \
   $VERBOSE_FLAG
 

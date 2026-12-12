@@ -687,11 +687,95 @@ describe('input hardening', () => {
 // handleStatic — R2 fallback for site assets
 // --------------------------------------------------------------------------
 
+describe('private ios plan route', () => {
+  let env: TestEnv;
+
+  beforeEach(() => {
+    env = makeEnv();
+  });
+
+  it('serves GET and bodyless HEAD only for a granted profile', async () => {
+    await env.SITE.put('v/ver/private/jack/ios_passes.json', JSON.stringify([{ target_id: 'jack-pass' }]));
+    await env.SITE.put('v/ver/private/chris/ios_passes.json', JSON.stringify([{ target_id: 'chris-pass' }]));
+    const jack = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver');
+    expect(jack.status).toBe(200);
+    expect(jack.headers.get('cache-control')).toBe('private, no-store');
+    expect(await jack.json()).toEqual([{ target_id: 'jack-pass' }]);
+    const chris = await fetchWorker(env, '/api/profiles/chris/ios-passes?version=ver');
+    expect(chris.status).toBe(200);
+    expect(chris.headers.get('cache-control')).toBe('private, no-store');
+    expect(await chris.json()).toEqual([{ target_id: 'chris-pass' }]);
+    const head = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('cache-control')).toBe('private, no-store');
+    expect(await head.text()).toBe('');
+    const other = await fetchWorker(env, '/api/profiles/other/ios-passes?version=ver');
+    expect(other.status).toBe(403);
+  });
+});
+
 describe('handleStatic (R2 fallback)', () => {
   let env: TestEnv;
 
   beforeEach(() => {
     env = makeEnv();
+  });
+
+  it('strips another profile private descriptor from the website manifest', async () => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ACCESS_EMAIL));
+    const emailKey = `email:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    env.ACCESS_PROFILE_GRANTS = JSON.stringify({ [emailKey]: [] });
+    await env.SITE.put('manifest.json', JSON.stringify({
+      version: 'v',
+      artifacts: {
+        profiles: {
+          jack: { ios_passes: { path: 'v/v/private/jack/ios_passes.json', sha256: 'ab', bytes: 2 } },
+          chris: { passes: { path: 'v/v/passes_chris.json', sha256: 'cd', bytes: 2 } },
+        },
+      },
+    }));
+    const read = await fetchWorker(env, '/manifest.json');
+    expect(read.status).toBe(200);
+    const body = await read.text();
+    expect(body).not.toContain('private/jack');
+    expect(body).not.toContain('ios_passes');
+    expect(body).toContain('passes_chris.json');
+    const head = await fetchWorker(env, '/manifest.json', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    expect(head.headers.get('content-type')).toContain('application/json');
+    expect(head.headers.get('etag')).toBe(read.headers.get('etag'));
+    const projected = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+    const expected = [...new Uint8Array(projected)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    expect(read.headers.get('etag')).toBe(`"${expected}"`);
+    await env.SITE.put('manifest.json', JSON.stringify({
+      version: 'v',
+      artifacts: {
+        profiles: {
+          jack: { ios_passes: { path: 'v/v/private/jack/ios_passes.json', sha256: 'ff', bytes: 9 } },
+          chris: { passes: { path: 'v/v/passes_chris.json', sha256: 'cd', bytes: 2 } },
+        },
+      },
+    }));
+    const again = await fetchWorker(env, '/manifest.json');
+    const againHead = await fetchWorker(env, '/manifest.json', { method: 'HEAD' });
+    expect(await again.text()).toBe(body);
+    expect(again.headers.get('etag')).toBe(read.headers.get('etag'));
+    expect(againHead.headers.get('etag')).toBe(again.headers.get('etag'));
+    expect(await againHead.text()).toBe('');
+    expect(againHead.headers.get('etag')).not.toBe('"public-raw"');
+  });
+
+  it('refuses a versioned private plan on the public site route', async () => {
+    const key = 'v/20241017T120000Z/private/jack/ios_passes.json';
+    await env.SITE.put(key, JSON.stringify([{ target_id: 'secret-plan' }]));
+    const read = await fetchWorker(env, `/${key}`);
+    expect(read.status).toBe(404);
+    expect(await read.text()).not.toContain('secret-plan');
+    const head = await fetchWorker(env, `/${key}`, { method: 'HEAD' });
+    expect(head.status).toBe(404);
+    expect(await head.text()).toBe('');
+    expect(await env.SITE.get(key)).not.toBeNull();
   });
 
   it('rewrites root / to index.html', async () => {

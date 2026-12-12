@@ -47,7 +47,7 @@ jobs:
         run: cd frontend && bun install
 
       - name: Lint
-        run: ruff check generator/ tests/
+        run: ruff check generator/ tests/ app/tiles
 
       - name: Test + coverage
         run: pytest tests/ --cov=generator --cov-fail-under=85

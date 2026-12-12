@@ -24,15 +24,14 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
-import { BLACK_MARBLE_2016_TEMPLATE, BLUE_MARBLE_TEMPLATE } from './iss-g1/lighting';
+import { catalogueTileTemplate, hostKind, productEnabled, retainPrecacheUrl } from './host/catalogue';
 import type { PassEntry } from './types';
 
 /** GIBS true-color tile URL pattern. {date} is replaced per render.
  *  Lives here (not map.ts) so main.ts can call it without dragging in
  *  the heavy MapLibre import. map.ts re-imports from here. */
 export function gibsTrueColorUrl(dateIso: string): string {
-  const layer = 'VIIRS_NOAA21_CorrectedReflectance_TrueColor';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${dateIso}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
+  return catalogueTileTemplate('gibs-viirs-true-color').replaceAll('{date}', dateIso);
 }
 
 /** Yesterday's date in YYYY-MM-DD; today's GIBS product may not be
@@ -43,7 +42,7 @@ export function yesterdayIso(): string {
 }
 
 export function gibsBlueMarbleUrl(): string {
-  return BLUE_MARBLE_TEMPLATE;
+  return catalogueTileTemplate('blue-marble-baseline');
 }
 
 /** Static VIIRS Black Marble snapshots: GIBS publishes 2012 and 2016 only.
@@ -52,8 +51,7 @@ export function gibsBlueMarbleUrl(): string {
  *  opaque navy background, removed by the local viirs-alpha protocol.
  *  Level8 is the native tile ceiling; larger map zooms add no source detail. */
 export function gibsBlackMarbleUrl(yearIso: string): string {
-  const layer = 'VIIRS_Black_Marble';
-  return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${yearIso}/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`;
+  return catalogueTileTemplate('black-marble-2016-baseline').replaceAll('2016-01-01', yearIso);
 }
 
 /** Maxzoom for the static VIIRS Black Marble composite (GIBS).
@@ -104,6 +102,7 @@ export function pickGeoIRSat(lat: number, lon: number): GeoIRSat | null {
   if (Math.abs(lat) > GEO_IR_LAT_LIMIT_DEG) return null;
   let best: { sat: GeoIRSat; d: number } | null = null;
   for (const s of GEO_IR_SATS) {
+    if (!productEnabled(s.layer, hostKind())) continue;
     let d = Math.abs(lon - s.lon) % 360;
     if (d > 180) d = 360 - d;
     if (!best || d < best.d) best = { sat: { layer: s.layer, label: s.label, source: s.source }, d };
@@ -127,6 +126,14 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
 
 /** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
 export function gibsGeoIRUrl(layer: string, timeIso: string): string {
+  const id = layer.startsWith('GOES-West')
+    ? 'gibs-goes-west-ir'
+    : layer.startsWith('GOES-East')
+      ? 'gibs-goes-east-ir'
+      : layer.startsWith('Himawari')
+        ? 'gibs-himawari-ir'
+        : '';
+  if (id) return catalogueTileTemplate(id).replaceAll('{time}', timeIso);
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${timeIso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
 }
 
@@ -135,6 +142,9 @@ export function gibsGeoIRUrl(layer: string, timeIso: string): string {
  *  forces a refresh without pinning a stale frame, since RealEarth always
  *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
 export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
+  if (product === 'Met11-SEVIRI-FD-BAND09-enh') {
+    return catalogueTileTemplate('realearth-meteosat-ir').replaceAll('{time}', encodeURIComponent(cacheBust));
+  }
   return `https://realearth.ssec.wisc.edu/api/image?products=${product}&x={x}&y={y}&z={z}&_v=${encodeURIComponent(cacheBust)}`;
 }
 
@@ -216,7 +226,7 @@ export async function resolveGibsGeoIRFrame(
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
-  if (!sat) return { status: 'unavailable' };
+  if (!sat || !productEnabled(layer, hostKind())) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.lon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
@@ -240,8 +250,7 @@ export const PRECACHE_TARGET_COUNT = 3;
  *  GIBS caps at z9 so z10 GIBS will overzoom from z9 (still cached). */
 export const PRECACHE_ZOOM_LEVELS = [6, 8, 10];
 
-const ESRI_DARK_GRAY_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+const ESRI_DARK_GRAY_TILE = catalogueTileTemplate('esri-dark-gray');
 
 function darkBasemapTileUrl(z: number, x: number, y: number): string {
   return fillTileUrl(ESRI_DARK_GRAY_TILE, z, x, y);
@@ -288,11 +297,44 @@ export function fillTileUrl(pattern: string, z: number, x: number, y: number): s
  *  skipped (defensive guard against future schema drift / bad LL2 data;
  *  produces 'NaN' URLs that bypass the SW cache write but still consume
  *  fetch slots). */
+export function publicPrefetchPasses(
+  passes: readonly PassEntry[],
+  catalog: readonly { id: string; geom?: { lat?: number; lon?: number } }[],
+  cap = PRECACHE_TARGET_COUNT,
+): PassEntry[] {
+  const byId = new Map(catalog.map((row) => [row.id, row]));
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (pass.provenance !== 'public-catalog') continue;
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    const row = byId.get(pass.target_id);
+    const lat = row?.geom?.lat;
+    const lon = row?.geom?.lon;
+    if (!row || typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (Math.abs(lat - pass.target_lat) > 1e-4 || Math.abs(lon - pass.target_lon) > 1e-4) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push({ ...pass, target_lat: lat, target_lon: lon });
+    if (eligible.length === cap) break;
+  }
+  return eligible;
+}
+
 export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: string): string[] {
   const urls: string[] = [];
-  const top = passes.slice(0, PRECACHE_TARGET_COUNT);
-  for (const p of top) {
-    if (!Number.isFinite(p.target_lat) || !Number.isFinite(p.target_lon)) continue;
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push(pass);
+    if (eligible.length === PRECACHE_TARGET_COUNT) break;
+  }
+  for (const p of eligible) {
     for (const z of PRECACHE_ZOOM_LEVELS) {
       const { x, y } = lonLatToTile(p.target_lon, p.target_lat, z);
       urls.push(darkBasemapTileUrl(z, x, y));
@@ -337,7 +379,7 @@ const PRECACHE_INFLIGHT = new Set<string>();
  *  demand), and dedup in-flight URLs so stacked refresh ticks don't double-fetch.
  *  Shared by the per-target and world-base precachers (DRY). */
 function fireAndForgetPrecache(urls: string[]): void {
-  for (const url of urls) {
+  for (const url of urls.filter((item) => retainPrecacheUrl(item, hostKind()))) {
     if (PRECACHE_INFLIGHT.has(url)) continue;
     PRECACHE_INFLIGHT.add(url);
     fetch(url)
@@ -427,8 +469,8 @@ export function buildIssStaticUrls(maxZoom: number): string[] {
     const n = 2 ** z;
     for (let x = 0; x < n; x += 1) {
       for (let y = 0; y < n; y += 1) {
-        urls.push(fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y));
-        urls.push(fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y));
+        urls.push(fillTileUrl(catalogueTileTemplate('blue-marble-baseline'), z, x, y));
+        urls.push(fillTileUrl(catalogueTileTemplate('black-marble-2016-baseline'), z, x, y));
       }
     }
   }
