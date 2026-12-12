@@ -722,6 +722,9 @@ describe('handleStatic (R2 fallback)', () => {
   });
 
   it('strips another profile private descriptor from the website manifest', async () => {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ACCESS_EMAIL));
+    const emailKey = `email:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    env.ACCESS_PROFILE_GRANTS = JSON.stringify({ [emailKey]: [] });
     await env.SITE.put('manifest.json', JSON.stringify({
       version: 'v',
       artifacts: {
@@ -742,6 +745,9 @@ describe('handleStatic (R2 fallback)', () => {
     expect(await head.text()).toBe('');
     expect(head.headers.get('content-type')).toContain('application/json');
     expect(head.headers.get('etag')).toBe(read.headers.get('etag'));
+    const projected = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body));
+    const expected = [...new Uint8Array(projected)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    expect(read.headers.get('etag')).toBe(`"${expected}"`);
     await env.SITE.put('manifest.json', JSON.stringify({
       version: 'v',
       artifacts: {
@@ -751,9 +757,6 @@ describe('handleStatic (R2 fallback)', () => {
         },
       },
     }));
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ACCESS_EMAIL));
-    const emailKey = `email:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`;
-    env.ACCESS_PROFILE_GRANTS = JSON.stringify({ [emailKey]: [] });
     const again = await fetchWorker(env, '/manifest.json');
     const againHead = await fetchWorker(env, '/manifest.json', { method: 'HEAD' });
     expect(await again.text()).toBe(body);

@@ -926,9 +926,6 @@ describe('device access', () => {
     const granted = await protectedCall(alice.body!.token, 'GET', `/d/${alicePath}`);
     expect(granted.status).toBe(200);
     expect(await sha256Hex(await granted.text())).toBe(aliceSha);
-    const denied = await protectedCall(alice.body!.token, 'GET', `/d/${bobPath}`);
-    expect(denied.status).toBe(404);
-    expect(await denied.text()).toBe('');
     const bobManifest = await protectedCall(bob.body!.token, 'GET', '/d/manifest.json');
     const bobDoc = await bobManifest.json() as { artifacts: { profiles: Record<string, unknown> } };
     expect(bobDoc.artifacts.profiles[aliceName]).toBeUndefined();
@@ -941,6 +938,9 @@ describe('device access', () => {
     expect(await sha256Hex(deniedBody)).not.toBe(aliceSha);
     expect(bobDenied.headers.get('etag')).toBeNull();
     expect(gets.filter((key) => key === 'manifest.json' || key.startsWith('protected/'))).toEqual([]);
+    const denied = await protectedCall(alice.body!.token, 'GET', `/d/${bobPath}`);
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).toBe('');
     const nextVersion = '20261211T010000Z';
     const next = { body: JSON.stringify({ version: nextVersion, artifacts: {} }), etag: 'next' };
     records.set(`protected/v/${nextVersion}/manifest.json`, next);
