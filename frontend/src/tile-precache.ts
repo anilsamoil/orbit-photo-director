@@ -60,56 +60,205 @@ export function gibsBlackMarbleUrl(yearIso: string): string {
  *  Source caps at Level8; MapLibre overzooms above this with no extra fetch. */
 export const VIIRS_BLACK_MARBLE_MAX_ZOOM = 8;
 
-// ── Live geostationary IR overlay (Feature C, cloud-confidence 2026-06-21) ───
-// Optional "IR" toggle: near-real-time (~10 min) Band-13 Clean-IR cloud-top
-// imagery, day AND night — unlike the daily true-color it shows clouds RIGHT
-// NOW. GIBS serves these per-satellite (no global mosaic), so we pick the one
-// satellite covering the current view center. Tiles fetched ONLY when the
-// toggle is on (it ships off by default).
+// Live geostationary IR. Every source whose win band meets the view is drawn
+// at once. The band is the longitudes closer to that sub-satellite point than
+// to any other source, clipped to the usable disk.
 
 /** GIBS geo-IR source caps at GoogleMapsCompatible_Level6; MapLibre overzooms. */
 export const GIBS_GEO_IR_MAX_ZOOM = 6;
 
-export interface GeoIRSat {
-  /** Tile-source layer/product id. */
-  layer: string;
-  /** Human label for the freshness badge ("GOES-East"). */
-  label: string;
-  /** Which tile service serves this satellite. */
-  source: 'gibs' | 'realearth';
+export type GeoIRFeed = 'gibs' | 'realearth';
+
+export type GeoIRSource = {
+  readonly id: 'goes-west' | 'goes-east' | 'meteosat-0' | 'meteosat-iodc' | 'himawari';
+  readonly layer: string;
+  readonly label: string;
+  readonly feed: GeoIRFeed;
+  readonly subLon: number;
+  readonly sourceId:
+    | 'geo-ir-goes-west'
+    | 'geo-ir-goes-east'
+    | 'geo-ir-meteosat-0'
+    | 'geo-ir-meteosat-iodc'
+    | 'geo-ir-himawari';
+  readonly layerId:
+    | 'geo-ir-goes-west-layer'
+    | 'geo-ir-goes-east-layer'
+    | 'geo-ir-meteosat-0-layer'
+    | 'geo-ir-meteosat-iodc-layer'
+    | 'geo-ir-himawari-layer';
+};
+
+/** Usable IR reach from a satellite's sub-point. Past this the limb is too distorted. */
+export const GEO_IR_LON_REACH_DEG = 75;
+/** Geostationary IR is unusable poleward of this latitude. */
+export const GEO_IR_LAT_LIMIT_DEG = 70;
+
+export const GEO_IR_SOURCES = [
+  {
+    id: 'goes-west',
+    layer: 'GOES-West_ABI_Band13_Clean_Infrared',
+    label: 'GOES-West',
+    feed: 'gibs',
+    subLon: -137,
+    sourceId: 'geo-ir-goes-west',
+    layerId: 'geo-ir-goes-west-layer',
+  },
+  {
+    id: 'goes-east',
+    layer: 'GOES-East_ABI_Band13_Clean_Infrared',
+    label: 'GOES-East',
+    feed: 'gibs',
+    subLon: -75,
+    sourceId: 'geo-ir-goes-east',
+    layerId: 'geo-ir-goes-east-layer',
+  },
+  {
+    id: 'meteosat-0',
+    layer: 'Met11-SEVIRI-FD-BAND09-enh',
+    label: 'Meteosat-11',
+    feed: 'realearth',
+    subLon: 0,
+    sourceId: 'geo-ir-meteosat-0',
+    layerId: 'geo-ir-meteosat-0-layer',
+  },
+  {
+    id: 'meteosat-iodc',
+    layer: 'Met8-SEVIRI-FD-BAND09-enh',
+    label: 'Meteosat IODC',
+    feed: 'realearth',
+    subLon: 45.5,
+    sourceId: 'geo-ir-meteosat-iodc',
+    layerId: 'geo-ir-meteosat-iodc-layer',
+  },
+  {
+    id: 'himawari',
+    layer: 'Himawari_AHI_Band13_Clean_Infrared',
+    label: 'Himawari',
+    feed: 'gibs',
+    subLon: 140,
+    sourceId: 'geo-ir-himawari',
+    layerId: 'geo-ir-himawari-layer',
+  },
+] as const satisfies readonly GeoIRSource[];
+
+export type GeoIRView = { west: number; south: number; east: number; north: number };
+
+/** West, south, east, north. West is less than east. */
+export type GeoIRBounds = readonly [number, number, number, number];
+
+function wrapLon(lon: number): number {
+  const wrapped = (((lon + 180) % 360) + 360) % 360 - 180;
+  return wrapped === -180 ? -180 : wrapped;
 }
 
-// GOES + Himawari Band-13 from GIBS (NASA, epsg3857 @ Level6). Meteosat-11
-// SEVIRI B09 ENHANCED (colorized 10.8um IR — grayscale clear + rainbow cold
-// tops, matching the GIBS GOES look) from RealEarth (SSEC) fills the Europe/
-// Africa/Mid-East gap GIBS doesn't carry — verified 2026-06-22: web-mercator
-// PNG, CORS *, no key, latest hourly frame. With Meteosat at 0° (reach 75°)
-// the only remaining no-coverage zone is the poles.
-const GEO_IR_SATS: ReadonlyArray<GeoIRSat & { lon: number }> = [
-  { layer: 'GOES-East_ABI_Band13_Clean_Infrared', label: 'GOES-East', lon: -75, source: 'gibs' },
-  { layer: 'GOES-West_ABI_Band13_Clean_Infrared', label: 'GOES-West', lon: -137, source: 'gibs' },
-  { layer: 'Himawari_AHI_Band13_Clean_Infrared', label: 'Himawari', lon: 140, source: 'gibs' },
-  { layer: 'Met11-SEVIRI-FD-BAND09-enh', label: 'Meteosat-11', lon: 0, source: 'realearth' },
-];
-/** Usable IR reach from a satellite's sub-point; beyond this the limb is too
- *  distorted to trust. */
-const GEO_IR_LON_REACH_DEG = 75;
-/** Geostationary IR is unusable poleward of this |lat| (extreme limb). */
-const GEO_IR_LAT_LIMIT_DEG = 70;
+function lonDelta(a: number, b: number): number {
+  let d = Math.abs(a - b) % 360;
+  if (d > 180) d = 360 - d;
+  return d;
+}
 
-/** Pick the geostationary satellite covering a view center, or null in a gap
- *  (poles, or a longitude no satellite reaches). Dateline-aware. */
-export function pickGeoIRSat(lat: number, lon: number): GeoIRSat | null {
+function eastwardMid(from: number, to: number): number {
+  let span = to - from;
+  if (span <= 0) span += 360;
+  return wrapLon(from + span / 2);
+}
+
+function sortedSources(sources: readonly GeoIRSource[]): GeoIRSource[] {
+  return [...sources].sort((a, b) => a.subLon - b.subLon);
+}
+
+/** Longitude band where this source has the lowest view angle, clipped to the disk.
+ *  A band that would cross the antimeridian keeps the side that holds the
+ *  sub-satellite point. The leftover sliver is given to the neighbor by
+ *  extending that neighbor to ±180. */
+export function geoIRWinBounds(
+  source: GeoIRSource,
+  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
+): GeoIRBounds {
+  const sorted = sortedSources(sources);
+  const index = sorted.findIndex((item) => item.id === source.id);
+  const count = sorted.length;
+  const prev = sorted[(index - 1 + count) % count]!;
+  const next = sorted[(index + 1) % count]!;
+  const westMid = eastwardMid(prev.subLon, source.subLon);
+  const eastMid = eastwardMid(source.subLon, next.subLon);
+  const crosses = westMid > eastMid;
+  let west = westMid;
+  let east = crosses ? 180 : eastMid;
+  if (!crosses) {
+    const before = sorted[(index - 2 + count) % count]!;
+    const neighborWest = eastwardMid(before.subLon, prev.subLon);
+    const neighborEast = westMid;
+    if (neighborWest > neighborEast) west = -180;
+  }
+  const reachWest = source.subLon - GEO_IR_LON_REACH_DEG;
+  const reachEast = source.subLon + GEO_IR_LON_REACH_DEG;
+  west = Math.max(west, Math.max(-180, reachWest));
+  east = Math.min(east, Math.min(180, reachEast));
+  return [west, -GEO_IR_LAT_LIMIT_DEG, east, GEO_IR_LAT_LIMIT_DEG];
+}
+
+function lonIntervals(west: number, east: number): Array<readonly [number, number]> {
+  if (west <= east) return [[west, east]];
+  return [[west, 180], [-180, east]];
+}
+
+/** MapLibre can hand back an unwrapped copy, such as [170, 190] or [185, 200],
+ *  with west still less than or equal to east. Fold that span into [-180, 180)
+ *  and split it at the dateline before comparing it with a win band. */
+function viewLonPieces(west: number, east: number): Array<readonly [number, number]> {
+  let span = east - west;
+  if (span < 0) span += 360;
+  if (span >= 360) return [[-180, 180]];
+  const start = wrapLon(west);
+  if (span === 0) return [[start, start]];
+  const pieces: Array<readonly [number, number]> = [];
+  let cursor = start;
+  let remaining = span;
+  while (remaining > 0) {
+    const room = 180 - cursor;
+    if (remaining <= room) {
+      pieces.push([cursor, cursor + remaining]);
+      break;
+    }
+    pieces.push([cursor, 180]);
+    remaining -= room;
+    cursor = -180;
+  }
+  return pieces;
+}
+
+function intervalsOverlap(a: readonly [number, number], b: readonly [number, number]): boolean {
+  return a[0] <= b[1] && b[0] <= a[1];
+}
+
+/** The source whose sub-satellite point is nearest, or null outside every disk.
+ *  An exact shared meridian belongs to the western source. */
+export function geoIROwner(lat: number, lon: number, sources: readonly GeoIRSource[] = GEO_IR_SOURCES): GeoIRSource | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   if (Math.abs(lat) > GEO_IR_LAT_LIMIT_DEG) return null;
-  let best: { sat: GeoIRSat; d: number } | null = null;
-  for (const s of GEO_IR_SATS) {
-    let d = Math.abs(lon - s.lon) % 360;
-    if (d > 180) d = 360 - d;
-    if (!best || d < best.d) best = { sat: { layer: s.layer, label: s.label, source: s.source }, d };
+  const lonN = wrapLon(lon);
+  for (const source of sortedSources(sources)) {
+    const [west, , east] = geoIRWinBounds(source, sources);
+    if (lonN >= west && lonN <= east && lonDelta(lonN, source.subLon) <= GEO_IR_LON_REACH_DEG) return source;
   }
-  if (!best || best.d > GEO_IR_LON_REACH_DEG) return null;
-  return best.sat;
+  return null;
+}
+
+/** Sources whose win band meets the view, west to east. A view with west greater
+ *  than east crosses the antimeridian. */
+export function geoIRSourcesCovering(view: GeoIRView, sources: readonly GeoIRSource[] = GEO_IR_SOURCES): GeoIRSource[] {
+  if (!Number.isFinite(view.west) || !Number.isFinite(view.east) || !Number.isFinite(view.south) || !Number.isFinite(view.north)) {
+    return [];
+  }
+  const viewLons = viewLonPieces(view.west, view.east);
+  return sortedSources(sources).filter((source) => {
+    const [west, south, east, north] = geoIRWinBounds(source, sources);
+    if (view.north < south || view.south > north) return false;
+    const bandLons = lonIntervals(west, east);
+    return viewLons.some((span) => bandLons.some((band) => intervalsOverlap(span, band)));
+  });
 }
 
 /** Floor an epoch to the previous 10-minute mark as a full ISO instant —
@@ -130,20 +279,101 @@ export function gibsGeoIRUrl(layer: string, timeIso: string): string {
   return `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${layer}/default/${timeIso}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png`;
 }
 
-/** RealEarth (SSEC) web-mercator tile URL for a Meteosat product. Omitting the
- *  time serves the LATEST frame; the cache-bust param (rolls every 10 min)
- *  forces a refresh without pinning a stale frame, since RealEarth always
- *  serves the newest available. Verified web-mercator + CORS * 2026-06-22. */
-export function realEarthGeoIRUrl(product: string, cacheBust: string): string {
-  return `https://realearth.ssec.wisc.edu/api/image?products=${product}&x={x}&y={y}&z={z}&_v=${encodeURIComponent(cacheBust)}`;
+/** RealEarth latest-frame probe. The stamp comes back as `YYYYMMDD.HHMMSS`.
+ *  Verified live 2026-12-03: `/api/latest?products=Met11-SEVIRI-FD-BAND09-enh`
+ *  and the Met8 product both returned `20261203.180000`. */
+export function realEarthLatestProbeUrl(product: string): string {
+  return `https://realearth.ssec.wisc.edu/api/latest?products=${encodeURIComponent(product)}&${GIBS_IR_PROBE_QUERY}`;
 }
 
-/** Tile URL for a geo-IR satellite at a rolling time. GIBS uses the time as the
- *  frame timestamp; RealEarth uses it as a refresh cache-bust (latest frame). */
-export function geoIRTileUrl(sat: GeoIRSat, timeIso: string): string {
-  return sat.source === 'realearth'
-    ? realEarthGeoIRUrl(sat.layer, timeIso)
+/** `20261203.180000` to a UTC instant. Null when the stamp is not that shape. */
+export function realEarthStampToIso(stamp: string): string | null {
+  const match = /^(\d{4})(\d{2})(\d{2})\.(\d{2})(\d{2})(\d{2})$/.exec(stamp);
+  if (!match) return null;
+  const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}Z`;
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
+}
+
+/** Pinned RealEarth tile. `products=ID_YYYYMMDD_hhmmss` 404s for a missing
+ *  frame. Verified live: `..._20261203_170000` differed from the 18:00Z frame,
+ *  and `..._20261203_173000` returned 404. */
+export function realEarthPinnedTileUrl(product: string, timeIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(timeIso);
+  const stamp = match ? `${match[1]}${match[2]}${match[3]}_${match[4]}${match[5]}${match[6]}` : '00000000_000000';
+  return `https://realearth.ssec.wisc.edu/api/image?products=${product}_${stamp}&x={x}&y={y}&z={z}`;
+}
+
+/** Tile URL for a geo-IR satellite at a resolved frame. */
+export function geoIRTileUrl(sat: { layer: string; feed: GeoIRFeed }, timeIso: string): string {
+  return sat.feed === 'realearth'
+    ? realEarthPinnedTileUrl(sat.layer, timeIso)
     : gibsGeoIRUrl(sat.layer, timeIso);
+}
+
+/** Longitude of a web-mercator tile's center. x may be outside 0..2^z-1. */
+export function geoIRTileCenterLon(z: number, x: number): number {
+  const n = 2 ** z;
+  const wrapped = ((x % n) + n) % n;
+  return (wrapped + 0.5) / n * 360 - 180;
+}
+
+/** The one source allowed to paint this tile. Center longitude decides, so a
+ *  tile that straddles a seam is not shared. */
+export function geoIRTileOwner(
+  z: number,
+  x: number,
+  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
+): GeoIRSource | null {
+  if (!Number.isInteger(z) || z < 0 || !Number.isFinite(x)) return null;
+  return geoIROwner(0, geoIRTileCenterLon(z, x), sources);
+}
+
+function mercatorLat(yUnit: number): number {
+  const mercator = Math.PI * (1 - 2 * yUnit);
+  return Math.atan(Math.sinh(mercator)) * 180 / Math.PI;
+}
+
+/** True when the tile's latitude span meets the geostationary disk.
+ *  A tile centered past ±70° still counts when its edge crosses the limit. */
+export function geoIRTileIntersectsDisk(z: number, y: number): boolean {
+  if (!Number.isInteger(z) || z < 0 || !Number.isFinite(y)) return false;
+  const n = 2 ** z;
+  const north = mercatorLat(y / n);
+  const south = mercatorLat((y + 1) / n);
+  return Math.min(north, south) <= GEO_IR_LAT_LIMIT_DEG && Math.max(north, south) >= -GEO_IR_LAT_LIMIT_DEG;
+}
+
+export type GeoIRCoveringTile = { z: number; x: number; y: number; wrap?: number };
+
+/** Owner of a tile MapLibre is requesting, or null when the tile misses the disk. */
+export function geoIRSourceForCoveringTile(
+  tile: GeoIRCoveringTile,
+  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
+): GeoIRSource | null {
+  if (!geoIRTileIntersectsDisk(tile.z, tile.y)) return null;
+  return geoIRTileOwner(tile.z, tile.x, sources);
+}
+
+/** Sources that own at least one covering tile, west to east. */
+export function geoIRSourcesForCoveringTiles(
+  tiles: readonly GeoIRCoveringTile[],
+  sources: readonly GeoIRSource[] = GEO_IR_SOURCES,
+): GeoIRSource[] {
+  const ids = new Set<string>();
+  for (const tile of tiles) {
+    const owner = geoIRSourceForCoveringTile(tile, sources);
+    if (owner) ids.add(owner.id);
+  }
+  return sources.filter((source) => ids.has(source.id));
+}
+
+export const GEO_IR_TILE_PROTOCOL = 'geo-ir';
+
+/** Painted tiles go through the geo-ir protocol, which serves the upstream
+ *  image only when this source owns the tile center. */
+export function geoIROwnedTileUrl(source: GeoIRSource, timeIso: string): string {
+  const upstream = geoIRTileUrl(source, timeIso);
+  return `${GEO_IR_TILE_PROTOCOL}://${source.id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
 }
 
 export const GEO_IR_LAST_GOOD_EXPIRY_MS = 3 * 60 * 60 * 1000;
@@ -187,9 +417,9 @@ export function gibsGeoIRProbeTile(lon: number): { z: number; x: number; y: numb
   return { z, ...lonLatToTile(lon, 0, z) };
 }
 
-function gibsSatByLayer(layer: string): (GeoIRSat & { lon: number }) | null {
-  for (const sat of GEO_IR_SATS) {
-    if (sat.source === 'gibs' && sat.layer === layer) return sat;
+function gibsSatByLayer(layer: string): GeoIRSource | null {
+  for (const sat of GEO_IR_SOURCES) {
+    if (sat.feed === 'gibs' && sat.layer === layer) return sat;
   }
   return null;
 }
@@ -217,12 +447,40 @@ export async function resolveGibsGeoIRFrame(
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
   if (!sat) return { status: 'unavailable' };
-  const tile = gibsGeoIRProbeTile(sat.lon);
+  const tile = gibsGeoIRProbeTile(sat.subLon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
     if (await gibsProbeOk(fetchImpl, url, signal)) {
       return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
     }
+  }
+  if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
+    return { status: 'held', timeIso: lastGood.timeIso, lastGood };
+  }
+  return { status: 'unavailable' };
+}
+
+export async function resolveRealEarthGeoIRFrame(
+  product: string,
+  nowMs: number,
+  lastGood: GeoIRLastGood | null,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<GibsIRResolution> {
+  try {
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    const response = await fetchImpl(realEarthLatestProbeUrl(product), { cache: 'no-store', signal });
+    if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    if (response.status === 200) {
+      const payload = await response.json() as Record<string, unknown>;
+      const stamp = payload[product];
+      const timeIso = typeof stamp === 'string' ? realEarthStampToIso(stamp) : null;
+      if (timeIso && !gibsHoldExpired(Date.parse(timeIso), nowMs)) {
+        return { status: 'live', timeIso, lastGood: { timeIso, resolvedAtMs: nowMs } };
+      }
+    }
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
   }
   if (lastGood && !gibsHoldExpired(lastGood.resolvedAtMs, nowMs)) {
     return { status: 'held', timeIso: lastGood.timeIso, lastGood };

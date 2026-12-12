@@ -25,6 +25,7 @@ import type {
   VendorMap,
   VendorMapOptions,
 } from '../../map-core/vendor-map';
+import { GIBS_GEO_IR_MAX_ZOOM } from '../../../tile-precache';
 import { getMapLaunchMode, launchCardBuried } from '../../../map-launch-mode';
 import { gestureBlocksFollow, type GestureReading } from './gesture';
 import { collapseAttribution } from './attribution';
@@ -506,8 +507,22 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
     },
 
+    bounds: () => {
+      const box = map.getBounds();
+      return { west: box.getWest(), south: box.getSouth(), east: box.getEast(), north: box.getNorth() };
+    },
     center: () => toLngLat(map.getCenter()),
     zoom: () => map.getZoom(),
+    rasterCoveringTiles: () => map.coveringTiles({
+      tileSize: 256,
+      maxzoom: GIBS_GEO_IR_MAX_ZOOM,
+      roundZoom: true,
+    }).map((id) => ({
+      z: id.canonical.z,
+      x: id.canonical.x,
+      y: id.canonical.y,
+      wrap: id.wrap,
+    })),
     bearing: () => map.getBearing(),
     moving: () => map.isMoving(),
     userGesture: () => gestureBlocksFollow(reading()),

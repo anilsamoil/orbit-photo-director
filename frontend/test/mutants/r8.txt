@@ -1,0 +1,34 @@
+GEO IR r14 mutant run at the head that contains this log. The patch was applied to that source, the command went red, the source was restored, and the same command went green. Commands run from frontend/. The ownership guard stays in place. This mutant skips the rejection only for IODC's foreign parent 3/4/4. The child 4/10/8 and the owned parent 3/5/4 still follow the clean path. The red run reaches the request-absence assertion and reports the forbidden URL.
+
+final geo-ir-tiles.ts clean blob: 45025a071ffc056f194103ce4d7209d9f01e4142
+
+## IODC foreign parent 3/4/4 skips the ownership rejection
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean: 45025a071ffc056f194103ce4d7209d9f01e4142
+mutated: ce47e7391b6c6da86b7b01895c1e40203eeda2f4
+command: bunx vitest run test/geo-ir-owner-gate.browser.test.ts -t 'does not fetch the Meteosat parent' --reporter=verbose
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -52,11 +52,12 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
+     const n = 2 ** request.z;
+     const canonicalX = ((request.x % n) + n) % n;
+     const owner = geoIRSourceForCoveringTile({ z: request.z, x: canonicalX, y: request.y });
+     if (!owner) throw new Error('geo-ir tile is outside the disk');
+     if (owner.id !== request.sourceId) {
+-      throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
++      const iodcForeignParent = request.sourceId === 'meteosat-iodc' && request.z === 3 && canonicalX === 4 && request.y === 4;
++      if (!iodcForeignParent) throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
+     }
+     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(request.y));
+     const response = await fetchImpl(upstream, { signal: abortController.signal });
+     if (!response.ok) {
+       throw new AJAXError(response.status, response.statusText || 'geo-ir upstream failed', upstream, new Blob());
+failing assertion: requests an IODC z4/x9 upstream 404 and does not fetch the Meteosat parent at test/geo-ir-owner-gate.browser.test.ts:400 expected [] but received ["https://realearth.ssec.wisc.edu/api/image?products=Met8-SEVIRI-FD-BAND09-enh_20261211_000000&x=4&y=4&z=3"]
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)

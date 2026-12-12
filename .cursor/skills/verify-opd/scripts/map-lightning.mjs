@@ -223,9 +223,10 @@ export async function driveMapLightning({ baseUrl, evidenceDir, fixtureDir, fixt
     for (const above of ['targets-layer', 'iss-track-layer']) {
       assert.ok(evidence.order.indexOf('lightning-layer') < evidence.order.indexOf(above));
     }
-    assert.ok(evidence.order.indexOf('geo-ir-layer') < evidence.order.indexOf('lightning-layer'));
+    const irLayers = evidence.order.filter((id) => id.startsWith('geo-ir-') && id.endsWith('-layer'));
+    assert.ok(irLayers.length > 0 && irLayers.every((id) => evidence.order.indexOf(id) < evidence.order.indexOf('lightning-layer')));
     await press(page.locator('#toggle-ir'));
-    await page.waitForFunction(() => window.__opdMap.getLayoutProperty('geo-ir-layer', 'visibility') === 'visible');
+    await page.waitForFunction(() => window.__opdMap.getStyle().layers.some((layer) => layer.id.startsWith('geo-ir-') && layer.id.endsWith('-layer') && window.__opdMap.getLayoutProperty(layer.id, 'visibility') === 'visible'));
     evidence.ir = await page.locator('.map-imagery-date').textContent();
     assert.match(evidence.ir, /GOES-East.*(frame \d\d:\d\d UTC|feed unavailable)/);
     evidence.rollback = await page.evaluate(end => {

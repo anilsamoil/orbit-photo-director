@@ -12,6 +12,8 @@ export type Tap = { point: Point; lngLat: LngLat };
 
 export type LayerTap = Tap & { features: Hit[] };
 
+export type RasterTileRef = { z: number; x: number; y: number; wrap: number };
+
 export type VendorEvents = {
   click: Tap;
   /** The adapter suppresses the browser menu before delivering this. */
@@ -26,7 +28,7 @@ export type VendorEvents = {
   zoomstart: { byUser: boolean };
   rotatestart: { byUser: boolean };
   error: { sourceId?: string };
-  data: { sourceId?: string; tileLoaded: boolean };
+  data: { sourceId?: string };
 };
 
 export type LayerEvents = {
@@ -81,8 +83,10 @@ export interface VendorMap {
   setGeoJson(id: GeoJsonSourceId, data: GeoJSON.FeatureCollection): void;
   setRasterTiles(id: RasterSourceId, tiles: string[]): void;
 
+  bounds(): BBox;
   center(): LngLat;
   zoom(): number;
+  rasterCoveringTiles(): RasterTileRef[];
   bearing(): number;
   moving(): boolean;
   userGesture(): boolean;
