@@ -18,6 +18,14 @@ describe('host runtime guard', () => {
     expect(drainHostViolations()).toEqual([]);
   });
 
+  it('keeps the native fallback distinct from the page guard without a recorder', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const request = Promise.resolve().then(() => installedHost().request(new URL('/manifest.json', location.origin).href, { signal: controller.signal }));
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(drainHostViolations()).toEqual([]);
+  });
+
   it('fails the guard check when a caller catches the blocked fetch', () => {
     try {
       void fetch('/api/secret');

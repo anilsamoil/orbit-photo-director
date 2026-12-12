@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import ts from 'typescript';
 
 import * as browserModule from '../src/host/browser';
-import { browserHost } from '../src/host/browser';
-import { installAdapterTransport } from './adapter-transport';
+import { createBrowserHost } from '../src/host/browser';
+import { dispatchAdapterTransport, installAdapterTransport } from './adapter-transport';
 import { drainHostViolations } from './host-runtime-guard';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
@@ -91,6 +91,8 @@ export function transportLint(path: string, sourceText: string): string[] {
   visit(parsed);
   return found;
 }
+
+const browserHost = createBrowserHost(dispatchAdapterTransport);
 
 describe('host boundary', () => {
   it('classifies the website paths and rejects an unknown one', () => {
@@ -270,6 +272,7 @@ describe('host boundary', () => {
   it('delivers a request to the recorder after the host is reinstalled', async () => {
     const seen: string[] = [];
     const before = installedHost().request;
+    const guarded = globalThis.fetch;
     installAdapterTransport(async (input: string) => {
       seen.push(input);
       return new Response('ok');
@@ -278,14 +281,26 @@ describe('host boundary', () => {
     delete (globalThis as { __opdHostFactory?: unknown }).__opdHostFactory;
     expect((globalThis as { __opdPendingSlot?: unknown }).__opdPendingSlot).toBeUndefined();
     const browser = await vi.importActual<typeof import('../src/host/browser')>('../src/host/browser');
+    expect(browser.createBrowserHost).not.toBe(createBrowserHost);
+    expect('browserHost' in browser).toBe(false);
     expect('adoptTransportSlot' in browser).toBe(false);
     expect('transportSlot' in browser).toBe(false);
     expect('installAdapterTransport' in browser).toBe(false);
     expect('dispatchAdapterTransport' in browser).toBe(false);
     expect('resetAdapterTransport' in browser).toBe(false);
+    const make = vi.spyOn(browser, 'createBrowserHost');
     await import('../src/host/install-browser');
+    const raw = (globalThis as { __opdHostFactory?: () => Host }).__opdHostFactory?.();
+    expect(make).toHaveBeenCalledTimes(1);
+    expect(raw).toBe(make.mock.results[0]?.value);
+    make.mockRestore();
+    expect(globalThis.fetch).toBe(guarded);
+    for (const name of ['opd.setAdapterTransport', 'opd.useAdapterTransport', 'opd.readNativeFetch']) {
+      expect(Symbol.for(name) in raw!).toBe(false);
+    }
     const facade = await import('../src/host/facade');
     const port = facade.installedHost() as unknown as Record<symbol, unknown> & { request: unknown };
+    expect(port.request).toBe(raw?.request);
     expect(port.request).not.toBe(before);
     await facade.hostRequest('/manifest.json');
     expect(seen).toEqual(['/manifest.json']);

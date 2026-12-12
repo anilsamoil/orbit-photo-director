@@ -1,5 +1,5 @@
-import { browserHost } from '../src/host/browser';
-import { installAdapterTransport } from './adapter-transport';
+import { createBrowserHost } from '../src/host/browser';
+import { dispatchAdapterTransport, installAdapterTransport } from './adapter-transport';
 import { installHost, installedHost } from '../src/host/facade';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -15,6 +15,8 @@ import {
   setToken,
   shouldQueueOnStatus,
 } from '../src/calib';
+
+const browserHost = createBrowserHost(dispatchAdapterTransport);
 
 describe('token helpers', () => {
   beforeEach(() => {
@@ -226,6 +228,44 @@ describe('drainQueue', () => {
     installAdapterTransport(vi.fn(async () => new Response('{"ok":true}', { status: 200 })));
     const sent = await drainQueue();
     expect(sent).toBe(2);
+    expect(readQueue()).toHaveLength(0);
+  });
+
+  it('keeps one flight on the installed transport when another browser Host is constructed', async () => {
+    const owner = vi.fn(async () => new Response('{"ok":true}'));
+    const other = vi.fn(async () => new Response('{"ok":true}'));
+    installAdapterTransport(owner);
+    enqueue(buildPayload('shoot', 'tokyo', '2024-10-17T12:00:00Z', 50));
+    const secondHost = createBrowserHost(other);
+    const first = drainQueue();
+    const joined = secondHost.outbox.drain();
+    expect(await Promise.all([first, joined])).toEqual([1, 1]);
+    expect(owner).toHaveBeenCalledTimes(1);
+    expect(owner).toHaveBeenCalledWith('/api/log', expect.objectContaining({ method: 'POST' }));
+    expect(other).not.toHaveBeenCalled();
+    expect(readQueue()).toHaveLength(0);
+    await secondHost.outbox.enqueue(buildPayload('skip', 'tokyo', '2024-10-17T12:00:00Z', 50));
+    expect(await secondHost.outbox.drain()).toBe(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(owner).toHaveBeenCalledTimes(1);
+  });
+
+  it('classifies the log POST on submission and replay before sending the payload', async () => {
+    const send = vi.fn(async () => new Response('{"ok":true}'));
+    installAdapterTransport(send);
+    const payload = buildPayload('shoot', 'tokyo', '2024-10-17T12:00:00Z', 50);
+    const result = await postCalib(payload, 'https://foreign.example');
+    expect(send).not.toHaveBeenCalled();
+    expect(result).toEqual({ ok: false, reason: 'network' });
+    expect(readQueue()).toHaveLength(1);
+    for (const base of ['https://foreign.example', '/unknown', 'file:///tmp', '/api/browser/session#']) {
+      expect(await drainQueue(base)).toBe(0);
+      expect(send).not.toHaveBeenCalled();
+      expect(readQueue()).toHaveLength(1);
+    }
+    expect(await drainQueue(location.origin)).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(`${location.origin}/api/log`, expect.objectContaining({ method: 'POST' }));
     expect(readQueue()).toHaveLength(0);
   });
 

@@ -169,6 +169,17 @@ describe('bearing retarget while an ease is in flight', () => {
     expect(vendor.bearing()).toBe(0);
   });
 
+  it.each(['motion', 'gesture'])('does not snap North during camera %s alone', (activity) => {
+    const { vendor, north } = arm(nowMs);
+    vendor.setBearing(0.4);
+    vendor.cameraMoving = activity === 'motion';
+    vendor.setUserGesture(activity === 'gesture');
+    vendor.cameraCalls.length = 0;
+    north.click();
+    expect(vendor.cameraCalls.filter((call) => call.method === 'setBearing')).toEqual([]);
+    expect(vendor.bearing()).toBe(0.4);
+  });
+
   it('does not write ISS-up inside the noop band while the camera is moving under a gesture', () => {
     const { vendor } = arm(nowMs);
     api().applyBearing(true);

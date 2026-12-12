@@ -155,9 +155,11 @@ describe('account-owned calibration queue', () => {
       return new Response('{"ok":true}');
     });
     installAdapterTransport(fetchMock);
+    vi.stubGlobal('location', new URL('https://base.example/'));
     const first = drainQueue('https://base.example');
     const second = drainQueue('https://base.example');
     expect(started).toBe(1);
+    expect(fetchMock).toHaveBeenCalledWith('https://base.example/api/log', expect.objectContaining({ method: 'POST' }));
     release();
     await Promise.all([first, second]);
     expect(fetchMock).toHaveBeenCalledTimes(1);

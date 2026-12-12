@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { transformWithEsbuild } from 'vite';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { bindLegendDisclosure } from '../src/map-legend';
 import { chromiumExecutablePath } from './chromium-executable';
@@ -89,7 +89,7 @@ describe('map legend disclosure', () => {
 
     const until = async (ready: () => boolean) => {
       const start = Date.now();
-      while (!ready() && Date.now() - start < 4500) await new Promise((resolve) => setTimeout(resolve, 0));
+      while (!ready() && Date.now() - start < 1000) await new Promise((resolve) => setTimeout(resolve, 0));
     };
     badge.textContent = 'IR · GOES-East · feed unavailable';
     await until(() => dot().hidden === false && note()?.textContent === 'IR · GOES-East · feed unavailable');
@@ -129,10 +129,14 @@ describe('map legend disclosure', () => {
     expect(panelDisplay()).toBe('none');
   });
 
-  it('updates the legend warning from text changes in Chromium', async () => {
-    const browser = await chromium.launch({ headless: true, executablePath: chromiumExecutablePath() });
-    try {
-      const page = await browser.newPage();
+  describe('Chromium', () => {
+    let browser: Browser | undefined;
+    let page: Page;
+
+    beforeAll(async () => {
+      const start = performance.now();
+      browser = await chromium.launch({ headless: true, executablePath: chromiumExecutablePath() });
+      page = await browser.newPage();
       page.setDefaultTimeout(10_000);
       await page.setContent(`<!doctype html><body>
         <div id="map-legend" class="map-legend">
@@ -143,22 +147,33 @@ describe('map legend disclosure', () => {
       const source = readFileSync(resolve('src/map-legend.ts'), 'utf8').replace('export function bindLegendDisclosure', 'function bindLegendDisclosure');
       const js = (await transformWithEsbuild(source, 'map-legend.ts', { loader: 'ts', target: 'es2022' })).code;
       await page.addScriptTag({ content: `${js}\nbindLegendDisclosure();` });
+      console.info('Legend setup ms', Math.round(performance.now() - start));
+    }, 5000);
+
+    afterAll(async () => {
+      const start = performance.now();
+      await browser?.close();
+      console.info('Legend teardown ms', Math.round(performance.now() - start));
+    }, 5000);
+
+    it('updates the legend warning from text changes in Chromium', async () => {
+      const start = performance.now();
       const warning = (text: string) => page.waitForFunction((expected) => {
         const dot = document.querySelector('.map-legend-warning-dot') as HTMLElement | null;
         const note = document.getElementById('map-legend-warning');
         return !!dot && !dot.hidden && note?.textContent === expected;
-      }, text, { timeout: 2000 });
+      }, text, { timeout: 2000 }).then(() => true, () => false);
       await page.evaluate(() => {
         const badge = document.querySelector('.map-imagery-date');
         const node = badge?.firstChild;
         if (node) node.nodeValue = 'IR · GOES-East · feed unavailable';
       });
-      await warning('IR · GOES-East · feed unavailable');
+      expect(await warning('IR · GOES-East · feed unavailable')).toBe(true);
       await page.evaluate(() => {
         const badge = document.querySelector('.map-imagery-date');
         if (badge) badge.innerHTML = 'IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud';
       });
-      await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
+      expect(await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud')).toBe(true);
       expect(await page.locator('#map-legend-warning').textContent()).toBe('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
       await page.evaluate(() => {
         (document.querySelector('.map-imagery-date') as HTMLElement).textContent = 'Imagery: 2026-05-04 · ~1h old';
@@ -168,8 +183,7 @@ describe('map legend disclosure', () => {
         const note = document.getElementById('map-legend-warning');
         return !!dot && dot.hidden && note?.textContent === '';
       });
-    } finally {
-      await browser.close();
-    }
+      console.info('Legend body ms', Math.round(performance.now() - start));
+    });
   });
 });

@@ -5,7 +5,6 @@ const QUEUE_KEY = 'opd-calib-queue';
 const QUEUE_MAX_ENTRIES = 200;
 
 export type QueueContext = { key: string; profile?: string };
-type Drain = (baseUrl: string) => Promise<number>;
 
 export function currentContext(): QueueContext {
   return queueContext();
@@ -94,14 +93,11 @@ export function clearQueue(): void {
   }
 }
 
-let drainImpl: Drain = async () => 0;
+// All browser Hosts share one localStorage queue. A joiner must not start a
+// second drain or change the transport chosen by the active caller.
 let flight: Promise<number> | null = null;
 
-export function setOutboxDrain(fn: Drain): void {
-  drainImpl = fn;
-}
-
-export function drainOutbox(baseUrl = ''): Promise<number> {
-  if (!flight) flight = drainImpl(baseUrl).finally(() => { flight = null; });
+export function drainOutbox(start: () => Promise<number>): Promise<number> {
+  if (!flight) flight = start().finally(() => { flight = null; });
   return flight;
 }

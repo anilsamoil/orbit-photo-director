@@ -46,7 +46,7 @@ const net = vi.hoisted(() => ({
   probeGate: null as Promise<void> | null,
 }));
 
-vi.mock('../src/map-import', async () => {
+const mapImportMock = vi.hoisted(() => async () => {
   const actual = await vi.importActual<typeof import('../src/map-import')>('../src/map-import');
   return {
     ...actual,
@@ -61,6 +61,7 @@ vi.mock('../src/map-import', async () => {
     loadFreshMapModule: vi.fn(async () => import('../src/map')),
   };
 });
+vi.mock('../src/map-import', mapImportMock);
 
 vi.mock('../src/network-status', async () => {
   const actual = await vi.importActual<typeof import('../src/network-status')>('../src/network-status');
@@ -97,7 +98,7 @@ vi.mock('../src/aurora', async () => {
   return { ...actual, fetchKpData: vi.fn(async () => null), renderKpWidget: vi.fn(), initKpWidget: vi.fn() };
 });
 
-vi.mock('../src/map', () => {
+function mapMock() {
   mapGate.evaluations += 1;
   if (mapGate.mode === 'delay' || mapGate.mode === 'delay-stale') {
     return (mapGate.wait ?? Promise.resolve()).then(() => {
@@ -130,7 +131,7 @@ vi.mock('../src/map', () => {
     getSatelliteTopbarReadouts: vi.fn(() => []),
     applyFollowISS: vi.fn(),
   };
-});
+}
 
 const DOM = `
   <header class="topbar">
@@ -161,19 +162,6 @@ const DOM = `
 type IntervalId = ReturnType<typeof window.setInterval>;
 
 const intervals: IntervalId[] = [];
-
-function resetCachedMapModule(): void {
-  const worker = (globalThis as { __vitest_worker__?: { moduleCache?: ModuleCache } }).__vitest_worker__;
-  const cache = worker?.moduleCache;
-  if (!cache) return;
-  for (const [path, mod] of cache) {
-    if (String(path).startsWith('mock:')) cache.invalidateModule(mod);
-  }
-}
-
-interface ModuleCache extends Iterable<[unknown, object]> {
-  invalidateModule(mod: object): void;
-}
 
 function memoryStore(): MapImportFlagStore {
   const bag = new Map<string, string>();
@@ -416,7 +404,8 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.resetModules();
-  resetCachedMapModule();
+  vi.doMock('../src/map', mapMock);
+  vi.doMock('../src/map-import', mapImportMock);
   mapFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes('/assets/index-ENTRY.js')) {

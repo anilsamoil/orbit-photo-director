@@ -184,15 +184,18 @@ describe('dev map retry', () => {
       });
       await page.goto(`${origin}/orbit/?e2e`, { waitUntil: 'domcontentloaded' });
       const retryShown = await page.waitForFunction(() => document.querySelector('#status-banner button')?.textContent === 'Retry', undefined, { timeout: 20000 }).then(() => true, () => false);
-      expect(retryShown).toBe(true);
+      const diagnostics = () => JSON.stringify({ network: network.map((url) => new URL(url).pathname), console: consoleText.slice(-10) });
+      expect(retryShown, diagnostics()).toBe(true);
       await page.evaluate(() => document.querySelector<HTMLButtonElement>('#status-banner button')?.click());
       const recovered = await page.waitForFunction(() => {
         const map = (window as unknown as { __opdMap?: unknown }).__opdMap;
         const cleared = sessionStorage.getItem('opd-map-import-retry') == null
+          && sessionStorage.getItem('opd-map-import-url') == null
+          && !new URL(location.href).searchParams.has('map-chunk')
           && !new URL(location.href).searchParams.has('map-retry');
         return map != null && document.querySelector('#map .maplibregl-canvas') != null && cleared;
       }, undefined, { timeout: 20000 }).then(() => true, () => false);
-      expect(recovered).toBe(true);
+      expect(recovered, diagnostics()).toBe(true);
       expect(await page.locator('#map .maplibregl-canvas').count()).toBeGreaterThan(0);
       expect(network.some((url) => new URL(url).pathname.startsWith('/orbit/src/'))).toBe(false);
     } finally {
@@ -252,12 +255,13 @@ describe('dev map retry', () => {
       const sourceSeen = page.waitForRequest((request) => {
         const url = new URL(request.url());
         return url.pathname === '/orbit/src/map/index.ts' && !url.searchParams.has('map-retry');
-      }, { timeout: 5000 });
+      }, { timeout: 5000 }).then(() => true, () => false);
       await page.goto(`http://127.0.0.1:${port}/orbit/?map-retry=11&e2e`, { waitUntil: 'domcontentloaded' });
-      const sawSource = await sourceSeen.then(() => true, () => false);
+      const sawSource = await sourceSeen;
       const canvasReady = await page.waitForFunction(() => document.querySelector('#map .maplibregl-canvas') != null, undefined, { timeout: 20000 }).then(() => true, () => false);
-      expect(sawSource).toBe(true);
-      expect(canvasReady).toBe(true);
+      const diagnostics = JSON.stringify({ network: network.map((url) => new URL(url).pathname), vite: log.slice(-2000) });
+      expect(sawSource, diagnostics).toBe(true);
+      expect(canvasReady, diagnostics).toBe(true);
       const recovery = network.filter((url) => {
         const parsed = new URL(url);
         return parsed.searchParams.has('map-retry') && parsed.pathname !== '/orbit/' && parsed.pathname !== '/orbit';
