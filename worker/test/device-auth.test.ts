@@ -2308,4 +2308,45 @@ describe('device access', () => {
     expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.deletion_verifier).toBe('');
     vi.useRealTimers();
   });
+
+  it('rejects reuse of a consumed delete challenge with a fresh signed counter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const enrolled = await googleEnroll();
+    const token = enrolled.body!.token;
+    const authorization = `Bearer ${token}`;
+    const path = '/d/account/delete';
+    const challenge = async () => {
+      const opened = await call(`${path}/challenge`, { authorization }, '', 'POST');
+      expect(opened.status).toBe(200);
+      return (await opened.json() as { challenge_id: string }).challenge_id;
+    };
+    const submit = async (challenge_id: string, counter: number, body: string) => {
+      const message = [challenge_id, await sha256Hex(token), 'POST', path, await sha256Hex(body), String(counter), 'delete'].join('\n');
+      return call(path, {
+        authorization, 'content-type': 'application/json',
+        'x-opd-assertion': JSON.stringify({ challenge_id, signature: await sign(message), counter, purpose: 'delete' }),
+      }, body, 'POST');
+    };
+
+    const used = await challenge();
+    const malformed = await submit(used, 1, '{}');
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: 'malformed' });
+
+    const valid = JSON.stringify({
+      key: enrolled.keys.primary,
+      receipt: b64url(crypto.getRandomValues(new Uint8Array(32))),
+      attempt_id: b64url(crypto.getRandomValues(new Uint8Array(16))),
+    });
+    const replay = await submit(used, 2, valid);
+    expect(replay.status).toBe(401);
+    expect(await replay.text()).toBe('');
+    expect([...records.keys()].some((key) => key.includes('/job/'))).toBe(false);
+
+    const fresh = await challenge();
+    expect(fresh === used).toBe(false);
+    const accepted = await submit(fresh, 2, valid);
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toEqual({ ok: true, status: 'retired' });
+  });
 });
