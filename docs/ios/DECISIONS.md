@@ -54,6 +54,7 @@ Each row records the date, decision and reason. The D-series decisions are in [t
 | 2026-12-03 | Baseline bundling, prefetch, disk retention, and iOS enablement are read from `bundling_allowed`, `storage_policy`, and `enabled_on_ios` in `frontend/src/host/tile-layers.json`. `app/tiles/SOURCES.md` is stored as handed over. | The rights record supplied on this date is the source for those flags. |
 | 2026-12-03 | The per-product rights fields in `frontend/src/host/tile-layers.json` stay `id`, `url`, `minzoom`, `maxzoom`, `attribution`, `storage_policy`, `license`, `terms_url`, `retrieved`, `bundling_allowed`, and `enabled_on_ios`. Notes and `bulk_url` may be present. This file is the catalogue W-10 migrates to. | #414 owns the schema. #417 reads these names and does not rename them. |
 | 2026-12-12 | W-40(a) stages the protected projection under `protected/v/<version>/manifest.json` and commits the website manifest last. | A single version selects both projections. Interrupted uploads leave the preceding private plan intact. |
+| 2026-12-13 | W-40(a) uses the resolved tile URL and zoom to select one enabled product before choosing a cache or routing a session tile. | W-10 browser templates group products that carry different iOS permissions. Partial product names and unresolved templates cannot establish those permissions. |
 
 ## G1 on-device gate
 

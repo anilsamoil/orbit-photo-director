@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   baselineMembers,
@@ -9,6 +9,10 @@ import {
   fillCatalogueTile,
   gibsAcknowledgement,
   iosMayRequest,
+  iosMapRequest,
+  iosTileRequest,
+  admittedTileUrl,
+  loadIosTile,
   layerById,
   layerForUrl,
   tileMayPersist,
@@ -118,5 +122,79 @@ describe('tile catalogue flags', () => {
     expect(surfaceCredit(['awc-aviation-weather'], 'ios')).toContain('Aviation Weather Center');
     expect(layerById('snap-forecast-cloud')!.storage_policy).toBe('durable');
     expect(mayBundle(layerById('snap-forecast-cloud')!)).toBe(false);
+  });
+});
+
+describe('resolved iOS tile products', () => {
+  const at = (id: string, z: number) =>
+    fillCatalogueTile(id, z, 0, 0).replace('{time}', '2026-12-01T12:00:00Z').replace('{date}', '2026-12-01');
+
+  it('chooses the complete infrared product from the grouped browser layer', () => {
+    expect(productEnabled('GOES-West_ABI_Band13_Clean_Infrared', 'ios')).toBe(true);
+    for (const id of ['GOES-East', 'World_Imagery', 'default', 'GOES-East_ABI_Band13_Clean_Infrared_bad']) {
+      expect(productEnabled(id, 'ios')).toBe(false);
+      expect(productEnabled(id, 'browser')).toBe(true);
+    }
+  });
+
+  it('denies disabled session products before protocol selection or fetch', async () => {
+    const fetcher = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>();
+    for (const id of ['gibs-himawari-ir', 'realearth-meteosat-ir']) {
+      const url = at(id, 4);
+      expect(layerForUrl(url)?.id).toBe(id);
+      await expect(iosMapRequest(url, 'Tile', 'ios')).rejects.toThrow('tile not admitted');
+      expect(await iosMapRequest(url, 'Tile', 'browser')).toEqual({ url });
+      expect(await loadIosTile(url, 'ios', fetcher)).toBeNull();
+      expect(tileMayPersist(url, 'ios')).toBe(false);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    const west = at('gibs-goes-west-ir', 6);
+    expect(await iosMapRequest(west, 'Tile', 'ios')).toEqual({ url: `opdtile://${encodeURIComponent(west)}` });
+    expect(iosTileRequest(west, 'ios')?.cache).toBe('no-store');
+  });
+
+  it('requires a concrete raster for request, persistence and precache', () => {
+    const template = catalogueTileTemplate('gibs-viirs-true-color');
+    const tile = at('gibs-viirs-true-color', 9);
+    const urls = [
+      template,
+      tile.replace('2026-12-01', '{date}'),
+      tile.replace('2026-12-01', '..'),
+      tile.replace('2026-12-01', 'a%2Fb'),
+      tile.replace('2026-12-01', 'a\\b'),
+      tile.replace('/9/0/0', '/10/0/0'),
+      tile.replace('/9/0/0', '/9/512/0'),
+      catalogueTileTemplate('natural-earth-lines-labels'),
+    ];
+    for (const url of urls) {
+      expect(tileMayPersist(url, 'ios')).toBe(false);
+      expect(retainPrecacheUrl(url, 'ios')).toBe(false);
+      expect(iosTileRequest(url, 'ios')).toBeNull();
+      expect(() => admittedTileUrl(url, 'ios')).toThrow('tile not admitted');
+      expect(iosTileRequest(url, 'browser')).toEqual({ url });
+    }
+    expect(iosTileRequest(tile, 'ios')).toEqual({ url: tile });
+    expect(tileMayPersist(tile, 'ios')).toBe(true);
+    expect(retainPrecacheUrl(tile, 'ios')).toBe(true);
+  });
+
+  it('denies conflicting catalogue matches for the same URL and zoom', () => {
+    const east = layerById('gibs-goes-east-ir')!;
+    const blocked = { ...east, id: 'blocked', enabled_on_ios: false };
+    const url = at(east.id, 6);
+    expect(layerForUrl(url, [east, blocked])).toBeUndefined();
+    expect(layerForUrl(url, [blocked, east])).toBeUndefined();
+  });
+
+  it('separates shared Marble products by zoom at the persistence boundary', () => {
+    for (const name of ['blue-marble', 'black-marble-2016']) {
+      const baseline = at(name + '-baseline', 5);
+      const pack = at(name + '-baseline', 6);
+      expect(layerForUrl(baseline)?.id).toBe(name + '-baseline');
+      expect(layerForUrl(pack)?.id).toBe(name + '-earth-pack');
+      expect(tileMayPersist(baseline, 'ios')).toBe(false);
+      expect(tileMayPersist(pack, 'ios')).toBe(true);
+      expect(iosTileRequest(at(name + '-baseline', 9), 'ios')).toBeNull();
+    }
   });
 });

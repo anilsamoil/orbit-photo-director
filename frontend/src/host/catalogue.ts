@@ -61,12 +61,13 @@ export function layerById(id: string): TileLayer | undefined {
 }
 
 export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
-  const filled = rows.find((layer) => {
+  if (url.includes('{') || url.includes('}')) return undefined;
+  const filled = rows.filter((layer) => {
     if (!layer.url) return false;
     const tile = filledTile(url, layer.url);
     return tile !== undefined && zoomFits(layer, tile.z);
   });
-  if (filled) return filled;
+  if (filled.length) return filled.length === 1 ? filled[0] : undefined;
   return rows.find((layer) => layer.url !== null && layer.url === url);
 }
 
@@ -147,12 +148,11 @@ export async function iosMapRequest(
 ): Promise<IosTileRequest> {
   if (host !== 'ios' || (resourceType !== undefined && resourceType !== 'Tile')) return { url };
   if (url.startsWith('viirs-alpha://')) return { url };
-  const layer = layerForUrl(url);
-  if (host === 'ios' && layer?.storage_policy === 'session') {
-    return { url: `opdtile://${encodeURIComponent(url)}` };
-  }
   const request = iosTileRequest(url, host);
   if (!request) throw new Error('tile not admitted');
+  if (layerForUrl(url)?.storage_policy === 'session') {
+    return { url: `opdtile://${encodeURIComponent(url)}` };
+  }
   return request;
 }
 
@@ -314,10 +314,9 @@ export function shownAttribution(id: string, browserText: string, host: HostKind
 }
 
 export function admittedTileUrl(url: string, host: HostKind = hostKind()): string {
-  if (host !== 'ios' || !/^https?:/i.test(url)) return url;
-  const layer = layerForUrl(url);
-  if (!layer || !layer.enabled_on_ios) throw new Error('tile not admitted');
-  return url;
+  const request = iosTileRequest(url, host);
+  if (!request) throw new Error('tile not admitted');
+  return request.url;
 }
 
 export type ScoreComponents = {
@@ -556,7 +555,7 @@ function filledTile(url: string, template: string): { z: number; x: number; y: n
     if (!slot) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const name = (slot[1] ?? '').toLowerCase();
     names.push(name);
-    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
+    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([A-Za-z0-9](?:[A-Za-z0-9_:.-]|%3[Aa])*)';
   }).join('');
   const matched = new RegExp(`^${pattern}$`).exec(url);
   if (!matched) return undefined;
@@ -584,7 +583,11 @@ function zoomFits(layer: TileLayer, zoom: number | undefined): boolean {
 
 export function productEnabled(productId: string, host: HostKind): boolean {
   if (host === 'browser') return true;
-  const matches = layers.filter((layer) => layer.url?.includes(productId));
+  const matches = layers.filter(({ url }) => {
+    if (!url?.includes('{time}')) return false;
+    const product = url.match(/\/best\/([^/]+)\/default\//)?.[1] ?? url.match(/[?&]products=([^&]+)/)?.[1];
+    return product === productId;
+  });
   return matches.length > 0 && matches.every((layer) => layer.enabled_on_ios);
 }
 

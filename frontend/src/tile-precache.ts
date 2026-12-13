@@ -126,11 +126,11 @@ export function geoIRTimeForNow(nowMs: number = Date.now()): string {
 
 /** GIBS geostationary Band-13 Clean-IR tile URL for a satellite layer + time. */
 export function gibsGeoIRUrl(layer: string, timeIso: string): string {
-  const id = layer.startsWith('GOES-West')
+  const id = layer === 'GOES-West_ABI_Band13_Clean_Infrared'
     ? 'gibs-goes-west-ir'
-    : layer.startsWith('GOES-East')
+    : layer === 'GOES-East_ABI_Band13_Clean_Infrared'
       ? 'gibs-goes-east-ir'
-      : layer.startsWith('Himawari')
+      : layer === 'Himawari_AHI_Band13_Clean_Infrared'
         ? 'gibs-himawari-ir'
         : '';
   if (id) return catalogueTileTemplate(id).replaceAll('{time}', timeIso);
