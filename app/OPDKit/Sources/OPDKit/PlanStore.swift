@@ -423,6 +423,17 @@ public actor PlanStore {
     return .started(attempt, state.token, account, profile, revision)
   }
 
+  func admitsPrivateRead(
+    _ attempt: AttemptID, activation: UInt64, account: AccountID, profile: ProfileID, revision: String
+  ) throws -> Bool {
+    guard files.protectedStorageAvailable(), owns(activation), admit(account, attempt, activation),
+      state.profileID == profile, state.revision == revision, let generation = liveGeneration[account.rawValue]
+    else { return false }
+    return try withAuth(account) {
+      try canAdmit(account, profile: profile, revision: revision, generation: generation)
+    }
+  }
+
   func publish(
     attempt: AttemptID,
     activation: UInt64,
@@ -433,7 +444,7 @@ public actor PlanStore {
     artifacts: [String: Data],
     profileBody: Data
   ) throws -> CommitEffect {
-    guard admit(account, attempt, activation) else {
+    guard admit(account, attempt, activation), state.profileID == profile else {
       releaseStaging(attempt)
       return .staleActivation
     }
@@ -2341,13 +2352,20 @@ enum PlanCodec {
       } catch {
         return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
       }
-      guard payloadCursor.finished else {
+      guard payloadCursor.finished, count == manifest.artifacts.count, artifacts.count == count else {
         return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
       }
       for artifact in manifest.artifacts {
-        if let owner = PlanManifestParser.profileOwner(artifact.key), owner != profile.rawValue { continue }
         guard let stored = artifacts[artifact.path], stored.count == artifact.byteCount, SHA256.hex(of: stored) == artifact.sha256 else {
           return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+        }
+        let owner = PlanManifestParser.privatePoolOwner(artifact.key)
+        if owner != nil || artifact.key == "ios_passes" {
+          guard owner == nil || owner == profile.rawValue,
+            (try? PlanManifestParser.validate(key: artifact.key, data: stored)) != nil
+          else {
+            return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+          }
         }
       }
       do {

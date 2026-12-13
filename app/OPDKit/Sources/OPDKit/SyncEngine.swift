@@ -91,6 +91,13 @@ public actor SyncEngine {
           account: account
         )
       }
+      let poolOwners = manifest.artifacts.compactMap { PlanManifestParser.privatePoolOwner($0.key) }
+      guard poolOwners.allSatisfy({ $0 == profile.rawValue }) else {
+        throw PlanRejection(reason: "private-profile", updateNeeded: true, backsOff: false)
+      }
+      func stillAdmitted() async throws -> Bool {
+        try await store.admitsPrivateRead(attempt, activation: token, account: account, profile: profile, revision: revision)
+      }
       var artifacts: [String: Data] = [:]
       phase = .artifact
       let selected = manifest.artifacts.filter { artifact in
@@ -98,9 +105,15 @@ public actor SyncEngine {
         return owner == profile.rawValue
       }
       for artifact in selected {
+        if !poolOwners.isEmpty, try await !stillAdmitted() {
+          return try await finish(.staleActivation, attempt: attempt, activation: token, account: account)
+        }
         artifactKey = artifact.key
         artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
+      }
+      if !poolOwners.isEmpty, try await !stillAdmitted() {
+        return try await finish(.staleActivation, attempt: attempt, activation: token, account: account)
       }
       phase = .profile
       let profileBody: Data

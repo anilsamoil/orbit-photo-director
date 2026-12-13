@@ -76,6 +76,12 @@ enum PlanManifestParser {
     } catch {
       throw PlanRejection.unreadable("unreadable-artifact:\(key)")
     }
+    if key == "ios_passes" || privatePoolOwner(key) != nil {
+      guard JSON.array(value) != nil, (try? JSONScan.scan(data).duplicateKeys) == false else {
+        throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+      }
+      return
+    }
     switch key {
     case "passes", "top5", "top_24h", "targets":
       guard JSON.array(value) != nil else { throw PlanRejection.unreadable("unreadable-artifact:\(key)") }
@@ -101,6 +107,11 @@ enum PlanManifestParser {
     return parts[1]
   }
 
+  static func privatePoolOwner(_ key: String) -> String? {
+    guard let owner = profileOwner(key), key == "profiles/\(owner)/ios_passes" else { return nil }
+    return owner
+  }
+
   private static func artifactRefs(
     _ object: [String: Any],
     version: PlanVersion,
@@ -109,7 +120,7 @@ enum PlanManifestParser {
     var refs: [ArtifactRef] = []
     var seen: Set<String> = []
     for key in object.keys.sorted() {
-      if key != "profiles", key.lowercased() == "profiles" || requiredKeys.contains(where: { $0 != key && $0.lowercased() == key.lowercased() }) {
+      if key != "profiles", key.lowercased() == "profiles" || (requiredKeys + ["ios_passes"]).contains(where: { $0 != key && $0.lowercased() == key.lowercased() }) {
         throw PlanRejection.unreadable("alias:\(key)")
       }
       if key.contains("/") {
@@ -124,6 +135,9 @@ enum PlanManifestParser {
           for logical in block.keys.sorted() {
             if logical.contains("/") { throw PlanRejection.unreadable("flat-profile-key:profiles/\(profile)/\(logical)") }
             let flat = "profiles/\(profile)/\(logical)"
+            if logical.lowercased() == "ios_passes", logical != "ios_passes" {
+              throw PlanRejection.unreadable("alias:\(flat)")
+            }
             guard seen.insert(flat).inserted else { throw PlanRejection.unreadable("duplicate-key") }
             refs.append(try ref(key: flat, value: block[logical] ?? NSNull(), version: version, byteCount: byteCount(counts, ["artifacts", "profiles", profile, logical])))
           }
@@ -156,12 +170,21 @@ enum PlanManifestParser {
       throw PlanRejection.missing("artifacts.\(key).sha256")
     }
     let prefix = "v/\(version.rawValue)/"
+    if let owner = privatePoolOwner(key) {
+      let expected = prefix + "private/\(owner)/ios_passes.json"
+      guard ProfileDocumentParser.producerProfile(owner), path.utf8.elementsEqual(expected.utf8) else {
+        throw PlanRejection.unreadable("bad-artifact-path:\(key)")
+      }
+      return ArtifactRef(key: key, path: path, sha256: sha, byteCount: byteCount)
+    }
     let name = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : ""
     let safeName = !name.isEmpty && !name.contains("/") && name.unicodeScalars.allSatisfy { scalar in
       (48...57).contains(scalar.value) || (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
         || scalar.value == 45 || scalar.value == 95 || scalar.value == 46
     }
-    guard path == prefix + name, safeName, !name.hasPrefix(".") else {
+    guard path == prefix + name, safeName, !name.hasPrefix("."), !name.hasPrefix("ios_passes_"),
+      (key == "ios_passes") == (name == "ios_passes.json")
+    else {
       throw PlanRejection(reason: "bad-artifact-path:\(key)", updateNeeded: true, backsOff: true)
     }
     return ArtifactRef(key: key, path: path, sha256: sha, byteCount: byteCount)

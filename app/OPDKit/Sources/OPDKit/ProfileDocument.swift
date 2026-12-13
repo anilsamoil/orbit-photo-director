@@ -104,7 +104,7 @@ enum ProfileDocumentParser {
     }
   }
 
-  private static func producerProfile(_ profile: String) -> Bool {
+  static func producerProfile(_ profile: String) -> Bool {
     let scalars = Array(profile.unicodeScalars)
     guard (1...32).contains(scalars.count) else { return false }
     guard let first = scalars.first else { return false }

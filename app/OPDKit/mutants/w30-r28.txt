@@ -1,0 +1,555 @@
+W-30 r28 | macOS, Swift Testing | swift test --disable-xctest
+Each mutation runs alone in a copy of the package with its production sources, Fixtures.swift and PrivatePoolTests.swift.
+Red count is failing tests. Green is the restored focused suite. The complete package passed 244/244 separately.
+Each patch starts after the patch marker and ends before the empty separator or at EOF. A single space is context.
+
+===== 01-path =====
+function: privatePoolBindsThePath
+case: 01-path
+mutated blob: 6124382f16dcd825e1af7ada4814517bb3845366  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolBindsThePath
+red exit: 1
+red count: 1
+red issues: 5
+red: PrivatePoolTests.swift:55 Expectation failed: #expect(throws: PlanRejection.unreadable("bad-artifact-path:\(poolKey)")) {
+green exit: 0
+green count: 16
+green: privatePoolBindsThePath passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..6124382f16dcd825e1af7ada4814517bb3845366 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -172,7 +172,7 @@
+     let prefix = "v/\(version.rawValue)/"
+     if let owner = privatePoolOwner(key) {
+       let expected = prefix + "private/\(owner)/ios_passes.json"
+-      guard ProfileDocumentParser.producerProfile(owner), path.utf8.elementsEqual(expected.utf8) else {
++      guard ProfileDocumentParser.producerProfile(owner), path.hasSuffix("/ios_passes.json") else {
+         throw PlanRejection.unreadable("bad-artifact-path:\(key)")
+       }
+       return ArtifactRef(key: key, path: path, sha256: sha, byteCount: byteCount)
+
+===== 02-grammar =====
+function: privatePoolRejectsNonProducerNames
+case: 02-grammar
+mutated blob: 83d28aeee38b4de0b33682ba73c4258782605dd1  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRejectsNonProducerNames
+red exit: 1
+red count: 1
+red issues: 4
+red: PrivatePoolTests.swift:41 Expectation failed: #expect(throws: PlanRejection.unreadable("bad-artifact-path:profiles/\(name)/ios_passes")) {
+green exit: 0
+green count: 16
+green: privatePoolRejectsNonProducerNames passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..83d28aeee38b4de0b33682ba73c4258782605dd1 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -172,7 +172,7 @@
+     let prefix = "v/\(version.rawValue)/"
+     if let owner = privatePoolOwner(key) {
+       let expected = prefix + "private/\(owner)/ios_passes.json"
+-      guard ProfileDocumentParser.producerProfile(owner), path.utf8.elementsEqual(expected.utf8) else {
++      guard ProfileID(owner) != nil, path.utf8.elementsEqual(expected.utf8) else {
+         throw PlanRejection.unreadable("bad-artifact-path:\(key)")
+       }
+       return ArtifactRef(key: key, path: path, sha256: sha, byteCount: byteCount)
+
+===== 03-flat =====
+function: privatePoolRejectsOldFlatAlias
+case: 03-flat
+mutated blob: 96980113f517dc6377f20ac4fbd7c92c5ee8eb1d  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRejectsOldFlatAlias
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:115 Expectation failed: #expect(throws: PlanRejection.unreadable("bad-artifact-path:profiles/alpha/notes")) {
+green exit: 0
+green count: 16
+green: privatePoolRejectsOldFlatAlias passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..96980113f517dc6377f20ac4fbd7c92c5ee8eb1d 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -182,7 +182,7 @@
+       (48...57).contains(scalar.value) || (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
+         || scalar.value == 45 || scalar.value == 95 || scalar.value == 46
+     }
+-    guard path == prefix + name, safeName, !name.hasPrefix("."), !name.hasPrefix("ios_passes_"),
++    guard path == prefix + name, safeName, !name.hasPrefix("."), !name.hasPrefix("ios_passes__"),
+       (key == "ios_passes") == (name == "ios_passes.json")
+     else {
+       throw PlanRejection(reason: "bad-artifact-path:\(key)", updateNeeded: true, backsOff: true)
+
+===== 04-alias =====
+function: privatePoolRequiresItsOwnKey
+case: 04-alias
+mutated blob: 17b82101d22ab97fdd2d0a1f469fd29e7d54b44e  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRequiresItsOwnKey
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:67 Expectation failed: #expect(throws: PlanRejection.unreadable("alias:profiles/alpha/IOS_PASSES")) {
+green exit: 0
+green count: 16
+green: privatePoolRequiresItsOwnKey passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..17b82101d22ab97fdd2d0a1f469fd29e7d54b44e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -135,7 +135,7 @@
+           for logical in block.keys.sorted() {
+             if logical.contains("/") { throw PlanRejection.unreadable("flat-profile-key:profiles/\(profile)/\(logical)") }
+             let flat = "profiles/\(profile)/\(logical)"
+-            if logical.lowercased() == "ios_passes", logical != "ios_passes" {
++            if logical == "ios_passes", logical != "ios_passes" {
+               throw PlanRejection.unreadable("alias:\(flat)")
+             }
+             guard seen.insert(flat).inserted else { throw PlanRejection.unreadable("duplicate-key") }
+
+===== 05-body =====
+function: privatePoolRequiresStrictArray
+case: 05-body
+mutated blob: b36df3f2f31e08c6d36e871093164c6b7757bb74  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRequiresStrictArray
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:122 Expectation failed: #expect(throws: PlanRejection.unreadable("unreadable-artifact:\(poolKey)")) {
+green exit: 0
+green count: 16
+green: privatePoolRequiresStrictArray passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..b36df3f2f31e08c6d36e871093164c6b7757bb74 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -77,7 +77,7 @@
+       throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+     }
+     if key == "ios_passes" || privatePoolOwner(key) != nil {
+-      guard JSON.array(value) != nil, (try? JSONScan.scan(data).duplicateKeys) == false else {
++      guard (try? JSONScan.scan(data).duplicateKeys) == false else {
+         throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+       }
+       return
+
+===== 06-strict =====
+function: privatePoolRequiresStrictArray
+case: 06-strict
+mutated blob: 8c6a496826775a76203ebfb671a082ea0971645a  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRequiresStrictArray
+red exit: 1
+red count: 1
+red issues: 2
+red: PrivatePoolTests.swift:122 Expectation failed: #expect(throws: PlanRejection.unreadable("unreadable-artifact:\(poolKey)")) {
+green exit: 0
+green count: 16
+green: privatePoolRequiresStrictArray passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..8c6a496826775a76203ebfb671a082ea0971645a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -77,7 +77,7 @@
+       throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+     }
+     if key == "ios_passes" || privatePoolOwner(key) != nil {
+-      guard JSON.array(value) != nil, (try? JSONScan.scan(data).duplicateKeys) == false else {
++      guard JSON.array(value) != nil else {
+         throw PlanRejection.unreadable("unreadable-artifact:\(key)")
+       }
+       return
+
+===== 07-root =====
+function: privatePoolRejectsPublicDescriptorSwaps
+case: 07-root
+mutated blob: d154ad8dfe5d793bda12f60005aee91f563cab15  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRejectsPublicDescriptorSwaps
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:278 Expectation failed: #expect(throws: PlanRejection.unreadable(reason)) { try PlanManifestParser.parse(encoded) }
+green exit: 0
+green count: 16
+green: privatePoolRejectsPublicDescriptorSwaps passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..d154ad8dfe5d793bda12f60005aee91f563cab15 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -183,7 +183,7 @@
+         || scalar.value == 45 || scalar.value == 95 || scalar.value == 46
+     }
+     guard path == prefix + name, safeName, !name.hasPrefix("."), !name.hasPrefix("ios_passes_"),
+-      (key == "ios_passes") == (name == "ios_passes.json")
++      (key == "ios_passes") || (name != "ios_passes.json")
+     else {
+       throw PlanRejection(reason: "bad-artifact-path:\(key)", updateNeeded: true, backsOff: true)
+     }
+
+===== 08-public-key =====
+function: privatePoolRejectsPublicDescriptorSwaps
+case: 08-public-key
+mutated blob: 491c419bc0f00e04e51fea208d0aa0f120015acc  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRejectsPublicDescriptorSwaps
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:278 Expectation failed: #expect(throws: PlanRejection.unreadable(reason)) { try PlanManifestParser.parse(encoded) }
+green exit: 0
+green count: 16
+green: privatePoolRejectsPublicDescriptorSwaps passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..491c419bc0f00e04e51fea208d0aa0f120015acc 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -120,7 +120,7 @@
+     var refs: [ArtifactRef] = []
+     var seen: Set<String> = []
+     for key in object.keys.sorted() {
+-      if key != "profiles", key.lowercased() == "profiles" || (requiredKeys + ["ios_passes"]).contains(where: { $0 != key && $0.lowercased() == key.lowercased() }) {
++      if key != "profiles", key.lowercased() == "profiles" || requiredKeys.contains(where: { $0 != key && $0.lowercased() == key.lowercased() }) {
+         throw PlanRejection.unreadable("alias:\(key)")
+       }
+       if key.contains("/") {
+
+===== 09-key =====
+function: privatePoolRequiresItsOwnKey
+case: 09-key
+mutated blob: 580d2b35952054e5a2fda173b5be3cb8a472feb4  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRequiresItsOwnKey
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:63 Expectation failed: #expect(throws: PlanRejection.unreadable("bad-artifact-path:profiles/alpha/passes")) {
+green exit: 0
+green count: 16
+green: privatePoolRequiresItsOwnKey passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..580d2b35952054e5a2fda173b5be3cb8a472feb4 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -108,7 +108,7 @@
+   }
+ 
+   static func privatePoolOwner(_ key: String) -> String? {
+-    guard let owner = profileOwner(key), key == "profiles/\(owner)/ios_passes" else { return nil }
++    guard let owner = profileOwner(key), key.hasPrefix("profiles/\(owner)/") else { return nil }
+     return owner
+   }
+ 
+
+===== 10-selected =====
+function: privatePoolNeverFetchesAnotherOwner
+case: 10-selected
+mutated blob: aad3825410e853a011f2310cc041150a2b5bd573  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+blob: 108e22670a442bc5ac0f7dd3ad83dd0838f7541c  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolNeverFetchesAnotherOwner
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:109 Expectation failed: #expect((await transport.counts()).artifact == 0)
+green exit: 0
+green count: 16
+green: privatePoolNeverFetchesAnotherOwner passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index 108e22670a442bc5ac0f7dd3ad83dd0838f7541c..aad3825410e853a011f2310cc041150a2b5bd573 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -92,7 +92,7 @@
+         )
+       }
+       let poolOwners = manifest.artifacts.compactMap { PlanManifestParser.privatePoolOwner($0.key) }
+-      guard poolOwners.allSatisfy({ $0 == profile.rawValue }) else {
++      guard poolOwners.count <= 1 else {
+         throw PlanRejection(reason: "private-profile", updateNeeded: true, backsOff: false)
+       }
+       func stillAdmitted() async throws -> Bool {
+
+===== 11-dispatch =====
+function: privatePoolRequiresLiveActivationAtDispatch
+case: 11-dispatch
+mutated blob: a158335f96c893d237707e6f799afa9e30005ff0  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolRequiresLiveActivationAtDispatch
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:224 Expectation failed: #expect(!paths.contains("v/\(tick)/private/alpha/ios_passes.json"))
+green exit: 0
+green count: 16
+green: privatePoolRequiresLiveActivationAtDispatch passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..a158335f96c893d237707e6f799afa9e30005ff0 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -430,7 +430,7 @@
+       state.profileID == profile, state.revision == revision, let generation = liveGeneration[account.rawValue]
+     else { return false }
+     return try withAuth(account) {
+-      try canAdmit(account, profile: profile, revision: revision, generation: generation)
++      generation == state.generation
+     }
+   }
+ 
+
+===== 12-interrupted =====
+function: privatePoolStopsAfterRevokedResponse
+case: 12-interrupted
+mutated blob: 2d42e10e61d5f48b31872740bdbf8aa0b6ca0048  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+blob: 108e22670a442bc5ac0f7dd3ad83dd0838f7541c  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolStopsAfterRevokedResponse
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:244 Expectation failed: #expect(paths.last == "v/\(tick)/private/alpha/ios_passes.json")
+green exit: 0
+green count: 16
+green: privatePoolStopsAfterRevokedResponse passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index 108e22670a442bc5ac0f7dd3ad83dd0838f7541c..2d42e10e61d5f48b31872740bdbf8aa0b6ca0048 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -105,7 +105,7 @@
+         return owner == profile.rawValue
+       }
+       for artifact in selected {
+-        if !poolOwners.isEmpty, try await !stillAdmitted() {
++        if PlanManifestParser.privatePoolOwner(artifact.key) != nil, try await !stillAdmitted() {
+           return try await finish(.staleActivation, attempt: attempt, activation: token, account: account)
+         }
+         artifactKey = artifact.key
+
+===== 13-profile =====
+function: privatePoolChecksBeforeProfileFetch
+case: 13-profile
+mutated blob: ff0b94593ee8810d67c9c89b28ef2a2cdacaffed  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+blob: 108e22670a442bc5ac0f7dd3ad83dd0838f7541c  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolChecksBeforeProfileFetch
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:325 Expectation failed: #expect(paths == source.paths)
+green exit: 0
+green count: 16
+green: privatePoolChecksBeforeProfileFetch passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index 108e22670a442bc5ac0f7dd3ad83dd0838f7541c..ff0b94593ee8810d67c9c89b28ef2a2cdacaffed 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -112,7 +112,7 @@
+         artifacts[artifact.path] = try await transport.artifact(for: account, path: artifact.path)
+         if stopAfter == .artifact(artifact.path) { throw InstallInterruption() }
+       }
+-      if !poolOwners.isEmpty, try await !stillAdmitted() {
++      if poolOwners.count > 1, try await !stillAdmitted() {
+         return try await finish(.staleActivation, attempt: attempt, activation: token, account: account)
+       }
+       phase = .profile
+
+===== 14-commit =====
+function: privatePoolAdmissionCannotPublishForAnotherGrant
+case: 14-commit
+mutated blob: 826ebec1958dfebe8e67e8af319f9be469ce9cb9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolAdmissionCannotPublishForAnotherGrant
+red exit: 1
+red count: 1
+red issues: 2
+red: PrivatePoolTests.swift:305 Expectation failed: #expect(outcome == .staleActivation)
+green exit: 0
+green count: 16
+green: privatePoolAdmissionCannotPublishForAnotherGrant passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..826ebec1958dfebe8e67e8af319f9be469ce9cb9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -444,7 +444,7 @@
+     artifacts: [String: Data],
+     profileBody: Data
+   ) throws -> CommitEffect {
+-    guard admit(account, attempt, activation), state.profileID == profile else {
++    guard admit(account, attempt, activation) else {
+       releaseStaging(attempt)
+       return .staleActivation
+     }
+
+===== 15-owner =====
+function: privatePoolChecksColdIndex
+case: 15-owner
+mutated blob: 153d93da5aa35885ab6a048303d6fa66d1f26309  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolChecksColdIndex
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:263 Expectation failed: #expect(try PlanCodec.decode(foreign, account: account) == nil)
+green exit: 0
+green count: 16
+green: privatePoolChecksColdIndex passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..153d93da5aa35885ab6a048303d6fa66d1f26309 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2361,7 +2361,7 @@
+         }
+         let owner = PlanManifestParser.privatePoolOwner(artifact.key)
+         if owner != nil || artifact.key == "ios_passes" {
+-          guard owner == nil || owner == profile.rawValue,
++          guard owner == nil || !profile.rawValue.isEmpty,
+             (try? PlanManifestParser.validate(key: artifact.key, data: stored)) != nil
+           else {
+             return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+
+===== 16-cold-body =====
+function: privatePoolChecksColdIndex
+case: 16-cold-body
+mutated blob: c28291f825cd0a35e3f57f53052d84083bfaa749  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolChecksColdIndex
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:264 Expectation failed: #expect(try PlanCodec.decode(malformed, account: account) == nil)
+green exit: 0
+green count: 16
+green: privatePoolChecksColdIndex passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..c28291f825cd0a35e3f57f53052d84083bfaa749 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2362,7 +2362,7 @@
+         let owner = PlanManifestParser.privatePoolOwner(artifact.key)
+         if owner != nil || artifact.key == "ios_passes" {
+           guard owner == nil || owner == profile.rawValue,
+-            (try? PlanManifestParser.validate(key: artifact.key, data: stored)) != nil
++            !stored.isEmpty
+           else {
+             return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+           }
+
+===== 17-index =====
+function: privatePoolChecksColdIndex
+case: 17-index
+mutated blob: 5bf5f53f081027533a8d12f7c6f1754d4f8e657b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolChecksColdIndex
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:265 Expectation failed: #expect(try PlanCodec.decode(duplicated, account: account) == nil)
+green exit: 0
+green count: 16
+green: privatePoolChecksColdIndex passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..5bf5f53f081027533a8d12f7c6f1754d4f8e657b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2352,7 +2352,7 @@
+       } catch {
+         return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+       }
+-      guard payloadCursor.finished, count == manifest.artifacts.count, artifacts.count == count else {
++      guard payloadCursor.finished, artifacts.count == manifest.artifacts.count else {
+         return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+       }
+       for artifact in manifest.artifacts {
+
+===== 18-accept =====
+function: privatePoolInstallsAndReopens
+case: 18-accept
+mutated blob: 830319f9902f75dcbf25640311a3fe62fcf6f41b  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+blob: 6ec23aa0c71b8b47a84d5b367020267593afe93f  app/OPDKit/Sources/OPDKit/PlanManifest.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolInstallsAndReopens
+red exit: 1
+red count: 1
+red issues: 1
+red: PrivatePoolTests.swift:83 Expectation failed: #expect(result == .installed(source.version, activation: session.token))
+green exit: 0
+green count: 16
+green: privatePoolInstallsAndReopens passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanManifest.swift b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+index 6ec23aa0c71b8b47a84d5b367020267593afe93f..830319f9902f75dcbf25640311a3fe62fcf6f41b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanManifest.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanManifest.swift
+@@ -171,7 +171,7 @@
+     }
+     let prefix = "v/\(version.rawValue)/"
+     if let owner = privatePoolOwner(key) {
+-      let expected = prefix + "private/\(owner)/ios_passes.json"
++      let expected = prefix + "profiles/\(owner)/ios_passes.json"
+       guard ProfileDocumentParser.producerProfile(owner), path.utf8.elementsEqual(expected.utf8) else {
+         throw PlanRejection.unreadable("bad-artifact-path:\(key)")
+       }
+
+===== 19-bytes =====
+function: privatePoolPreservesLastGoodBytes
+case: 19-bytes
+mutated blob: e461a24253e5a7a6f838efb9a8fc77eee173b999  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 3c69cc75250afcba67db32e12fa6279334756be3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: a4d34a2aa3ea52572b0aaec382a4d948bfa57a63  app/OPDKit/Tests/OPDKitTests/PrivatePoolTests.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter privatePoolPreservesLastGoodBytes
+red exit: 1
+red count: 1
+red issues: 2
+red: PrivatePoolTests.swift:150 Expectation failed: #expect(try await engine.sync(.foreground) == .rejected(reason: "private-profile", updateNeeded: true, activation: session.token))
+green exit: 0
+green count: 16
+green: privatePoolPreservesLastGoodBytes passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 3c69cc75250afcba67db32e12fa6279334756be3..e461a24253e5a7a6f838efb9a8fc77eee173b999 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -464,7 +464,7 @@
+       if AccountLayout.containsNUL(artifact.path) { return .rejected(PlanRejection.unreadable("nul")) }
+       guard body.count == artifact.byteCount, body.count <= PlanLimits.maxFileBytes, SHA256.hex(of: body) == artifact.sha256 else {
+         let reason = body.count == artifact.byteCount ? "hash-mismatch:\(artifact.key)" : "size-mismatch:\(artifact.key)"
+-        return .rejected(PlanRejection(reason: reason, updateNeeded: true, backsOff: true))
++        return .unchanged(manifest.version)
+       }
+       try PlanManifestParser.validate(key: artifact.key, data: body)
+       bodies.append((artifact.path, body))
