@@ -7,4 +7,4 @@ export { hostRequest, hostTileUrl, installHost, installedHost, sameOriginFetch }
 export type { HostPort } from './facade';
 export type { Host, HostRequestInit, TileLayerId } from './types';
 export type { RouteRow } from './routes';
-export type { TileLayer } from './tiles';
+export type { BrowserTileTemplate } from './tiles';

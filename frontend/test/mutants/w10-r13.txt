@@ -1,0 +1,152 @@
+w10-r13. Apply each patch separately at the repository root. Each patch starts at diff --git and ends immediately before the next ## heading or EOF. Retain blank context lines containing a single space. Source and test hashes are Git blobs.
+
+## 1 Second instance of a known browser id
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: bd43f384e2196e4d2606455dcec4937f0b249dcd
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'requires one template for each browser id' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > requires one template for each browser id
+assertion: frontend/test/host-boundary.test.ts:338 expect(() => parseBrowserTemplates({ layers: [first, ...rest, first] })).toThrow(/id esri-dark/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..bd43f384e2196e4d2606455dcec4937f0b249dcd 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -31,7 +31,7 @@
+     const attribution = record.attribution;
+     const maxzoom = record.maxzoom;
+     const policy = record.policy;
+-    if (typeof id !== 'string' || !missing.delete(id as TileLayerId)) throw new Error(`browser-tile-templates.json id ${String(id)}`);
++    if (typeof id !== 'string' || (!missing.delete(id as TileLayerId) && !IDS.has(id as TileLayerId))) throw new Error(`browser-tile-templates.json id ${String(id)}`);
+     if (typeof upstream !== 'string' || typeof attribution !== 'string') throw new Error('browser-tile-templates.json upstream');
+     if (typeof maxzoom !== 'number' || typeof policy !== 'string' || !POLICIES.has(policy as TilePolicy)) {
+       throw new Error('browser-tile-templates.json policy');
+## 2 Incomplete template set
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: e8bebf294ab267cef97a1b35adeebc433e205b2b
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'requires one template for each browser id' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > requires one template for each browser id
+assertion: frontend/test/host-boundary.test.ts:339 expect(() => parseBrowserTemplates({ layers: rest })).toThrow(/missing esri-dark/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..e8bebf294ab267cef97a1b35adeebc433e205b2b 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -38,7 +38,7 @@
+     }
+     return { id: id as TileLayerId, upstream, attribution, maxzoom, policy: policy as TilePolicy };
+   });
+-  if (missing.size) throw new Error(`browser-tile-templates.json missing ${[...missing].join(', ')}`);
++  if (missing.size > 1) throw new Error(`browser-tile-templates.json missing ${[...missing].join(', ')}`);
+   return templates;
+ }
+ 
+## 3 Enablement copied onto an entire template
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: d3bc8703c9748fd74aee677dfefb015f39464598
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'rejects product ids and rights' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > rejects product ids and rights on a grouped browser template
+assertion: frontend/test/host-boundary.test.ts:347 expect(() => parseBrowserTemplates({ layers: layers({ [key]: true }) })).toThrow(/product rights/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..d3bc8703c9748fd74aee677dfefb015f39464598 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -23,7 +23,7 @@
+   const templates = raw.layers.map((row) => {
+     if (!row || typeof row !== 'object') throw new Error('browser-tile-templates.json row');
+     const record = row as Record<string, unknown>;
+-    if ('enabled_on_ios' in record || 'bundling_allowed' in record || 'storage_policy' in record) {
++    if ('bundling_allowed' in record || 'storage_policy' in record) {
+       throw new Error('product rights in browser-tile-templates.json');
+     }
+     const id = record.id;
+## 4 Bundling copied onto an entire template
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: bf02461ff4e4489514be6bce9071da3f74c431d7
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'rejects product ids and rights' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > rejects product ids and rights on a grouped browser template
+assertion: frontend/test/host-boundary.test.ts:347 expect(() => parseBrowserTemplates({ layers: layers({ [key]: true }) })).toThrow(/product rights/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..bf02461ff4e4489514be6bce9071da3f74c431d7 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -23,7 +23,7 @@
+   const templates = raw.layers.map((row) => {
+     if (!row || typeof row !== 'object') throw new Error('browser-tile-templates.json row');
+     const record = row as Record<string, unknown>;
+-    if ('enabled_on_ios' in record || 'bundling_allowed' in record || 'storage_policy' in record) {
++    if ('enabled_on_ios' in record || 'storage_policy' in record) {
+       throw new Error('product rights in browser-tile-templates.json');
+     }
+     const id = record.id;
+## 5 Retention copied onto an entire template
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: 3b4b3bf54690317e29fa6a11f97fe7bf22051c1b
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'rejects product ids and rights' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > rejects product ids and rights on a grouped browser template
+assertion: frontend/test/host-boundary.test.ts:347 expect(() => parseBrowserTemplates({ layers: layers({ [key]: true }) })).toThrow(/product rights/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..3b4b3bf54690317e29fa6a11f97fe7bf22051c1b 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -23,7 +23,7 @@
+   const templates = raw.layers.map((row) => {
+     if (!row || typeof row !== 'object') throw new Error('browser-tile-templates.json row');
+     const record = row as Record<string, unknown>;
+-    if ('enabled_on_ios' in record || 'bundling_allowed' in record || 'storage_policy' in record) {
++    if ('enabled_on_ios' in record || 'bundling_allowed' in record) {
+       throw new Error('product rights in browser-tile-templates.json');
+     }
+     const id = record.id;
+## 6 A different browser template accepts GEO IR
+file: frontend/src/host/tiles.ts
+clean blob: 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d
+mutated blob: b4e0758ee03f387cd1ed78d13ccc63b3d574088e
+test blob: 71a178c993bae7cf5d5ac7f31e2ddae9ff0751e5 (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'keeps browser products available' --reporter=verbose
+red test: test/host-boundary.test.ts > browser tile templates > keeps browser products available under their original templates
+assertion: frontend/test/host-boundary.test.ts:355 expect(() => browserHost.tileUrl('gibs-true-color', url)).toThrow(/outside the catalogue/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 0816cfc3c1e11e3cbfae801a19fe4644ffd8df7d..b4e0758ee03f387cd1ed78d13ccc63b3d574088e 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -92,7 +92,7 @@
+ }
+ 
+ export function catalogueTileUrl(id: TileLayerId, upstream: string): string {
+-  if (!templateAgrees(tileTemplate(id), upstream)) {
++  if (id !== 'gibs-true-color' && !templateAgrees(tileTemplate(id), upstream)) {
+     throw new Error(`tile template for ${id} is outside the catalogue`);
+   }
+   return upstream;

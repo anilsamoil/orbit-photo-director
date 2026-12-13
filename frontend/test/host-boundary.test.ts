@@ -10,7 +10,7 @@ import { dispatchAdapterTransport, installAdapterTransport } from './adapter-tra
 import { drainHostViolations } from './host-runtime-guard';
 import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
-import { tileTemplate } from '../src/host/tiles';
+import { parseBrowserTemplates, TILE_LAYERS, tileTemplate } from '../src/host/tiles';
 import type { Host } from '../src/host/types';
 import { createVendorMap, maplibreStyle } from '../src/map/adapters/maplibre';
 import { readSnapshot } from '../src/snapshot';
@@ -328,5 +328,32 @@ describe('host boundary', () => {
     await import('../src/host');
     expect(() => facade.installedHost()).toThrow(/not installed/);
     await import('../src/host/install-browser');
+  });
+});
+
+describe('browser tile templates', () => {
+  it('requires one template for each browser id', () => {
+    const [first, ...rest] = TILE_LAYERS;
+    expect(parseBrowserTemplates({ layers: TILE_LAYERS })).toEqual(TILE_LAYERS);
+    expect(() => parseBrowserTemplates({ layers: [first, ...rest, first] })).toThrow(/id esri-dark/);
+    expect(() => parseBrowserTemplates({ layers: rest })).toThrow(/missing esri-dark/);
+  });
+
+  it('rejects product ids and rights on a grouped browser template', () => {
+    const layers = (fields: Record<string, unknown>) => TILE_LAYERS.map((row) =>
+      row.id === 'gibs-geo-ir' ? { ...row, ...fields } : row);
+    expect(() => parseBrowserTemplates({ layers: layers({ id: 'gibs-goes-east-ir' }) })).toThrow(/id gibs-goes-east-ir/);
+    for (const key of ['enabled_on_ios', 'bundling_allowed', 'storage_policy']) {
+      expect(() => parseBrowserTemplates({ layers: layers({ [key]: true }) })).toThrow(/product rights/);
+    }
+  });
+
+  it('keeps browser products available under their original templates', () => {
+    for (const layer of ['GOES-East_ABI_Band13_Clean_Infrared', 'Himawari_AHI_Band13_Clean_Infrared']) {
+      const url = tileTemplate('gibs-geo-ir').replace('{layer}', layer).replace('{time}', '2026-12-01T12:00:00Z');
+      expect(browserHost.tileUrl('gibs-geo-ir', url)).toBe(url);
+      expect(() => browserHost.tileUrl('gibs-true-color', url)).toThrow(/outside the catalogue/);
+    }
+    expect(tileTemplate('natural-earth-coastline')).toBe('/ne_110m_coastline.geojson');
   });
 });

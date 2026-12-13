@@ -1,7 +1,7 @@
-import table from './tile-layers.json' with { type: 'json' };
+import table from './browser-tile-templates.json' with { type: 'json' };
 import type { TileLayerId, TilePolicy } from './types';
 
-export type TileLayer = {
+export type BrowserTileTemplate = {
   id: TileLayerId;
   upstream: string;
   attribution: string;
@@ -15,32 +15,38 @@ const IDS = new Set<TileLayerId>([
   'gibs-black-marble', 'gibs-geo-ir', 'realearth-geo-ir', 'fcst-clouds', 'natural-earth-coastline',
 ]);
 
-function parseLayers(raw: unknown): TileLayer[] {
+export function parseBrowserTemplates(raw: unknown): BrowserTileTemplate[] {
   if (!raw || typeof raw !== 'object' || !('layers' in raw) || !Array.isArray(raw.layers)) {
-    throw new Error('tile-layers.json');
+    throw new Error('browser-tile-templates.json');
   }
-  return raw.layers.map((row) => {
-    if (!row || typeof row !== 'object') throw new Error('tile-layers.json row');
+  const missing = new Set(IDS);
+  const templates = raw.layers.map((row) => {
+    if (!row || typeof row !== 'object') throw new Error('browser-tile-templates.json row');
     const record = row as Record<string, unknown>;
+    if ('enabled_on_ios' in record || 'bundling_allowed' in record || 'storage_policy' in record) {
+      throw new Error('product rights in browser-tile-templates.json');
+    }
     const id = record.id;
     const upstream = record.upstream;
     const attribution = record.attribution;
     const maxzoom = record.maxzoom;
     const policy = record.policy;
-    if (typeof id !== 'string' || !IDS.has(id as TileLayerId)) throw new Error(`tile-layers.json id ${String(id)}`);
-    if (typeof upstream !== 'string' || typeof attribution !== 'string') throw new Error('tile-layers.json upstream');
+    if (typeof id !== 'string' || !missing.delete(id as TileLayerId)) throw new Error(`browser-tile-templates.json id ${String(id)}`);
+    if (typeof upstream !== 'string' || typeof attribution !== 'string') throw new Error('browser-tile-templates.json upstream');
     if (typeof maxzoom !== 'number' || typeof policy !== 'string' || !POLICIES.has(policy as TilePolicy)) {
-      throw new Error('tile-layers.json policy');
+      throw new Error('browser-tile-templates.json policy');
     }
     return { id: id as TileLayerId, upstream, attribution, maxzoom, policy: policy as TilePolicy };
   });
+  if (missing.size) throw new Error(`browser-tile-templates.json missing ${[...missing].join(', ')}`);
+  return templates;
 }
 
-export const TILE_LAYERS: readonly TileLayer[] = parseLayers(table);
+export const TILE_LAYERS: readonly BrowserTileTemplate[] = parseBrowserTemplates(table);
 
 const SLOT = /\{([a-z]+)\}/g;
 
-export function tileLayer(id: TileLayerId): TileLayer {
+export function tileLayer(id: TileLayerId): BrowserTileTemplate {
   const layer = TILE_LAYERS.find((row) => row.id === id);
   if (!layer) throw new Error(`unknown tile layer ${id}`);
   return layer;
