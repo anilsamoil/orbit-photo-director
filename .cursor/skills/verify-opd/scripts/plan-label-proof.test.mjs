@@ -590,3 +590,32 @@ test('MapLibre color and formatted text stay visible, hidden text stays out, and
   const names = [...planSymbolNames(map)];
   assert.deepEqual(names, ['France', 'France']);
 });
+
+for (const [index, side] of ['candidate', 'candidate after a visibility change', 'reference'].entries()) {
+  test(`the low zoom ${side} sweep samples the settled country placement`, async () => {
+    const source = readFileSync(new URL('./drive.mjs', import.meta.url), 'utf8');
+    const sweep = source.slice(source.indexOf('const sweepNotes'), source.indexOf('const offCentroid =', source.indexOf('const sweepNotes')));
+    const waits = [...sweep.matchAll(/await (planWaitTiles\(map[^)]*\))/g)];
+    assert.equal(waits.length, 3);
+    const map = waitingMap({ idle: false });
+    const events = new EventEmitter();
+    map.on = events.on.bind(events);
+    map.off = events.off.bind(events);
+    map.style.placement = { stale: true };
+    map.loaded = () => !map.style.placement.stale;
+    map.triggerRepaint = () => {
+      events.emit('idle');
+      setTimeout(() => {
+        map.style.placement.stale = false;
+        events.emit('render');
+      }, 0);
+    };
+    const helpers = loadHelpers();
+    helpers.map = map;
+    helpers.zoom = map.getZoom();
+    const result = await vm.runInContext(waits[index][1], helpers);
+    assert.equal(result.tilesOk, true);
+    assert.equal(map.style.placement.stale, false);
+    assert.equal(events.listenerCount('idle') + events.listenerCount('render'), 0);
+  });
+}
