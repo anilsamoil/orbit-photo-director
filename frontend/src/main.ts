@@ -937,8 +937,11 @@ function ensureShotlistBar(): HTMLElement {
   });
   bar.append(count, addBtn, clearBtn);
   document.body.appendChild(bar);
-  const recoveryBarObserver = new ResizeObserver(() => updateShotlistBarHeight(bar));
-  recoveryBarObserver.observe(bar);
+  const recoveryBarObserver = new ResizeObserver(() => {
+    updateShotlistBarHeight(bar);
+    syncMapChrome();
+  });
+  recoveryBarObserver.observe(bar, { box: 'border-box' });
   shotlistBarEl = bar;
   return bar;
 }

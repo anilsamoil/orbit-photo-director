@@ -333,7 +333,42 @@ for (const engine of [
     } finally { await context.close(); }
   }, 30_000);
 
-  it.each([{ width: 719, height: 521 }, { width: 402, height: 521 }, { width: 402, height: 600 }])('keeps all five slider hit points clear of numeric labels at $width×$height', async ({ width, height }) => {
+  it('keeps the normal zoom offset until a short narrow map has both recovery actions and a shot list', async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.route('**/*', (route) => route.abort());
+      await page.setContent(html.replace('</head>', `<style>${vendor}\n${stylesheet}</style></head>`));
+      await page.evaluate(() => {
+        document.querySelector('#view')!.className = 'view-map';
+        document.querySelector('#map')!.innerHTML = '<div class="maplibregl-ctrl-top-left"></div>';
+      });
+      for (const [width, height, normal, recovery] of [
+        [390, 520, 62, 52], [430, 400, 62, 52], [568, 320, 62, 52],
+        [719, 520, 62, 52], [720, 500, 62, 62], [874, 402, 62, 62], [430, 521, 71, 71],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        const offsets = await page.evaluate(() => {
+          const zoom = document.querySelector('.maplibregl-ctrl-top-left')!;
+          const banner = document.querySelector('#status-banner')!;
+          const offset = (shots: boolean, actions: boolean) => {
+            document.body.classList.toggle('shotlist-bar-visible', shots);
+            banner.innerHTML = actions ? '<div class="banner-actions"></div>' : '';
+            return parseFloat(getComputedStyle(zoom).top);
+          };
+          return [offset(false, false), offset(true, false), offset(false, true), offset(true, true)];
+        });
+        expect(offsets, `${width}×${height}`).toEqual([normal, normal, normal, recovery]);
+      }
+    } finally { await context.close(); }
+  }, 30_000);
+
+  it.each([
+    { width: 719, height: 521, shotList: false },
+    { width: 402, height: 521, shotList: false },
+    { width: 402, height: 600, shotList: false },
+    { width: 430, height: 400, shotList: true },
+  ])('keeps all five slider hit points clear of numeric labels at $width×$height', async ({ width, height, shotList }) => {
     const context = await browser.newContext({ viewport: { width, height } });
     try {
       const page = await context.newPage();
@@ -354,10 +389,34 @@ for (const engine of [
         banner.innerHTML = '<p class="banner-copy">Orbit data ready · verify fixture</p><div class="banner-actions"><button class="banner-action">Sign in</button><button class="banner-action">Reload</button></div>';
         document.querySelector('#time-slider')!.addEventListener('input', (event) => (event.target as HTMLElement).dataset.trustedInput = String(event.isTrusted));
       }, end.innerHTML);
+      if (shotList) {
+        await page.evaluate(() => {
+          document.body.classList.add('shotlist-bar-visible');
+          document.body.insertAdjacentHTML('beforeend', '<div id="shotlist-bar"><span class="shotlist-count">1 queued</span><button class="btn">Export</button><button class="btn">Clear</button></div>');
+          document.querySelector('.banner-copy')!.textContent = 'Sign in again to recover the connection and update the orbit data.';
+          document.querySelector('#map-legend-toggle')!.setAttribute('aria-expanded', 'true');
+          document.querySelector('#map-legend')!.classList.add('map-legend-open');
+        });
+      }
       const probes = ownerScript.replace('const value = Number.parseFloat(getComputedStyle(probe)[prop]) || 0;', `const value = (${JSON.stringify(insets)})[side];`);
       await page.addScriptTag({ content: `${probes}\nbindMapChrome(); applyMapChrome(true); window.__opdSyncMapChrome();` });
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(400);
+      if (shotList) {
+        const boxes = await page.evaluate(() => [
+          '.map-controls-time', '.map-control-dock', '#map-legend-panel', '.map-toolbar',
+          '.maplibregl-ctrl-group', '#map-legend-toggle', '#map-chrome-toggle', '#status-banner', '#shotlist-bar',
+        ].map((id) => ({ id, ...document.querySelector(id)!.getBoundingClientRect().toJSON() })));
+        for (const [i, box] of boxes.entries()) {
+          expect(box.top, box.id).toBeGreaterThanOrEqual(insets.top);
+          expect(box.bottom, box.id).toBeLessThanOrEqual(height);
+          expect(box.height, box.id).toBeGreaterThanOrEqual(box.id === '#map-legend-panel' ? 37 : 44);
+          for (const other of boxes.slice(i + 1)) {
+            const overlap = box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+            expect(overlap, `${box.id} overlaps ${other.id}`).toBe(false);
+          }
+        }
+      }
       const slider = page.locator('#time-slider');
       await slider.evaluate((element) => {
         const scroll = document.querySelector('.map-command')!;
