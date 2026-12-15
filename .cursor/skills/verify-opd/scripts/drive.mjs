@@ -3413,7 +3413,15 @@ export async function proveShortTimeRow(send, viewport) {
   if (failure) throw failure;
 }
 
-async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
+function restoreShotlistExpression() {
+  return `(() => {
+    const bar = document.getElementById('shotlist-bar');
+    document.body.classList.toggle('shotlist-bar-visible', !!bar && !bar.hidden);
+    return true;
+  })()`;
+}
+
+export async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
   try {
     await setViewport(send, 390, 520, true);
     await sleep(250);
@@ -3457,7 +3465,7 @@ async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
     if (!compass?.ok) throw new Error(`compass under the time strip ${JSON.stringify(compass)}`);
     await shot(send, evidenceDir, 'map-compass-430x400');
   } finally {
-    await evaluate(send, `document.body.classList.remove('shotlist-bar-visible')`);
+    await evaluate(send, restoreShotlistExpression());
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
   }
 }
@@ -3634,9 +3642,9 @@ export async function proveLegendPanelBounds(send, evidenceDir, viewport) {
   }
 }
 
-async function restoreNarrowChrome(send, viewport, legendExpanded) {
+export async function restoreNarrowChrome(send, viewport, legendExpanded) {
   await evaluate(send, `(() => {
-    document.body.classList.remove('shotlist-bar-visible');
+    ${restoreShotlistExpression()};
     const toggle = document.getElementById('map-legend-toggle');
     if (toggle) toggle.setAttribute('aria-expanded', ${JSON.stringify(legendExpanded || 'false')});
     ${bannerClearExpression()};
