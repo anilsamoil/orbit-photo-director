@@ -1,0 +1,96 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+Command cd frontend && bun run test test/main-integration.test.ts -t 'paints the ISS readout before the first Queue press'
+
+Entry 1
+Source frontend/src/main.ts
+Clean blob 01d8a5a5b0476509a1bd2496ab10f518c71b4fa9
+Mutated blob 99157dd3171e3f56db49c767a102e1c87392df7e
+Test blob fafc5976823229d9a9eaaa73d3d54ecd0b51b86e
+FAIL  test/main-integration.test.ts > main.ts: boot order > paints the ISS readout before the first Queue press without advancing camera follow
+frontend/test/main-integration.test.ts:276:62
+expect(readout.querySelector('.iss-label')?.textContent).toBe('ISS');
+AssertionError: expected undefined to be 'ISS' // Object.is equality
+Red exit 1, 1 failed, 58 filtered
+Green exit 0, 1 passed, 58 filtered
+Patch follows
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -339,7 +339,6 @@
+     currentTop24h = top24h;
+     currentTrack = track;
+     rememberPublishedIssTle(track);
+-    updateIssNow(false);
+     publishIssSnapshot();
+     insetHost?.sync();
+     currentStatus = status ?? null;
+
+Entry 2
+Source frontend/src/main.ts
+Clean blob 01d8a5a5b0476509a1bd2496ab10f518c71b4fa9
+Mutated blob 31c4739d46989b7ea02eafa63c59c3d2d5968775
+Test blob fafc5976823229d9a9eaaa73d3d54ecd0b51b86e
+FAIL  test/main-integration.test.ts > main.ts: boot order > paints the ISS readout before the first Queue press without advancing camera follow
+frontend/test/main-integration.test.ts:282:62
+expect(readout.querySelector('.iss-label')?.textContent).toBe('ISS');
+AssertionError: expected undefined to be 'ISS' // Object.is equality
+Red exit 1, 1 failed, 58 filtered
+Green exit 0, 1 passed, 58 filtered
+Patch follows
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -665,7 +665,6 @@
+     bannerFromManifest(snap.manifest.generated_at, snap.manifest.freshness.ok, Date.now()),
+     launchesStaleHours(snap.status, Date.now()),
+   ));
+-  updateIssNow(false);
+   return true;
+ }
+ 
+
+Entry 3
+Source frontend/src/main.ts
+Clean blob 01d8a5a5b0476509a1bd2496ab10f518c71b4fa9
+Mutated blob d0045a6acbccc68015e3c1b8682dd20a2eca7915
+Test blob fafc5976823229d9a9eaaa73d3d54ecd0b51b86e
+FAIL  test/main-integration.test.ts > main.ts: boot order > paints the ISS readout before the first Queue press without advancing camera follow
+frontend/test/main-integration.test.ts:286:42
+expect(mapModule.applyFollowISS).not.toHaveBeenCalled();
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+Red exit 1, 1 failed, 58 filtered
+Green exit 0, 1 passed, 58 filtered
+Patch follows
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -1282,7 +1282,7 @@
+   // a dynamic import per tick. Follow-ISS is a map-only feature, so if the
+   // operator never opened the Map tab, this is a no-op (and shouldn't
+   // force-download MapLibre).
+-  if (follow && mapModule?.applyFollowISS) mapModule.applyFollowISS(pos);
++  if (mapModule?.applyFollowISS) mapModule.applyFollowISS(pos);
+ }
+ 
+ /** Coarse ocean / continent label for an ISS sub-point. Intentionally crude
+
+Entry 4
+Source frontend/src/main.ts
+Clean blob 01d8a5a5b0476509a1bd2496ab10f518c71b4fa9
+Mutated blob ddf284768d92c34329406ffa24653739eecb847a
+Test blob fafc5976823229d9a9eaaa73d3d54ecd0b51b86e
+FAIL  test/main-integration.test.ts > main.ts: boot order > paints the ISS readout before the first Queue press without advancing camera follow
+frontend/test/main-integration.test.ts:288:38
+expect(mapModule.applyFollowISS).toHaveBeenCalledTimes(1);
+AssertionError: expected "spy" to be called 1 times, but got 0 times
+Red exit 1, 1 failed, 58 filtered
+Green exit 0, 1 passed, 58 filtered
+Patch follows
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -805,7 +805,7 @@
+ }
+ 
+ function rerenderCountdowns(): void {
+-  updateIssNow();
++  updateIssNow(false);
+   const now = Date.now();
+   launchStore.tick(now);
+   launchCatalog.tick(now);

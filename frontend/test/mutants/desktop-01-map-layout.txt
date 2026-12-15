@@ -1,0 +1,117 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+Command cd frontend && bun run test test/chrome-slots.test.ts
+
+Entry 1
+Source frontend/src/chrome-slots.ts
+Clean blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Mutated blob 074c8a472521314732c75ece6b99125fe908fd61
+Test blob 33be24bdec6247116a5bf9c77450fe9723e0aa43
+test/chrome-slots.test.ts > chrome slots > preserves the dock after Queue opens a real shot list on short landscape
+❯ test/chrome-slots.test.ts:88:18
+AssertionError: expected null to deeply equal { x: 370, y: 77, w: 52, h: 97, …(1) }
+Red exit 1 Tests  1 failed | 46 passed (47)
+Green exit 0 47 passed (47)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -178,7 +178,6 @@
+       { x: afterShow, y: measure.map?.y ?? measure.show.y, w: rightEdge - afterShow, h: TARGET },
+       { x: measure.insets.left + EDGE, y: Math.max(raisedY, lane ? bottomOf(lane) + GAP : raisedY), w: rightEdge - measure.insets.left - EDGE, h: TARGET },
+       { x: measure.insets.left + EDGE, y: Math.max(raisedY, ...side.filter((box) => box !== measure.footer && box !== measure.shotList).map(bottomOf)) + SEPARATION, w: rightEdge - measure.insets.left - EDGE, h: TARGET },
+-      { x: measure.insets.left + EDGE, y: Math.max(raisedY, lane ? bottomOf(lane) + SEPARATION : raisedY), w: rightEdge - measure.insets.left - EDGE, h: TARGET },
+     ];
+     for (const option of options) {
+       const clear = shrinkClear(option, obstacles);
+
+Entry 2
+Source frontend/src/chrome-slots.ts
+Clean blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Mutated blob e603725f6a872997d28eb7e2d252ec06f385bf1d
+Test blob 33be24bdec6247116a5bf9c77450fe9723e0aa43
+test/chrome-slots.test.ts > chrome slots > uses the free width up to the dock for a wrapped imagery date above Legend
+❯ test/chrome-slots.test.ts:108:20
+AssertionError: expected { x: 148, y: 174, w: 104, h: 44 } to deeply equal { x: 148, y: 174, w: 144, h: 44 }
+Red exit 1 Tests  1 failed | 46 passed (47)
+Green exit 0 47 passed (47)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -244,7 +244,6 @@
+     if (!above || above.w < LEGEND_W) {
+       const edge = measure.viewport.w - measure.insets.right - EDGE;
+       const wider = legendSlot(measure, lane, bandTop, bandH, clearOfDock(bandTop, bandH, edge));
+-      if (above && wider && wider.w > above.w) return wider;
+       aboveDock = wider;
+     }
+     if (above) return above;
+
+Entry 3
+Source frontend/src/chrome-slots.ts
+Clean blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Mutated blob b18fae2a3497f92aa5b6dffda3d4c683b599bcb2
+Test blob 33be24bdec6247116a5bf9c77450fe9723e0aa43
+test/chrome-slots.test.ts > chrome slots > fits the measured imagery row beside raised corners with a recovery banner and shot list
+❯ test/chrome-slots.test.ts:128:20
+AssertionError: expected { x: 220, y: 185, w: 176, h: 36 } to deeply equal { x: 220, y: 181, w: 176, h: 40 }
+Red exit 1 Tests  1 failed | 46 passed (47)
+Green exit 0 47 passed (47)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -266,9 +266,7 @@
+   let panelRight = !belowCorners && present(measure.legendButton) ? measure.legendButton.x - GAP : buttonRight;
+   if (!belowCorners && present(measure.hide)) panelRight = Math.min(panelRight, measure.hide.x - GAP);
+   const floor = floorY(measure) - GAP;
+-  const top = floor - belowTop < (measure.legendRowHeight ?? 0) && !belowCorners
+-    ? Math.max(bottomOf(time), bottomOf(dock)) + SEPARATION
+-    : belowTop;
++  const top = belowTop;
+   const room = Math.max(0, floor - top);
+   const beside = legendSlot(measure, lane, top, room, clearOfDock(top, room, panelRight));
+   if (aboveDock && (!beside || (beside.w < LEGEND_W && aboveDock.h > beside.h))) return aboveDock;
+
+Entry 4
+Source frontend/src/chrome-slots.ts
+Clean blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Mutated blob 3694d309972234b10a054bda19fc09f268ccc742
+Test blob 33be24bdec6247116a5bf9c77450fe9723e0aa43
+test/chrome-slots.test.ts > chrome slots > finds a tall slot between compass and dock when the button-aligned area is too narrow
+❯ test/chrome-slots.test.ts:148:20
+AssertionError: expected { x: 55, y: 277, w: 101, h: 44 } to deeply equal { x: 195, y: 133, w: 97, h: 84 }
+Red exit 1 Tests  1 failed | 46 passed (47)
+Green exit 0 47 passed (47)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -241,7 +241,7 @@
+   let aboveDock: Slot | null = null;
+   if (bandH >= minimum) {
+     const above = legendSlot(measure, lane, bandTop, bandH, clearOfDock(bandTop, bandH, buttonRight));
+-    if (!above || above.w < LEGEND_W) {
++    if (above && above.w < LEGEND_W) {
+       const edge = measure.viewport.w - measure.insets.right - EDGE;
+       const wider = legendSlot(measure, lane, bandTop, bandH, clearOfDock(bandTop, bandH, edge));
+       if (above && wider && wider.w > above.w) return wider;
+
+Entry 5
+Source frontend/src/chrome-slots.ts
+Clean blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Mutated blob 1b5bf947bb64fb1e337200954263e298ebb2003a
+Test blob 33be24bdec6247116a5bf9c77450fe9723e0aa43
+test/chrome-slots.test.ts > chrome slots > prefers full width below the corners when the left inset narrows the upper band
+❯ test/chrome-slots.test.ts:168:20
+AssertionError: expected { x: 195, y: 174, w: 97, h: 44 } to deeply equal { x: 76, y: 322, w: 176, h: 37 }
+Red exit 1 Tests  1 failed | 46 passed (47)
+Green exit 0 47 passed (47)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -271,7 +271,7 @@
+     : belowTop;
+   const room = Math.max(0, floor - top);
+   const beside = legendSlot(measure, lane, top, room, clearOfDock(top, room, panelRight));
+-  if (aboveDock && (!beside || (beside.w < LEGEND_W && aboveDock.h > beside.h))) return aboveDock;
++  if (aboveDock && (!beside || (aboveDock.h > beside.h))) return aboveDock;
+   return beside;
+ }
+ 

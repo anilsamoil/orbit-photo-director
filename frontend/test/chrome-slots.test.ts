@@ -71,6 +71,106 @@ describe('chrome slots', () => {
     expect(solveChromeSlots(input)).toEqual(solveChromeSlots(input));
   });
 
+  it('preserves the dock after Queue opens a real shot list on short landscape', () => {
+    const input = measure({
+      viewport: { w: 430, h: 400 },
+      insets: { top: 24, right: 0, bottom: 34, left: 47 },
+      zoom: { x: 55, y: 134, w: 88, h: 44 },
+      compass: { x: 143, y: 134, w: 44, h: 44 },
+      show: { x: 55, y: 77, w: 203, h: 52 },
+      hide: { x: 330, y: 227, w: 88, h: 44 },
+      legendButton: { x: 234, y: 227, w: 88, h: 44 },
+      footer: { x: 0, y: 279, w: 430, h: 23 },
+      shotList: { x: 0, y: 302, w: 430, h: 98 },
+      scrollbar: 8,
+    });
+    const { time, dock } = solveChromeSlots(input);
+    expect(dock).toEqual({ x: 370, y: 77, w: 52, h: 97, axis: 'column' });
+    expect(time).toEqual({ x: 55, y: 182, w: 355, h: 44 });
+    for (const obstacle of [input.show, input.zoom, input.compass, input.hide, input.legendButton, input.footer, input.shotList, dock!]) {
+      expect(meets(time!, obstacle)).toBe(false);
+    }
+  });
+
+  it('uses the free width up to the dock for a wrapped imagery date above Legend', () => {
+    const input = measure({
+      viewport: { w: 360, h: 538 },
+      insets: { top: 24, right: 0, bottom: 34, left: 0 },
+      zoom: { x: 8, y: 184, w: 88, h: 44 },
+      compass: { x: 96, y: 184, w: 44, h: 44 },
+      show: { x: 8, y: 118, w: 194, h: 52 },
+      hide: { x: 260, y: 222, w: 88, h: 44 },
+      legendButton: { x: 164, y: 222, w: 88, h: 44 },
+      footer: { x: 0, y: 465, w: 360, h: 73 },
+      legendOpen: true, legendContentHeight: 90, legendRowHeight: 43, scrollbar: 8,
+    });
+    const { time, dock, legend } = solveChromeSlots(input);
+    expect(legend).toEqual({ x: 148, y: 174, w: 144, h: 44 });
+    for (const obstacle of [input.show, input.zoom, input.compass, input.hide, input.legendButton, time!, dock!]) {
+      expect(meets(legend!, obstacle)).toBe(false);
+    }
+  });
+
+  it('fits the measured imagery row beside raised corners with a recovery banner and shot list', () => {
+    const input = measure({
+      viewport: { w: 600, h: 400 },
+      insets: { top: 24, right: 0, bottom: 34, left: 47 },
+      zoom: { x: 55, y: 134, w: 88, h: 44 },
+      compass: { x: 143, y: 134, w: 44, h: 44 },
+      show: { x: 55, y: 77, w: 203, h: 52 },
+      hide: { x: 500, y: 177, w: 88, h: 44 },
+      legendButton: { x: 404, y: 177, w: 88, h: 44 },
+      footer: { x: 0, y: 229, w: 600, h: 73 },
+      shotList: { x: 0, y: 302, w: 600, h: 98 },
+      legendOpen: true, legendContentHeight: 90, legendRowHeight: 39, scrollbar: 8,
+    });
+    const { time, dock, legend } = solveChromeSlots(input);
+    expect(legend).toEqual({ x: 220, y: 181, w: 176, h: 40 });
+    for (const obstacle of [input.zoom, input.compass, input.hide, input.legendButton, input.footer, input.shotList, time!, dock!]) {
+      expect(meets(legend!, obstacle)).toBe(false);
+    }
+  });
+
+  it('finds a tall slot between compass and dock when the button-aligned area is too narrow', () => {
+    const input = measure({
+      viewport: { w: 360, h: 500 },
+      insets: { top: 24, right: 0, bottom: 34, left: 47 },
+      zoom: { x: 55, y: 134, w: 88, h: 44 },
+      compass: { x: 143, y: 134, w: 44, h: 44 },
+      show: { x: 55, y: 77, w: 194, h: 52 },
+      hide: { x: 260, y: 277, w: 88, h: 44 },
+      legendButton: { x: 164, y: 277, w: 88, h: 44 },
+      footer: { x: 0, y: 329, w: 360, h: 73 },
+      shotList: { x: 0, y: 402, w: 360, h: 98 },
+      legendOpen: true, legendContentHeight: 90, legendRowHeight: 43, scrollbar: 8,
+    });
+    const { time, dock, legend } = solveChromeSlots(input);
+    expect(legend).toEqual({ x: 195, y: 133, w: 97, h: 84 });
+    for (const obstacle of [input.show, input.zoom, input.compass, input.hide, input.legendButton, input.footer, time!, dock!]) {
+      expect(meets(legend!, obstacle)).toBe(false);
+    }
+  });
+
+  it('prefers full width below the corners when the left inset narrows the upper band', () => {
+    const input = measure({
+      viewport: { w: 360, h: 538 },
+      insets: { top: 24, right: 0, bottom: 34, left: 47 },
+      zoom: { x: 55, y: 184, w: 88, h: 44 },
+      compass: { x: 143, y: 184, w: 44, h: 44 },
+      show: { x: 55, y: 118, w: 194, h: 52 },
+      hide: { x: 260, y: 222, w: 88, h: 44 },
+      legendButton: { x: 164, y: 222, w: 88, h: 44 },
+      footer: { x: 0, y: 367, w: 360, h: 73 },
+      shotList: { x: 0, y: 440, w: 360, h: 98 },
+      legendOpen: true, legendContentHeight: 90, legendRowHeight: 43, scrollbar: 8,
+    });
+    const { time, dock, legend } = solveChromeSlots(input);
+    expect(legend).toEqual({ x: 76, y: 322, w: 176, h: 37 });
+    for (const obstacle of [input.show, input.zoom, input.compass, input.hide, input.legendButton, input.footer, time!, dock!]) {
+      expect(meets(legend!, obstacle)).toBe(false);
+    }
+  });
+
   it('keeps the 430x400 dock out of the zoom lane', () => {
     const zoomOut: Box = { x: 55, y: 178, w: 44, h: 44 };
     const compass: Box = { x: 55, y: 222, w: 44, h: 44 };
