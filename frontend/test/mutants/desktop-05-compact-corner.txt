@@ -1,0 +1,61 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/style.css
+Clean blob f5812de26f2d1ed696031245c000a189763c76bc
+Mutated blob f02909a0f12ddf95bded224051baf957efc75d14
+Test blob 1f357489ca3fe9384381af41e7d80e6c0dd2570d
+Command cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t 'trusted time controls WebKit.*390x601 recovery after resize long' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-time-skip-safe-area.test.ts > trusted time controls WebKit > keeps every time step onscreen and out of the banner at '390x601 recovery after resize long' [legend=true]
+❯ test/map-time-skip-safe-area.test.ts:268:58
+Assertion frontend/test/map-time-skip-safe-area.test.ts:268:58 expect(overlap, `${id} overlaps ${otherId}`).toBe(false);
+AssertionError: panel overlaps toolbar: expected true to be false // Object.is equality
+Red exit 1 Tests  1 failed | 135 skipped (136)
+Green exit 0 Tests  1 passed | 135 skipped (136)
+Patch follows
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -5101,17 +5101,14 @@
+     flex-wrap: nowrap;
+     margin-top: 0;
+   }
+-}
+-
+-@media (height > 520px) and (max-width: 719px) {
++
+   body.shotlist-bar-visible:has(#status-banner .banner-actions) .view-map {
+-    --map-corner-bottom: 0px;
++    --map-corner-bottom: max(0px, 4rem + 4px + env(safe-area-inset-bottom, 0px) - var(--map-shotlist-block));
+   }
+ }
+ 
+ @media (max-height: 520px) and (max-width: 719px) {
+   body.shotlist-bar-visible:has(#status-banner .banner-actions) .view-map {
+-    --map-corner-bottom: calc(var(--map-command-bottom) + 4px);
+     --map-recovery-toolbar-block: 52px;
+   }
+ 
+
+Entry 2
+Source frontend/src/style.css
+Clean blob f5812de26f2d1ed696031245c000a189763c76bc
+Mutated blob 343c44f096e9e27cbe2e0897253f3031a989c825
+Test blob 1f357489ca3fe9384381af41e7d80e6c0dd2570d
+Command cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t 'trusted time controls Chrome.*430x400 recovery after resize short' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-time-skip-safe-area.test.ts > trusted time controls Chrome > keeps every time step onscreen and out of the banner at '430x400 recovery after resize short' [legend=true]
+❯ test/map-time-skip-safe-area.test.ts:256:37
+Assertion frontend/test/map-time-skip-safe-area.test.ts:256:37 expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
+AssertionError: expected 0 to be greater than or equal to 44
+Red exit 1 Tests  1 failed | 135 skipped (136)
+Green exit 0 Tests  1 passed | 135 skipped (136)
+Patch follows
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -5111,7 +5111,6 @@
+ 
+ @media (max-height: 520px) and (max-width: 719px) {
+   body.shotlist-bar-visible:has(#status-banner .banner-actions) .view-map {
+-    --map-corner-bottom: calc(var(--map-command-bottom) + 4px);
+     --map-recovery-toolbar-block: 52px;
+   }
+ 

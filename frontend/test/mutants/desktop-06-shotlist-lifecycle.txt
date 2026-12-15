@@ -1,0 +1,54 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/main.ts
+Clean blob 35bdbfeeab5a9f5de6bdbb030c35688db16a2ec8
+Mutated blob e11814137e7b44fd494f361967d0c3dcb39627cd
+Test blob 34a912f16df4297a96281025cc8fb8cd768e6d7a
+Command cd frontend && bun run test test/map-corner-lift.test.ts -t 'map corner lift WebKit.*shot-list border box' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-corner-lift.test.ts > map corner lift WebKit > tracks the shot-list border box only while the page is active
+❯ test/map-corner-lift.test.ts:976:31
+Assertion frontend/test/map-corner-lift.test.ts:976:31 expect(hidden.recorded).toBe(active.recorded);
+AssertionError: expected 75.1875 to be 64.1875 // Object.is equality
+Red exit 1 Tests  1 failed | 33 skipped (34)
+Green exit 0 Tests  1 passed | 33 skipped (34)
+Patch follows
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -933,6 +933,11 @@
+   });
+   bar.append(count, addBtn, clearBtn);
+   document.body.appendChild(bar);
++  const recoveryBarObserver = new ResizeObserver(() => {
++    updateShotlistBarHeight(bar);
++    syncMapChrome();
++  });
++  recoveryBarObserver.observe(bar, { box: 'border-box' });
+   shotlistBarEl = bar;
+   return bar;
+ }
+
+Entry 2
+Source frontend/src/map-chrome.ts
+Clean blob 35103ae4ea83897af6890e2f0709079d24300690
+Mutated blob 9bdc9afd579e4b8a32ee2e1e91a0cdd1e0d9f913
+Test blob 34a912f16df4297a96281025cc8fb8cd768e6d7a
+Command cd frontend && bun run test test/map-corner-lift.test.ts -t 'map corner lift WebKit.*shot-list border box' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-corner-lift.test.ts > map corner lift WebKit > tracks the shot-list border box only while the page is active
+❯ test/map-corner-lift.test.ts:983:31
+Assertion frontend/test/map-corner-lift.test.ts:983:31 expect(await heights()).toEqual(active);
+AssertionError: expected { Object (measured, recorded) } to deeply equal { Object (measured, recorded) }
+Red exit 1 Tests  1 failed | 33 skipped (34)
+Green exit 0 Tests  1 passed | 33 skipped (34)
+Patch follows
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -446,7 +446,7 @@
+     }
+     for (const node of live) {
+       if (observed.has(node)) continue;
+-      observer.observe(node, node.id === 'shotlist-bar' ? { box: 'border-box' } : undefined);
++      observer.observe(node);
+       observed.add(node);
+     }
+   };
