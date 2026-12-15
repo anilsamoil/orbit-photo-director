@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
@@ -210,6 +211,26 @@ test('Kenya west settles inside the repaint idle limit and drops the listener', 
   assert.ok(elapsed >= 900 && elapsed < 1500, elapsed);
   assert.equal(map.listeners(), 0);
   assert.ok(waited.repaintMs >= 900 && waited.repaintMs < 1500, waited.repaintMs);
+});
+
+test('a full capture paints dirty overlays when a queued repaint never runs', async () => {
+  const { planWaitTiles } = loadHelpers();
+  const map = waitingMap({ idle: false });
+  const events = new EventEmitter();
+  map.on = events.on.bind(events);
+  map.off = events.off.bind(events);
+  let dirty = true;
+  map.loaded = () => !dirty;
+  // MapLibre coalesces triggerRepaint while its previous frame is pending.
+  map.redraw = () => {
+    dirty = false;
+    events.emit('render');
+  };
+  const waited = await planWaitTiles(map, true);
+  assert.equal(waited.tilesOk, true, JSON.stringify(waited.detail));
+  assert.equal(dirty, false);
+  assert.equal(events.listenerCount('idle'), 0);
+  assert.equal(events.listenerCount('render'), 0);
 });
 
 test('a full readiness wait still requires loaded() and areTilesLoaded()', async () => {
