@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const WEBKIT_PASSED_FLOOR = 251;
+export const WEBKIT_PASSED_FLOOR = 268;
 
 /** Vitest's fullName joins an empty file suite in front, so report names are trimmed before comparison. */
 export const CORNER_LIFT_WEBKIT_CASES = [
@@ -22,20 +22,22 @@ export const CORNER_LIFT_WEBKIT_CASES = [
   'map corner lift WebKit schedules one sync when footer style and text change in the same turn',
   'map corner lift WebKit schedules no sync for a text change on a footer that is not the watched one',
   'map corner lift WebKit keeps T+90 inside the 390x520 viewport when the time strip is visible',
+  'map corner lift WebKit tracks the shot-list border box only while the page is active',
 ] as const;
 
 export const BROWSER_FILE_MINIMUMS: Readonly<Record<string, number>> = {
-  'test/map-time-skip-safe-area.test.ts': 60,
-  'test/pass-row-fit.test.ts': 55,
+  'test/map-time-skip-safe-area.test.ts': 69,
+  'test/pass-row-fit.test.ts': 56,
   'test/map-review-targets.test.ts': 28,
-  'test/safe-area-layout.test.ts': 21,
+  'test/safe-area-layout.test.ts': 23,
   'test/map-corner-lift.test.ts': CORNER_LIFT_WEBKIT_CASES.length,
   'test/map-gesture-hold.test.ts': 15,
   'test/legacy-launch-card.test.ts': 10,
   'test/map-chrome-startup.test.ts': 6,
   'test/map-north-follow.test.ts': 7,
-  'test/map-repin-safe-area.test.ts': 5,
+  'test/map-repin-safe-area.test.ts': 6,
   'test/map-chrome-idle.test.ts': 4,
+  'test/map-import-layout.test.ts': 3,
   'test/map-picker-inspector-safe-area.test.ts': 4,
   'test/map-satellite-picker-safe-area.test.ts': 3,
   'test/map-bearing-retarget.test.ts': 3,
