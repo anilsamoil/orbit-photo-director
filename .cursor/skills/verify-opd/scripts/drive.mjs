@@ -7949,7 +7949,7 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
           const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
-          const waited = await planWaitTiles(map);
+          const waited = await planWaitTiles(map, zoom < 3);
           const requestsAfter = planLabelRequests();
           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
@@ -7960,7 +7960,10 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           }
           const seen = planCameraMatches(map, camera);
           const settled = await planCanadaSettled(map);
-          if (settled.changed) await planWaitTiles(map);
+          if (settled.changed) {
+            const repainted = await planWaitTiles(map, zoom < 3);
+            if (!repainted.tilesOk) return { ok: false, reason: 'placement', zoom, detail: repainted.detail };
+          }
           const showsSame = settled.showsSame;
           rows.push({
             tilesOk: waited.tilesOk,
@@ -7997,7 +8000,7 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
           const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
-          const waited = await planWaitTiles(map);
+          const waited = await planWaitTiles(map, zoom < 3);
           const requestsAfter = planLabelRequests();
           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
