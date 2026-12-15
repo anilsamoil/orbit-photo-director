@@ -1,0 +1,1183 @@
+W-31 r1 | macOS, Swift Testing | swift test --disable-xctest --build-system native -j 2
+Each isolated mutation ran in a copy of app/OPDKit with its production sources, Fixtures.swift and the Outbox test files.
+The command runs from app/OPDKit. Red and green counts each cover the same focused test.
+Each patch applies from the repository root and ends before the empty separator or at EOF. Retain single-space context lines.
+
+===== 01-append-action =====
+function: outboxAppendRestart
+case: 01-append-action
+mutated blob: 928bfaafd58f2334ab058df91dcc7800448674ed  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxAppendRestart
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxTests.swift:52 Expectation failed: #expect(sent.key == .append(id))
+green exit: 0
+green count: 1
+green: outboxAppendRestart passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..928bfaafd58f2334ab058df91dcc7800448674ed 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -79,3 +79,3 @@
+       case .rating: throw OutboxFailure.invalid
+-      case .skip, .append: key = dedupeKey.map(OutboxKey.dedupe) ?? .append(id)
++      case .skip, .append: key = dedupeKey.map(OutboxKey.dedupe) ?? .append(UUID())
+       }
+
+===== 02-exact-code-units =====
+function: outboxDedupeEncoding
+case: 02-exact-code-units
+mutated blob: 6b03315f58bbbf81dd634a8e7424d1bc056de3d9  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+blob: 47ddb5a4f02aee31872b8ffa9b42718086b34361  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxDedupeEncoding
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxTests.swift:267 Expectation failed: #expect(original != distinct)
+green exit: 0
+green count: 1
+green: outboxDedupeEncoding passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+index 47ddb5a4f02aee31872b8ffa9b42718086b34361..6b03315f58bbbf81dd634a8e7424d1bc056de3d9 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+@@ -35,3 +35,3 @@
+     switch (lhs, rhs) {
+-    case let (.dedupe(a), .dedupe(b)): return a.utf16.elementsEqual(b.utf16)
++    case let (.dedupe(a), .dedupe(b)): return a == b
+     case let (.append(a), .append(b)): return a == b
+
+===== 03-account-scope =====
+function: outboxScopedKeys
+case: 03-account-scope
+mutated blob: cda03e37f462824b131e62402e1508816dfcc80e  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxScopedKeys
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:133 Expectation failed: #expect(try await other.drain() == 1)
+green exit: 0
+green count: 1
+green: outboxScopedKeys passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..cda03e37f462824b131e62402e1508816dfcc80e 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -117,3 +117,3 @@
+   func eligible(_ scope: OutboxScope, for account: String) -> Bool {
+-    scope.account == account && grants[scope.profile] == scope.revision && !deleted(scope)
++    grants[scope.profile] == scope.revision && !deleted(scope)
+   }
+
+===== 04-original-profile =====
+function: outboxScopedKeys
+case: 04-original-profile
+mutated blob: c9fd00e94a71a3a5a7ad1a7add61558a7f8824bb  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxScopedKeys
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:136 Expectation failed: #expect(try await resumed.drain() == 2)
+green exit: 0
+green count: 1
+green: outboxScopedKeys passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..c9fd00e94a71a3a5a7ad1a7add61558a7f8824bb 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -160,3 +160,3 @@
+       let next = try await access { [account] disk in
+-        disk.entries.first { disk.eligible($0.scope, for: account) && $0.dispatchable }?.request
++        disk.entries.first { disk.eligible($0.scope, for: account) && $0.dispatchable && $0.scope.profile == self.activation.profileID?.rawValue }?.request
+       }
+
+===== 05-ack-action =====
+function: outboxChecksAcknowledgment
+case: 05-ack-action
+mutated blob: e4d209f40b1d724f655cd2f34e0e13e6d9351d8d  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxChecksAcknowledgment
+red exit: 1
+red count: 1
+red issues: 5
+red: OutboxTests.swift:79 Expectation failed: #expect(try await box.drain() == 0)
+green exit: 0
+green count: 1
+green: outboxChecksAcknowledgment passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..e4d209f40b1d724f655cd2f34e0e13e6d9351d8d 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -172,3 +172,3 @@
+         switch reply {
+-        case .committed(request.id, request.scope, let reference):
++        case .committed(_, request.scope, let reference):
+           if case .shoot = request.action {
+
+===== 06-ack-scope =====
+function: outboxChecksAcknowledgment
+case: 06-ack-scope
+mutated blob: 12ccd2a5fac380b94f9e26fb9404de34f0dcc2b7  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxChecksAcknowledgment
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxTests.swift:79 Expectation failed: #expect(try await box.drain() == 0)
+green exit: 0
+green count: 1
+green: outboxChecksAcknowledgment passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..12ccd2a5fac380b94f9e26fb9404de34f0dcc2b7 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -172,3 +172,3 @@
+         switch reply {
+-        case .committed(request.id, request.scope, let reference):
++        case .committed(request.id, _, let reference):
+           if case .shoot = request.action {
+
+===== 07-cancelled =====
+function: outboxCancelled
+case: 07-cancelled
+mutated blob: 06ce12ef1df0b35535dfe4f44f80b95010da2d10  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxCancelled
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:185 Expectation failed: #expect(try await posting.value == 0)
+green exit: 0
+green count: 1
+green: outboxCancelled passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..06ce12ef1df0b35535dfe4f44f80b95010da2d10 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -167,3 +167,3 @@
+       let result = try await access { [account] disk -> Int? in
+-        guard !Task.isCancelled, disk.eligible(request.scope, for: account),
++        guard disk.eligible(request.scope, for: account),
+           let index = disk.entries.firstIndex(where: { $0.dispatchable && $0.request == request })
+
+===== 08-late-reply =====
+function: outboxLateReply
+case: 08-late-reply
+mutated blob: 7243089c19c0a94b9c150e0568fd43475de5c08c  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxLateReply
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxFaultTests.swift:204 Expectation failed: #expect(try await paused.value == 0)
+green exit: 0
+green count: 1
+green: outboxLateReply passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..7243089c19c0a94b9c150e0568fd43475de5c08c 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -168,3 +168,3 @@
+         guard !Task.isCancelled, disk.eligible(request.scope, for: account),
+-          let index = disk.entries.firstIndex(where: { $0.dispatchable && $0.request == request })
++          let index = disk.entries.firstIndex(where: { $0.dispatchable && $0.request?.key == request.key })
+         else { return nil }
+
+===== 09-rating-link =====
+function: outboxRatingRestart
+case: 09-rating-link
+mutated blob: a701c226e21d70ea6e939fb73c57bf13d0e156ec  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRatingRestart
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxTests.swift:207 Expectation failed: #expect(rating.action == .rating(stars: 4, obstruction: true, reference: "verified-" + shot.uuidString))
+green exit: 0
+green count: 1
+green: outboxRatingRestart passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..a701c226e21d70ea6e939fb73c57bf13d0e156ec 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -176,3 +176,3 @@
+             for i in next.indices where next[i].group == request.id && next[i].scope == request.scope {
+-              next[i].attach(reference)
++              next[i].attach("wrong")
+             }
+
+===== 10-missing-reference =====
+function: outboxRatingRestart
+case: 10-missing-reference
+mutated blob: 51b42c3552bf2f5d5655dc871c51f2073e9de079  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRatingRestart
+red exit: 1
+red count: 1
+red issues: 5
+red: OutboxTests.swift:200 Expectation failed: #expect(try await box.drain() == 0)
+green exit: 0
+green count: 1
+green: outboxRatingRestart passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..51b42c3552bf2f5d5655dc871c51f2073e9de079 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -174,3 +174,3 @@
+           if case .shoot = request.action {
+-            guard let reference, !reference.isEmpty else { return nil }
++            let reference = reference ?? "fabricated"
+             for i in next.indices where next[i].group == request.id && next[i].scope == request.scope {
+
+===== 11-rejected-folder =====
+function: outboxRejection
+case: 11-rejected-folder
+mutated blob: a2e3c163f6307f991330b161dba76d2175a6792d  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRejection
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxTests.swift:232 Expectation failed: #expect(counts.rejected == 1)
+green exit: 0
+green count: 1
+green: outboxRejection passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..a2e3c163f6307f991330b161dba76d2175a6792d 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -183,3 +183,3 @@
+         case .rejected(request.id, request.scope):
+-          next[index].rejected = true
++          next.remove(at: index)
+           try disk.replace(next)
+
+===== 12-reference-before-removal =====
+function: outboxReferenceStops
+case: 12-reference-before-removal
+mutated blob: 925aa376f77ab64857eac8e53e92582c5f110ccf  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReferenceStops
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxFaultTests.swift:60 Expectation failed: #expect(linked.dispatchable)
+green exit: 0
+green count: 1
+green: outboxReferenceStops passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..925aa376f77ab64857eac8e53e92582c5f110ccf 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -157,2 +157,3 @@
+   private func apply(_ change: Change, replaying: Bool = false) throws {
++    for address in change.removals { try remove(address.path()) }
+     for entry in change.writes where !deleted(entry.scope) {
+@@ -166,3 +167,2 @@
+     }
+-    for address in change.removals { try remove(address.path()) }
+     if try files.exists(journal) { try remove(journal) }
+
+===== 13-restart-journal =====
+function: outboxReferenceStops
+case: 13-restart-journal
+mutated blob: 524d204d8a882de9c37813cd0835caaf7a9f5e52  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReferenceStops
+red exit: 1
+red count: 1
+red issues: 6
+red: OutboxFaultTests.swift:65 Expectation failed: #expect(pending.count == (step == 0 ? 2 : 1))
+green exit: 0
+green count: 1
+green: outboxReferenceStops passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..524d204d8a882de9c37813cd0835caaf7a9f5e52 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -42,3 +42,3 @@
+     if try files.exists(journal) {
+-      try replay(JSONDecoder().decode(Change.self, from: files.read(journal)))
++      try remove(journal)
+     }
+
+===== 14-renewed-activation =====
+function: outboxRenewedSession
+case: 14-renewed-activation
+mutated blob: 0cf661893f5e924984e9914d0939179c4f456dce  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7aac8b95fa753ab32e89455e4d8f7c7b4443e092  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRenewedSession
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:299 Expectation failed: await #expect(throws: OutboxFailure.inactive) { try await old.drain() }
+green exit: 0
+green count: 1
+green: outboxRenewedSession passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7aac8b95fa753ab32e89455e4d8f7c7b4443e092..0cf661893f5e924984e9914d0939179c4f456dce 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2454,3 +2454,3 @@
+     guard let account = session.accountID, let profile = session.profileID,
+-      owns(session.token), state.accountID == account, state.profileID == profile
++      owns(state.token), state.accountID == account, state.profileID == profile
+     else { throw OutboxFailure.inactive }
+
+===== 15-authorized-source =====
+function: outboxSourceAdmission
+case: 15-authorized-source
+mutated blob: b4513237e9fda30b1aa866bb8d0e0182ca206cd5  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxSourceAdmission
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxTests.swift:247 Expectation failed: await #expect(throws: OutboxFailure.invalid) {
+green exit: 0
+green count: 1
+green: outboxSourceAdmission passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..b4513237e9fda30b1aa866bb8d0e0182ca206cd5 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -73,3 +73,3 @@
+       else { throw OutboxFailure.inactive }
+-      guard source.valid, dedupeKey?.isEmpty != true else { throw OutboxFailure.invalid }
++      guard dedupeKey?.isEmpty != true else { throw OutboxFailure.invalid }
+       let id = UUID()
+
+===== 16-held-count =====
+function: outboxBudget
+case: 16-held-count
+mutated blob: 57d3a654256dc7760e669558d6f5ae6a706e1acb  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxBudget
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxRetentionTests.swift:159 Expectation failed: #expect(!remaining.contains { $0.group == oldest })
+green exit: 0
+green count: 1
+green: outboxBudget passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..57d3a654256dc7760e669558d6f5ae6a706e1acb 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -120,3 +120,3 @@
+     var evicted = Set<UUID>()
+-    for group in groups where count > budget.count || bytes > budget.bytes {
++    for group in groups where bytes > budget.bytes {
+       let id = group[0].group
+
+===== 17-held-bytes =====
+function: outboxBudget
+case: 17-held-bytes
+mutated blob: 3f9e6f42a0e27036bcf8a03ec21adff92cb9e0f2  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxBudget
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxRetentionTests.swift:159 Expectation failed: #expect(!remaining.contains { $0.group == oldest })
+green exit: 0
+green count: 1
+green: outboxBudget passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..3f9e6f42a0e27036bcf8a03ec21adff92cb9e0f2 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -120,3 +120,3 @@
+     var evicted = Set<UUID>()
+-    for group in groups where count > budget.count || bytes > budget.bytes {
++    for group in groups where count > budget.count {
+       let id = group[0].group
+
+===== 18-deadline =====
+function: outboxExpiry
+case: 18-deadline
+mutated blob: 9049e0d8f980d0b0d530c89e503ddf573e12f890  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter 'outboxExpiry\('
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:56 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxExpiry passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..9049e0d8f980d0b0d530c89e503ddf573e12f890 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -25,3 +25,3 @@
+     case .ordinary, .noAdvance: return false
+-    case .until(let deadline): return deadline <= now
++    case .until(let deadline): return deadline < now
+     case .quarantine:
+
+===== 19-first-advance =====
+function: outboxExpiry
+case: 19-first-advance
+mutated blob: 7adebd91a2f7824e64cd868d249349e22181657f  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter 'outboxExpiry\('
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:56 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxExpiry passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..7adebd91a2f7824e64cd868d249349e22181657f 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -35,3 +35,3 @@
+   mutating func limit(to deadline: Date) {
+-    if case .until(let old) = hold, old <= deadline { return }
++    if case .until(let old) = hold, old == deadline { return }
+     hold = .until(deadline)
+
+===== 20-quarantine =====
+function: outboxQuarantine
+case: 20-quarantine
+mutated blob: f81513594d7f3b38551639cc5d8bff99701c2d88  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxQuarantine
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxRetentionTests.swift:85 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxQuarantine passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..f81513594d7f3b38551639cc5d8bff99701c2d88 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -30,3 +30,3 @@
+       else { return true }
+-      return firstEnqueue.addingTimeInterval(24 * 3600) <= now
++      return firstEnqueue.addingTimeInterval(25 * 3600) <= now
+     }
+
+===== 21-no-advance =====
+function: outboxNoAdvance
+case: 21-no-advance
+mutated blob: b057552ab7d6ed60e33cd511b83f40e2a8810823  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxNoAdvance
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:105 Expectation failed: #expect(try outboxRecords(disk).count == 2)
+green exit: 0
+green count: 1
+green: outboxNoAdvance passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..b057552ab7d6ed60e33cd511b83f40e2a8810823 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -86,3 +86,3 @@
+         if case .until = next[i].hold { continue }
+-        next[i].hold = .noAdvance
++        next[i].hold = .ordinary
+       case nil:
+
+===== 22-contribution-removal =====
+function: outboxRedaction
+case: 22-contribution-removal
+mutated blob: c6e5127f69eacd5bd7411af79d779957a516566d  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRedaction
+red exit: 1
+red count: 1
+red issues: 10
+red: OutboxFaultTests.swift:169 Expectation failed: #expect(rows.filter { $0.request != nil }.map(\.id) == [independent])
+green exit: 0
+green count: 1
+green: outboxRedaction passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..c6e5127f69eacd5bd7411af79d779957a516566d 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -46,3 +46,3 @@
+     case .catalogue: return false
+-    case .contributions(let ids): return !ids.isDisjoint(with: contributions)
++    case .contributions(let ids): return false
+     case .unresolved: return !contributions.isEmpty
+
+===== 23-public-reference-removal =====
+function: outboxRedaction
+case: 23-public-reference-removal
+mutated blob: 8775c5bc5d50d6b411c6d1a29d3a395e5d4cc68c  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRedaction
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxFaultTests.swift:169 Expectation failed: #expect(rows.filter { $0.request != nil }.map(\.id) == [independent])
+green exit: 0
+green count: 1
+green: outboxRedaction passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..8775c5bc5d50d6b411c6d1a29d3a395e5d4cc68c 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -41,3 +41,3 @@
+     guard let request else { return false }
+-    if case .rating(_, _, let reference?) = request.action, references.contains(reference) {
++    if case .rating(_, _, let reference?) = request.action, references.contains(reference) && request.source != .catalogue {
+       return true
+
+===== 24-confirmed-account =====
+function: outboxConfirmedErasure
+case: 24-confirmed-account
+mutated blob: 8cd83c17f60dde8ce8dce00299761902d90fff7a  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxConfirmedErasure
+red exit: 1
+red count: 1
+red issues: 5
+red: OutboxFaultTests.swift:123 Expectation failed: await #expect(throws: StoreFailure.io("interrupted")) { try await Outbox.erase(erase, store: disk.store) }
+green exit: 0
+green count: 1
+green: outboxConfirmedErasure passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..8cd83c17f60dde8ce8dce00299761902d90fff7a 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -35,3 +35,3 @@
+       case .account(let owner):
+-        erased.insert(AccountLayout.pathToken("account:" + AccountLayout.encode(owner.rawValue)))
++        erased.insert(AccountLayout.pathToken("skipped:" + AccountLayout.encode(owner.rawValue)))
+       case .profile(let profile):
+
+===== 25-confirmed-profile =====
+function: outboxConfirmedErasure
+case: 25-confirmed-profile
+mutated blob: b2e77d73e8d09a8c70005dbebdf68357922f5888  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxConfirmedErasure
+red exit: 1
+red count: 1
+red issues: 5
+red: OutboxFaultTests.swift:123 Expectation failed: await #expect(throws: StoreFailure.io("interrupted")) { try await Outbox.erase(erase, store: disk.store) }
+green exit: 0
+green count: 1
+green: outboxConfirmedErasure passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..b2e77d73e8d09a8c70005dbebdf68357922f5888 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -37,3 +37,3 @@
+       case .profile(let profile):
+-        erased.insert(AccountLayout.pathToken("profile:" + profile.rawValue))
++        erased.insert(AccountLayout.pathToken("skipped:" + profile.rawValue))
+       }
+
+===== 26-full-disk =====
+function: outboxNoScratchSpace
+case: 26-full-disk
+mutated blob: 32411a34b24b416d5402de5ca1279e6586b14ff3  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxNoScratchSpace
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxRetentionTests.swift:218 Expectation failed: #expect(admitted != nil)
+green exit: 0
+green count: 1
+green: outboxNoScratchSpace passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..32411a34b24b416d5402de5ca1279e6586b14ff3 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -143,3 +143,3 @@
+     guard first.held else { throw StoreFailure.corrupt }
+-    try files.rename(first.address.path(), to: reclaimPath)
++    try files.write(try files.read(first.address.path()), to: reclaimPath)
+     try finishReclaim(first)
+
+===== 27-interrupted-reclaim =====
+function: outboxReclaimStop
+case: 27-interrupted-reclaim
+mutated blob: 6c39cbb8e30caf18aa532a54ee7669f960889c5e  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 60f033d43f5e1fe3fe5df98edc56dbaabbfa236d  app/OPDKit/Tests/OPDKitTests/OutboxFaultTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReclaimStop
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxFaultTests.swift:227 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxReclaimStop passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..6c39cbb8e30caf18aa532a54ee7669f960889c5e 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -87,3 +87,3 @@
+     }
+-    if try files.exists(reclaimPath) {
++    if try files.exists(reclaimPath) && !files.exists(reclaimPath) {
+       let first = try JSONDecoder().decode(OutboxEntry.self, from: files.read(reclaimPath))
+
+===== 28-backup-timestamp =====
+function: outboxDamagedEnqueueTime
+case: 28-backup-timestamp
+mutated blob: 42e89884fee97fa637e760d8b97e8182ecd24324  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+blob: 47ddb5a4f02aee31872b8ffa9b42718086b34361  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxDamagedEnqueueTime
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:240 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxDamagedEnqueueTime passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+index 47ddb5a4f02aee31872b8ffa9b42718086b34361..42e89884fee97fa637e760d8b97e8182ecd24324 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+@@ -177,3 +177,3 @@
+     // for retention. It must not prevent cleanup of other groups.
+-    firstEnqueue = try? row.decode(Date.self, forKey: .firstEnqueue)
++    firstEnqueue = (try? row.decode(Date.self, forKey: .firstEnqueue)) ?? Date(timeIntervalSince1970: 1700000000)
+     request = try row.decodeIfPresent(OutboxRequest.self, forKey: .request)
+
+===== 29-stable-tie =====
+function: outboxStableEviction
+case: 29-stable-tie
+mutated blob: d3ebf1c8e8e92d4da62354594f68292b9e6b9dd4  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxStableEviction
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:257 Expectation failed: #expect(Set(groups) == [max(a.uuidString, b.uuidString)])
+green exit: 0
+green count: 1
+green: outboxStableEviction passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..d3ebf1c8e8e92d4da62354594f68292b9e6b9dd4 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -136,3 +136,3 @@
+       ($0[0].firstEnqueue ?? .distantPast, $0[0].group.uuidString)
+-        < ($1[0].firstEnqueue ?? .distantPast, $1[0].group.uuidString)
++        > ($1[0].firstEnqueue ?? .distantPast, $1[0].group.uuidString)
+     }
+
+===== 30-omitted-grant =====
+function: outboxGrantLoss
+case: 30-omitted-grant
+mutated blob: 539201cf9e1618f1d9de7d47a1128b1dcedc63fa  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxGrantLoss
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:160 Expectation failed: #expect(try await switched.drain() == 0)
+green exit: 0
+green count: 1
+green: outboxGrantLoss passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..539201cf9e1618f1d9de7d47a1128b1dcedc63fa 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -117,3 +117,3 @@
+   func eligible(_ scope: OutboxScope, for account: String) -> Bool {
+-    scope.account == account && grants[scope.profile] == scope.revision && !deleted(scope)
++    scope.account == account && (grants[scope.profile] ?? scope.revision) == scope.revision && !deleted(scope)
+   }
+
+===== 31-revision-scope =====
+function: outboxSameKey
+case: 31-revision-scope
+mutated blob: 96ac07bb791bf19e8b123b6cf52b917d3ca6fbe9  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxSameKey
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:26 Expectation failed: let held = try #require(outboxRecords(disk).first)
+green exit: 0
+green count: 1
+green: outboxSameKey passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..96ac07bb791bf19e8b123b6cf52b917d3ca6fbe9 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -179,3 +179,3 @@
+           }
+-          next.remove(at: index)
++          next.removeAll { $0.request?.key == request.key }
+           try disk.replace(next)
+
+===== 32-fresh-shoot-id =====
+function: outboxTwoShoots
+case: 32-fresh-shoot-id
+mutated blob: ef161ab0d7beba41e1bea1ca118fe59fb82db532  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxTwoShoots
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxTests.swift:280 Expectation failed: #expect(a != b)
+green exit: 0
+green count: 1
+green: outboxTwoShoots passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..ef161ab0d7beba41e1bea1ca118fe59fb82db532 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -77,3 +77,3 @@
+       switch action {
+-      case .shoot: key = .dedupe(id.uuidString)
++      case .shoot: key = .dedupe("pass")
+       case .rating: throw OutboxFailure.invalid
+
+===== 33-protected-storage =====
+function: outboxProtectBeforeAccess
+case: 33-protected-storage
+mutated blob: ec57578a3dc93d1fd589593e7c109fd951e6ae57  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7aac8b95fa753ab32e89455e4d8f7c7b4443e092  app/OPDKit/Sources/OPDKit/PlanStore.swift
+test blob: 87c3fda410dc201967f317af053df0cea6c17ef1  app/OPDKit/Tests/OPDKitTests/OutboxContractTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxProtectBeforeAccess
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxContractTests.swift:83 Expectation failed: #expect(!touched.withLock { $0 })
+green exit: 0
+green count: 1
+green: outboxProtectBeforeAccess passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7aac8b95fa753ab32e89455e4d8f7c7b4443e092..ec57578a3dc93d1fd589593e7c109fd951e6ae57 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2444,3 +2444,3 @@
+   ) throws -> T {
+-    guard files.protectedStorageAvailable() else { throw OutboxFailure.unavailable }
++    guard files.protectedStorageAvailable() || session != nil else { throw OutboxFailure.unavailable }
+     guard let session else {
+
+===== 34-unverified-revision =====
+function: outboxBinding
+case: 34-unverified-revision
+mutated blob: a0a588b1609f3906b21aeadaf939dcad24031317  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 87c3fda410dc201967f317af053df0cea6c17ef1  app/OPDKit/Tests/OPDKitTests/OutboxContractTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxBinding
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxContractTests.swift:15 Expectation failed: await #expect(throws: OutboxFailure.inactive) {
+green exit: 0
+green count: 1
+green: outboxBinding passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..a0a588b1609f3906b21aeadaf939dcad24031317 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -117,3 +117,3 @@
+   func eligible(_ scope: OutboxScope, for account: String) -> Bool {
+-    scope.account == account && grants[scope.profile] == scope.revision && !deleted(scope)
++    scope.account == account && grants[scope.profile] != nil && !deleted(scope)
+   }
+
+===== 35-held-invalidation =====
+function: outboxHeldInvalidation
+case: 35-held-invalidation
+mutated blob: 11e26060cc328a73546d5f8efb8c854e94361214  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: 87c3fda410dc201967f317af053df0cea6c17ef1  app/OPDKit/Tests/OPDKitTests/OutboxContractTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxHeldInvalidation
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxContractTests.swift:42 Expectation failed: #expect(entries.allSatisfy { $0.request == nil && $0.retained != nil })
+green exit: 0
+green count: 1
+green: outboxHeldInvalidation passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..11e26060cc328a73546d5f8efb8c854e94361214 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -77,3 +77,3 @@
+         next[i].limit(to: first.addingTimeInterval(7 * 86400))
+-        if next[i].affected(contributions: contributions, references: references) {
++        if !entries[i].held && next[i].affected(contributions: contributions, references: references) {
+           redact.insert(next[i].group)
+
+===== 36-group-enqueue =====
+function: outboxFirstEnqueue
+case: 36-group-enqueue
+mutated blob: bdd54e596e9ecca2b5a7b409241923670c279f40  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 87c3fda410dc201967f317af053df0cea6c17ef1  app/OPDKit/Tests/OPDKitTests/OutboxContractTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxFirstEnqueue
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxContractTests.swift:64 Expectation failed: #expect(rating.firstEnqueue == epoch)
+green exit: 0
+green count: 1
+green: outboxFirstEnqueue passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..bdd54e596e9ecca2b5a7b409241923670c279f40 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -111,3 +111,3 @@
+         group = shoot
+-        first = entry.firstEnqueue
++        first = disk.now
+         source = parent.source
+
+===== 37-atomic-write =====
+function: outboxDurableWrite
+case: 37-atomic-write
+mutated blob: 85d6c0a6aaa0e10e05fc6917ead63bad413bb262  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxDurableWrite
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxTests.swift:104 Expectation failed: #expect(observed == expected)
+green exit: 0
+green count: 1
+green: outboxDurableWrite passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..85d6c0a6aaa0e10e05fc6917ead63bad413bb262 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -163,3 +163,3 @@
+       } else {
+-        try files.write(JSONEncoder().encode(entry), to: path)
++        try files.writeInPlace(JSONEncoder().encode(entry), to: path)
+       }
+
+===== 38-future-stamp =====
+function: outboxInvalidTimestamp
+case: 38-future-stamp
+mutated blob: 427da556aca7b51bfacc8d6ad661fd700670ab95  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxInvalidTimestamp
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRetentionTests.swift:132 Expectation failed: #expect(try outboxRecords(disk).isEmpty)
+green exit: 0
+green count: 1
+green: outboxInvalidTimestamp passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..427da556aca7b51bfacc8d6ad661fd700670ab95 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -28,3 +28,3 @@
+       guard let firstEnqueue, firstEnqueue.timeIntervalSince1970.isFinite,
+-        firstEnqueue.timeIntervalSince1970 >= 0, firstEnqueue <= now
++        firstEnqueue.timeIntervalSince1970 >= 0
+       else { return true }
+
+===== 39-expiry-lookup =====
+function: outboxNoAdvance
+case: 39-expiry-lookup
+mutated blob: 3296f16e116eaedcff9209f546213a2cc4eb8372  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: a2737bc5f96ae207030c14fc805fcad5d7dcd871  app/OPDKit/Tests/OPDKitTests/OutboxRetentionTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxNoAdvance
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxRetentionTests.swift:111 Expectation failed: #expect(try outboxRecords(disk).allSatisfy { $0.hold == .until(deadline) })
+green exit: 0
+green count: 1
+green: outboxNoAdvance passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..3296f16e116eaedcff9209f546213a2cc4eb8372 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -82,3 +82,3 @@
+         guard omitted else { throw OutboxFailure.invalid }
+-        next[i].limit(to: deadline)
++        next[i].limit(to: now.addingTimeInterval(7 * 86400))
+       case .noAdvance:
+
+===== 40-replay-key =====
+function: outboxAppendRestart
+case: 40-replay-key
+mutated blob: d5b4a40f90e5d32cc95ad962dd9ba8ddf6c78c40  app/OPDKit/Sources/OPDKit/Outbox.swift
+blob: 706f21d9059f52de8d2c293c3d450b1829e197a6  app/OPDKit/Sources/OPDKit/Outbox.swift
+test blob: 85baec49c3428ff8f0aadee434ceb5a651356d39  app/OPDKit/Tests/OPDKitTests/OutboxTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxAppendRestart
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxTests.swift:52 Expectation failed: #expect(sent.key == .append(id))
+green exit: 0
+green count: 1
+green: outboxAppendRestart passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/Outbox.swift b/app/OPDKit/Sources/OPDKit/Outbox.swift
+index 706f21d9059f52de8d2c293c3d450b1829e197a6..d5b4a40f90e5d32cc95ad962dd9ba8ddf6c78c40 100644
+--- a/app/OPDKit/Sources/OPDKit/Outbox.swift
++++ b/app/OPDKit/Sources/OPDKit/Outbox.swift
+@@ -164,3 +164,3 @@
+       let reply: OutboxReply
+-      do { reply = try await transport.send(request) }
++      do { reply = try await transport.send(OutboxRequest(id: request.id, scope: request.scope, key: .append(UUID()), action: request.action, source: request.source)) }
+       catch { break }
+
+===== 41-expired-full-disk =====
+function: outboxExpiryOnFullDisk
+case: 41-expired-full-disk
+mutated blob: 447b89fd92ed88248c0a6869436b7633b4fad26c  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: 0f52c18883e2df3d13de4e99b48188aae659c9bf  app/OPDKit/Tests/OPDKitTests/OutboxRecoveryTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxExpiryOnFullDisk
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxRecoveryTests.swift:25 Expectation failed: #expect(admitted != nil)
+green exit: 0
+green count: 1
+green: outboxExpiryOnFullDisk passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..447b89fd92ed88248c0a6869436b7633b4fad26c 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -126,3 +126,3 @@
+     }
+-    var removed = expired.union(evicted)
++    var removed = evicted
+     for row in records where removed.remove(row.group) != nil {
+
+===== 42-required-history =====
+function: outboxRequiresHistory
+case: 42-required-history
+mutated blob: 8787081f3c8c1665fa3b9dddb97f62c788009d3e  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+blob: cf415cb1969e514cdd3a3b9c01f78d336c3b2793  app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+test blob: 0f52c18883e2df3d13de4e99b48188aae659c9bf  app/OPDKit/Tests/OPDKitTests/OutboxRecoveryTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxRequiresHistory
+red exit: 1
+red count: 1
+red issues: 1
+red: OutboxRecoveryTests.swift:41 Expectation failed: await #expect(throws: OutboxFailure.invalid) { try await openBox(disk, writer, fresh) }
+green exit: 0
+green count: 1
+green: outboxRequiresHistory passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+index cf415cb1969e514cdd3a3b9c01f78d336c3b2793..8787081f3c8c1665fa3b9dddb97f62c788009d3e 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxRetention.swift
+@@ -91,3 +91,3 @@
+           next[i].hold = .ordinary
+-        } else if let current = grants[scope.profile], next[i].verifiedThrough != current {
++        } else if let current = grants[scope.profile], next[i].verifiedThrough != nil && next[i].verifiedThrough != current {
+           // An expiry-only result never proves that missed invalidations were applied.
+
+===== 43-erase-isolation =====
+function: outboxErasesBeforeUnrelatedDecode
+case: 43-erase-isolation
+mutated blob: dc015ea25c49c9a09a7c0909e35392199b5e7c2f  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: 0f52c18883e2df3d13de4e99b48188aae659c9bf  app/OPDKit/Tests/OPDKitTests/OutboxRecoveryTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxErasesBeforeUnrelatedDecode
+red exit: 1
+red count: 1
+red issues: 3
+red: OutboxRecoveryTests.swift:67 Expectation failed: #expect(erased != nil)
+green exit: 0
+green count: 1
+green: outboxErasesBeforeUnrelatedDecode passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..dc015ea25c49c9a09a7c0909e35392199b5e7c2f 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -76,4 +76,3 @@
+           else {
+-            unreadable = true
+-            continue
++            throw StoreFailure.corrupt
+           }
+
+===== 44-replay-space =====
+function: outboxReplayPressure
+case: 44-replay-space
+mutated blob: 12f7bd43cb5c7b33ea06fe625dc95737974f4810  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: af393a7c453c2f0c2581227f52491a9035b656d6  app/OPDKit/Tests/OPDKitTests/OutboxReplayTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReplayPressure
+red exit: 1
+red count: 1
+red issues: 14
+red: OutboxReplayTests.swift:34 Expectation failed: #expect(saved != nil)
+green exit: 0
+green count: 1
+green: outboxReplayPressure passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..12f7bd43cb5c7b33ea06fe625dc95737974f4810 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -99,3 +99,3 @@
+         return
+-      } catch StoreFailure.io("nospc") {
++      } catch StoreFailure.io("unrelated") {
+         // The pending journal owns its groups until settlement. Reclaiming
+
+===== 45-resume-reclaim =====
+function: outboxReplayPressure
+case: 45-resume-reclaim
+mutated blob: 37ecd08be5e20b766cb8dee5c3682167811c642f  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: af393a7c453c2f0c2581227f52491a9035b656d6  app/OPDKit/Tests/OPDKitTests/OutboxReplayTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReplayPressure
+red exit: 1
+red count: 1
+red issues: 4
+red: OutboxReplayTests.swift:34 Expectation failed: #expect(saved != nil)
+green exit: 0
+green count: 1
+green: outboxReplayPressure passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..37ecd08be5e20b766cb8dee5c3682167811c642f 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -104,3 +104,3 @@
+         guard try scan() else { throw StoreFailure.corrupt }
+-        if resuming { continue }
++        if !resuming && resuming { continue }
+         let removals = Set(change.removals.map(\.id))
+
+===== 46-persisted-receipt =====
+function: outboxReplaySyncedReference
+case: 46-persisted-receipt
+mutated blob: 7ec2c2be689f839787e3ef78daf3e9c760dfdd67  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: af393a7c453c2f0c2581227f52491a9035b656d6  app/OPDKit/Tests/OPDKitTests/OutboxReplayTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReplaySyncedReference
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxReplayTests.swift:65 Expectation failed: #expect(reopened?.count == 1)
+green exit: 0
+green count: 1
+green: outboxReplaySyncedReference passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..7ec2c2be689f839787e3ef78daf3e9c760dfdd67 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -159,3 +159,3 @@
+       let path = try entry.address.path()
+-      if replaying, let bytes = try? files.read(path),
++      if !replaying, let bytes = try? files.read(path),
+         (try? JSONDecoder().decode(OutboxEntry.self, from: bytes)) == entry {
+
+===== 47-journal-ownership =====
+function: outboxReplayProtectsOwner
+case: 47-journal-ownership
+mutated blob: 5052414f518f4a0e25b45b2eb4296cafec17078c  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+blob: ca56679d1e58673eb55dcd60257eafeaadca106b  app/OPDKit/Sources/OPDKit/OutboxStore.swift
+test blob: af393a7c453c2f0c2581227f52491a9035b656d6  app/OPDKit/Tests/OPDKitTests/OutboxReplayTests.swift
+command: swift test --disable-xctest --build-system native -j 2 --filter outboxReplayProtectsOwner
+red exit: 1
+red count: 1
+red issues: 2
+red: OutboxReplayTests.swift:99 Expectation failed: #expect(held.count == 2)
+green exit: 0
+green count: 1
+green: outboxReplayProtectsOwner passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxStore.swift b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+index ca56679d1e58673eb55dcd60257eafeaadca106b..5052414f518f4a0e25b45b2eb4296cafec17078c 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxStore.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxStore.swift
+@@ -108,3 +108,3 @@
+         for row in entries where removals.contains(row.id) { reserved.insert(row.group) }
+-        let groups = orderedHeld(entries.filter { !reserved.contains($0.group) })
++        let groups = orderedHeld(entries)
+         let expired = groups.first { $0.contains { $0.expired(at: now) } }
