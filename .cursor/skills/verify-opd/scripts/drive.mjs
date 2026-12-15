@@ -178,12 +178,14 @@ function selectedSurfaceNames() {
   return surfacesFor(process.env.OPD_VERIFY_SURFACE || 'all');
 }
 
-function viewportOverride() {
-  return parseViewportOverride((process.env.OPD_VERIFY_SURFACE || '').trim(), process.env.OPD_VERIFY_VIEWPORT || '');
+export function driveViewport(features, surface, raw) {
+  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
+    return { width: 820, height: 1180, raw };
+  }
+  return parseViewportOverride(surface, raw);
 }
 
-function specForSurface(spec) {
-  const override = viewportOverride();
+function specForSurface(spec, override) {
   const surface = (process.env.OPD_VERIFY_SURFACE || '').trim();
   if (!override || spec.slug !== surface) return spec;
   return { ...spec, viewport: { width: override.width, height: override.height } };
@@ -851,7 +853,7 @@ async function driveChrome({ baseUrl, evidenceDir, meta, features, home, fixture
   }
 }
 
-async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }) {
+async function driveWebkitSurfaces({ override, baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }) {
   const names = new Set(selectedSurfaceNames());
   const notes = [];
   for (const spec of webkitCatalog().filter((entry) => names.has(entry.slug))) {
@@ -859,8 +861,7 @@ async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home,
     const webkitPid = browser.process?.()?.pid;
     if (webkitPid) trackBrowser(webkitPid);
     try {
-      const override = viewportOverride();
-      const active = specForSurface(spec);
+      const active = specForSurface(spec, override);
       const viewport = deviceViewport(active);
       const overridden = override && spec.slug === (process.env.OPD_VERIFY_SURFACE || '').trim();
       const folder = overridden ? `${spec.slug}-${override.raw}` : spec.slug;
@@ -896,14 +897,14 @@ async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home,
 }
 
 export async function driveFeatures({ baseUrl, evidenceDir, meta, features, fixtureDir, fixtureToken, startOffset }) {
-  viewportOverride();
+  const override = driveViewport(features, (process.env.OPD_VERIFY_SURFACE || '').trim(), (process.env.OPD_VERIFY_VIEWPORT || '').trim());
   mkdirSync(evidenceDir, { recursive: true });
   const home = resolve(evidenceDir, '..');
   const names = new Set(selectedSurfaceNames());
   const notes = [];
   if (names.has('desktop')) notes.push(...await driveChrome({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
   if (webkitCatalog().some((spec) => names.has(spec.slug))) {
-    notes.push(...await driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
+    notes.push(...await driveWebkitSurfaces({ override, baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
   }
   return notes;
 }

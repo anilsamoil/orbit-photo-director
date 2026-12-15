@@ -1,0 +1,80 @@
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob 29784f61c74dccf0d7cf10ad161aeffc62054526
+Mutated blob 1bfa0fc137f0dd7fb64477fb1ae4da33cf5253a3
+Test blob .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs 64e34ff2a9daf836529f767eb28535ed48a83749
+Command node --test '--test-name-pattern=the ISS drive creates the 820 by 1180 iPad viewport' .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs
+Red test .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs > the ISS drive creates the 820 by 1180 iPad viewport
+Assertion .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs:12 assert.deepEqual(selected, { width: 820, height: 1180, raw: size });
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -181,5 +181,5 @@
+ export function driveViewport(features, surface, raw) {
+   if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
+-    return { width: 820, height: 1180, raw };
++    return { width: 821, height: 1180, raw };
+   }
+   return parseViewportOverride(surface, raw);
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob 29784f61c74dccf0d7cf10ad161aeffc62054526
+Mutated blob a482d436a11803f2b4c61d0722bd70ef460caf2e
+Test blob .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs 64e34ff2a9daf836529f767eb28535ed48a83749
+Command node --test '--test-name-pattern=the ISS size remains unavailable to other drives and combined passes' .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs
+Red test .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs > the ISS size remains unavailable to other drives and combined passes
+Assertion .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs:17 assert.throws(() => drive.driveViewport(features, tablet, size), /834x1210 or 1210x834/);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -180,5 +180,5 @@
+ 
+ export function driveViewport(features, surface, raw) {
+-  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
++  if (features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
+     return { width: 820, height: 1180, raw };
+   }
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob 29784f61c74dccf0d7cf10ad161aeffc62054526
+Mutated blob 96dbdbd3f8f1f185914fd24eaed025f09593d1d1
+Test blob .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs 64e34ff2a9daf836529f767eb28535ed48a83749
+Command node --test '--test-name-pattern=the ISS size only extends the intended iPad profile' .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs
+Red test .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs > the ISS size only extends the intended iPad profile
+Assertion .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs:24 assert.throws(() => drive.driveViewport(['iss'], surface, size), /OPD_VERIFY_VIEWPORT requires/);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -180,5 +180,5 @@
+ 
+ export function driveViewport(features, surface, raw) {
+-  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
++  if (features.length === 1 && features[0] === 'iss' && raw === '820x1180') {
+     return { width: 820, height: 1180, raw };
+   }
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob 29784f61c74dccf0d7cf10ad161aeffc62054526
+Mutated blob b3ff4e968249399e1cf2875bea3aeddee9a275a2
+Test blob .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs 64e34ff2a9daf836529f767eb28535ed48a83749
+Command node --test '--test-name-pattern=the ISS size only extends the intended iPad profile' .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs
+Red test .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs > the ISS size only extends the intended iPad profile
+Assertion .cursor/skills/verify-opd/scripts/iss-viewport.test.mjs:26 assert.throws(() => drive.driveViewport(['iss'], tablet, '1180x820'), /834x1210 or 1210x834/);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -180,5 +180,5 @@
+ 
+ export function driveViewport(features, surface, raw) {
+-  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
++  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw) {
+     return { width: 820, height: 1180, raw };
+   }
