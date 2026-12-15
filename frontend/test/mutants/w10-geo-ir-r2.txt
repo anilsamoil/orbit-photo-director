@@ -1,0 +1,337 @@
+W-10 GEO IR integration. Apply each patch separately at the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve all context lines. The recorded hashes are Git blobs.
+
+## 1 Omit validation of initial style raster tiles
+file: frontend/src/map/adapters/maplibre/index.ts
+clean blob: 34df38cc73be0e7972557a1da0b670f555c067c2
+mutated blob: 6611f1d695012c18a2d7f4a943382c60c781e73b
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'refuses raw, duplicate, misbound or malformed templates' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries
+assertion: frontend/test/host-boundary.test.ts:418 expect(() => maplibreStyle({ sources: { [west.sourceId]: raster(tiles) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index 34df38cc73be0e7972557a1da0b670f555c067c2..6611f1d695012c18a2d7f4a943382c60c781e73b 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -92,3 +92,3 @@
+   for (const [id, source] of Object.entries(style.sources)) {
+-    if (source?.type === 'raster') assertRasterTiles(id, source.tiles);
++    if (source?.type === 'raster') continue;
+   }
+## 2 Omit validation when adding a raster source
+file: frontend/src/map/adapters/maplibre/index.ts
+clean blob: 34df38cc73be0e7972557a1da0b670f555c067c2
+mutated blob: c8e8780aac54cc1a5264689219e1e2bcc8ba0fc5
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'refuses raw, duplicate, misbound or malformed templates' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries
+assertion: frontend/test/host-boundary.test.ts:419 expect(() => vendor.addSource(west.sourceId, raster(tiles))).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index 34df38cc73be0e7972557a1da0b670f555c067c2..c8e8780aac54cc1a5264689219e1e2bcc8ba0fc5 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -106,3 +106,3 @@
+ function toVendorSource(id: SourceId, spec: SourceSpec): SourceSpecification {
+-  if (spec.type === 'raster') assertRasterTiles(id, spec.tiles);
++  if (spec.type === 'raster') return spec;
+   return spec;
+## 3 Omit validation when replacing raster tiles
+file: frontend/src/map/adapters/maplibre/index.ts
+clean blob: 34df38cc73be0e7972557a1da0b670f555c067c2
+mutated blob: bdb9607498f8daf4b8a0dabdf9ab724b0faf9dc6
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'refuses raw, duplicate, misbound or malformed templates' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries
+assertion: frontend/test/host-boundary.test.ts:420 expect(() => vendor.setRasterTiles(west.sourceId, tiles)).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index 34df38cc73be0e7972557a1da0b670f555c067c2..bdb9607498f8daf4b8a0dabdf9ab724b0faf9dc6 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -511,3 +511,2 @@
+     setRasterTiles: (id: RasterSourceId, tiles: string[]) => {
+-      assertRasterTiles(id, tiles);
+       const source = map.getSource(id);
+## 4 Use a well-formed frame after it has been replaced
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: a932ab9f477de3a63a61751942e8f2252a16bed8
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'dispatches only the active frame' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > dispatches only the active frame through the registered protocol and forgets removed sources
+assertion: frontend/test/host-boundary.test.ts:439 await expect(read(owned)).rejects.toThrow(/geo-ir/);
+failure: promise resolved "{ data: , cacheControl: null, …(1) }" instead of rejecting
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..a932ab9f477de3a63a61751942e8f2252a16bed8 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -97,3 +97,3 @@
+     const template = canonicalTemplate(named, request.upstream);
+-    if (activeTemplate && activeTemplate(named.sourceId) !== template) throw new Error('inactive geo-ir frame');
++    if (activeTemplate && !activeTemplate(named.sourceId)) throw new Error('inactive geo-ir frame');
+     if (params.url !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
+## 5 Trust a substituted upstream on the correct disk
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 8ac91197abe8c0e4fb5db5f6c0710ef7dc83e9e1
+test blob: d0c6291cb5c0e38693b9aff73e34e2cfd8933974 (frontend/test/geo-ir-tiles.test.ts)
+command: cd frontend && bun run test test/geo-ir-tiles.test.ts -t 'rejects a different product' --reporter=verbose
+red test: test/geo-ir-tiles.test.ts > geo-ir tile protocol > rejects a different product inside a correctly owned request before transport
+assertion: frontend/test/geo-ir-tiles.test.ts:65 await expect(handler({ url }, new AbortController())).rejects.toThrow(/geo-ir/);
+failure: promise resolved "{ data: , cacheControl: null, …(1) }" instead of rejecting
+red: exit 1, 1 failed | 15 skipped (16)
+green after restore: exit 0, 1 passed | 15 skipped (16)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..8ac91197abe8c0e4fb5db5f6c0710ef7dc83e9e1 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -98,3 +98,3 @@
+     if (activeTemplate && activeTemplate(named.sourceId) !== template) throw new Error('inactive geo-ir frame');
+-    if (params.url !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
++    if (!params.url.startsWith('geo-ir://')) {
+       throw new Error('invalid geo-ir request');
+## 6 Permit a duplicate upstream parameter at dispatch
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 3187969712da65850c741c93aca38579810faf6b
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'dispatches only the active frame' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > dispatches only the active frame through the registered protocol and forgets removed sources
+assertion: frontend/test/host-boundary.test.ts:440 await expect(read(replacement + '&u=duplicate')).rejects.toThrow(/geo-ir/);
+failure: promise resolved "{ data: , cacheControl: null, …(1) }" instead of rejecting
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..3187969712da65850c741c93aca38579810faf6b 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -98,3 +98,3 @@
+     if (activeTemplate && activeTemplate(named.sourceId) !== template) throw new Error('inactive geo-ir frame');
+-    if (params.url !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
++    if (params.url.split('&')[0] !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
+       throw new Error('invalid geo-ir request');
+## 7 Allow a filled GEO IR URL on a non-IR source
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 74112fe33a413f281b44adb84d4bcdfe8cfe1284
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'refuses raw, duplicate, misbound or malformed templates' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries
+assertion: frontend/test/host-boundary.test.ts:422 expect(() => vendor.setRasterTiles('carto-dark', [owned.replace('{z}/{x}/{y}', '3/1/4')])).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..74112fe33a413f281b44adb84d4bcdfe8cfe1284 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -32,3 +32,3 @@
+   if (!source) {
+-    if (tiles.some((tile) => /^geo-ir:/i.test(tile))) throw new Error('unexpected geo-ir source');
++    if (tiles.some((tile) => /^geo-ir:/i.test(tile) && tile.includes('{x}'))) throw new Error('unexpected geo-ir source');
+     return assertCatalogueTiles(tiles, 'direct');
+## 8 Allow two templates for the same GEO IR source
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: dab4fc7804c83de9b708445264edc8c69cb269f7
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'refuses raw, duplicate, misbound or malformed templates' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries
+assertion: frontend/test/host-boundary.test.ts:418 expect(() => maplibreStyle({ sources: { [west.sourceId]: raster(tiles) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..dab4fc7804c83de9b708445264edc8c69cb269f7 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -36,3 +36,3 @@
+   const [tile] = tiles;
+-  if (tiles.length !== 1 || !tile) throw new Error('expected one geo-ir template');
++  if (!tile) throw new Error('expected one geo-ir template');
+   const upstream = new URLSearchParams(tile.slice(tile.indexOf('?') + 1)).get('u');
+## 9 Accept an impossible calendar date in a RealEarth stamp
+file: frontend/src/tile-precache.ts
+clean blob: 47d3824a9ce0d6a0003857c8c020ed4f415cf1ce
+mutated blob: b9a971afc06266d65324b7e1525caf0e6c59f9ac
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'admits all five owned products' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > admits all five owned products through style, add and replacement
+assertion: frontend/test/host-boundary.test.ts:403 expect(realEarthStampToIso('20260230.120000')).toBeNull();
+failure: expected '2026-02-30T12:00:00Z' to be null
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index 47d3824a9ce0d6a0003857c8c020ed4f415cf1ce..b9a971afc06266d65324b7e1525caf0e6c59f9ac 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -297,3 +297,3 @@
+   const ms = Date.parse(iso);
+-  return Number.isFinite(ms) && new Date(ms).toISOString() === iso.replace('Z', '.000Z') ? iso : null;
++  return Number.isFinite(ms) ? iso : null;
+ }
+## 10 Discard minutes when pinning a RealEarth frame
+file: frontend/src/tile-precache.ts
+clean blob: 47d3824a9ce0d6a0003857c8c020ed4f415cf1ce
+mutated blob: 58d7c7269809ac18b3ce698ce32e7f0bb667c5e8
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'admits all five owned products' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > admits all five owned products through style, add and replacement
+assertion: frontend/test/host-boundary.test.ts:401 expect(geoIRTileUrl(met11, frame)).toContain('products=Met11-SEVIRI-FD-BAND09-enh_20260504_114000&x={x}&y={y}&z={z}');
+failure: expected 'https://realearth.ssec.wisc.edu/api/i…' to contain 'products=Met11-SEVIRI-FD-BAND09-enh_2…'
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index 47d3824a9ce0d6a0003857c8c020ed4f415cf1ce..58d7c7269809ac18b3ce698ce32e7f0bb667c5e8 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -308,3 +308,3 @@
+     'realearth-geo-ir',
+-    tileTemplate('realearth-geo-ir').replaceAll('{product}', product).replaceAll('{stamp}', stamp),
++    tileTemplate('realearth-geo-ir').replaceAll('{product}', product).replaceAll('{stamp}', stamp.slice(0, 11) + '0000'),
+   );
+## 11 Allow requests past the imagery zoom ceiling
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 03cc033c676d0a1de08360c023645a472ce44833
+test blob: d0c6291cb5c0e38693b9aff73e34e2cfd8933974 (frontend/test/geo-ir-tiles.test.ts)
+command: cd frontend && bun run test test/geo-ir-tiles.test.ts -t 'rejects a zoom above 6' --reporter=verbose
+red test: test/geo-ir-tiles.test.ts > geo-ir tile protocol > rejects a zoom above 6 before ownership
+assertion: frontend/test/geo-ir-tiles.test.ts:148 await expect(pending).rejects.toThrow('missing its source or upstream');
+failure: expected [Function] to throw error including 'missing its source or upstream' but got 'geo-ir tile is outside the disk'
+red: exit 1, 1 failed | 15 skipped (16)
+green after restore: exit 0, 1 passed | 15 skipped (16)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..03cc033c676d0a1de08360c023645a472ce44833 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -62,3 +62,3 @@
+   if (!sourceId || z === null || x === null || y === null) return null;
+-  if (z > GIBS_GEO_IR_MAX_ZOOM) return null;
++  if (z > GIBS_GEO_IR_MAX_ZOOM + 1) return null;
+   const n = 2 ** z;
+## 12 Load a tile for a removed source
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 724d0923db39a416a25e8af17c9d598fbe2fa8ae
+test blob: 32b0798a7388224d46bcbffbd985fdcf1272718e (frontend/test/host-boundary.test.ts)
+command: cd frontend && bun run test test/host-boundary.test.ts -t 'dispatches only the active frame' --reporter=verbose
+red test: test/host-boundary.test.ts > GEO IR catalogue and active source > dispatches only the active frame through the registered protocol and forgets removed sources
+assertion: frontend/test/host-boundary.test.ts:445 await expect(read(replacement)).rejects.toThrow(/geo-ir/);
+failure: promise resolved "{ data: , cacheControl: null, …(1) }" instead of rejecting
+red: exit 1, 1 failed | 22 skipped (23)
+green after restore: exit 0, 1 passed | 22 skipped (23)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..724d0923db39a416a25e8af17c9d598fbe2fa8ae 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -97,3 +97,3 @@
+     const template = canonicalTemplate(named, request.upstream);
+-    if (activeTemplate && activeTemplate(named.sourceId) !== template) throw new Error('inactive geo-ir frame');
++    if (activeTemplate && (activeTemplate(named.sourceId) ?? template) !== template) throw new Error('inactive geo-ir frame');
+     if (params.url !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
+## 13 Let satellite templates pose as ordinary rasters
+file: frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+clean blob: b566a65ecf687db57ce812ca55ff9b4f389452fc
+mutated blob: 8b79d093ecc7a80c19ccb1f6d4d1a2d7ed71df31
+test blob: 8f8c934319602bd18b6f1643d99daae1a5f5fb52 (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'requires the ownership protocol' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > requires the ownership protocol for satellite rasters even under a different source name
+assertion: frontend/test/raw-geo-ir.test.ts:25 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed (1)
+green after restore: exit 0, 1 passed (1)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+index b566a65ecf687db57ce812ca55ff9b4f389452fc..8b79d093ecc7a80c19ccb1f6d4d1a2d7ed71df31 100644
+--- a/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
++++ b/frontend/src/map/adapters/maplibre/geo-ir-tiles.ts
+@@ -33,3 +33,3 @@
+     if (tiles.some((tile) => /^geo-ir:/i.test(tile))) throw new Error('unexpected geo-ir source');
+-    return assertCatalogueTiles(tiles, 'direct');
++    return assertCatalogueTiles(tiles, 'geo-ir');
+   }
+## 14 Allow filled coordinates on unowned satellites
+file: frontend/src/host/tiles.ts
+clean blob: 8e29098d85647b86da9e4e5d9883aec1f9059632
+mutated blob: 5b0bfb98aec3924a6fdf2fa324a798388f9a50b9
+test blob: 8f8c934319602bd18b6f1643d99daae1a5f5fb52 (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'requires the ownership protocol' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > requires the ownership protocol for satellite rasters even under a different source name
+assertion: frontend/test/raw-geo-ir.test.ts:25 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed (1)
+green after restore: exit 0, 1 passed (1)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 8e29098d85647b86da9e4e5d9883aec1f9059632..5b0bfb98aec3924a6fdf2fa324a798388f9a50b9 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -81,3 +81,3 @@
+ const IR_LAYERS = TILE_LAYERS.filter(({ id }) => id === 'gibs-geo-ir' || id === 'realearth-geo-ir')
+-  .map(({ upstream }) => tilePattern(upstream, 'any-tile'));
++  .map(({ upstream }) => tilePattern(upstream, 'template'));
+ 
+## 15 Allow protocol wrappers around unowned IR
+file: frontend/src/host/tiles.ts
+clean blob: 8e29098d85647b86da9e4e5d9883aec1f9059632
+mutated blob: 886711d9c72fb2b847b8b62f7c6949e41da7d179
+test blob: 8f8c934319602bd18b6f1643d99daae1a5f5fb52 (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'requires the ownership protocol' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > requires the ownership protocol for satellite rasters even under a different source name
+assertion: frontend/test/raw-geo-ir.test.ts:25 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw error matching /geo-ir/ but got 'tile template outside the catalogue: …'
+red: exit 1, 1 failed (1)
+green after restore: exit 0, 1 passed (1)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 8e29098d85647b86da9e4e5d9883aec1f9059632..886711d9c72fb2b847b8b62f7c6949e41da7d179 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -91,3 +91,3 @@
+   for (const tile of tiles) {
+-    const raw = withoutVendorScheme(tile);
++    const raw = tile;
+     if (kind === 'direct' && IR_LAYERS.some((pattern) => pattern.test(raw))) {
+## 16 Allow alternate parameters on direct satellite templates
+file: frontend/src/host/tiles.ts
+clean blob: 8e29098d85647b86da9e4e5d9883aec1f9059632
+mutated blob: 00f03add41c15bdb1b3f654dfebb6eb6cc90e5e6
+test blob: 8f8c934319602bd18b6f1643d99daae1a5f5fb52 (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'requires the ownership protocol' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > requires the ownership protocol for satellite rasters even under a different source name
+assertion: frontend/test/raw-geo-ir.test.ts:25 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed (1)
+green after restore: exit 0, 1 passed (1)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index 8e29098d85647b86da9e4e5d9883aec1f9059632..00f03add41c15bdb1b3f654dfebb6eb6cc90e5e6 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -71,3 +71,3 @@
+   }).join('');
+-  return new RegExp(`^${pattern}${mode === 'any-tile' ? '(?:[?&#].*)?' : ''}$`);
++  return new RegExp(`^${pattern}${mode === 'any-tile' ? '' : ''}$`);
+ }

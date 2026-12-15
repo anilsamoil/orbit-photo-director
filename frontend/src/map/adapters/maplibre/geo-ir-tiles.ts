@@ -31,13 +31,13 @@ export function assertRasterTiles(id: string, tiles: readonly string[]): void {
   const source = GEO_IR_SOURCES.find((item) => item.sourceId === id);
   if (!source) {
     if (tiles.some((tile) => /^geo-ir:/i.test(tile))) throw new Error('unexpected geo-ir source');
-    return assertCatalogueTiles(tiles);
+    return assertCatalogueTiles(tiles, 'direct');
   }
   const [tile] = tiles;
   if (tiles.length !== 1 || !tile) throw new Error('expected one geo-ir template');
   const upstream = new URLSearchParams(tile.slice(tile.indexOf('?') + 1)).get('u');
   if (!upstream || tile !== canonicalTemplate(source, upstream)) throw new Error('invalid geo-ir template');
-  assertCatalogueTiles([upstream]);
+  assertCatalogueTiles([upstream], 'geo-ir');
 }
 
 export function fillGeoIRUpstream(template: string, z: string, x: string, y: string): string {

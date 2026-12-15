@@ -60,32 +60,42 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function templateAgrees(template: string, upstream: string): boolean {
-  if (upstream === template) return true;
+function tilePattern(template: string, mode: 'template' | 'any-tile'): RegExp {
   const pattern = template.split(SLOT).map((part, index) => {
     if (index % 2 === 0) return escapeRegExp(part);
-    if (part === 'z' || part === 'x' || part === 'y') return `\\{${part}\\}`;
-    return '[^/&#?{}]+';
+    const slot = `\\{${part}\\}`;
+    if (part === 'z' || part === 'x' || part === 'y') {
+      return mode === 'any-tile' ? `(?:${slot}|-?[0-9]+)` : slot;
+    }
+    return mode === 'any-tile' ? `(?:${slot}|[^/&#?{}]+)` : '[^/&#?{}]+';
   }).join('');
-  return new RegExp(`^${pattern}$`).test(upstream);
+  return new RegExp(`^${pattern}${mode === 'any-tile' ? '(?:[?&#].*)?' : ''}$`);
+}
+
+export function templateAgrees(template: string, upstream: string): boolean {
+  return upstream === template || tilePattern(template, 'template').test(upstream);
 }
 
 const VENDOR_TILE_TOKEN = /\{(?:prefix|z|x|y|ratio|quadkey|bbox-epsg-3857)\}/;
 
-function catalogueBody(tile: string): string {
-  const query = tile.indexOf('?');
-  const search = query === -1 ? '' : tile.slice(query);
-  const bare = query === -1 || VENDOR_TILE_TOKEN.test(search) ? tile : tile.slice(0, query);
-  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(bare);
-  const name = scheme?.[1]?.toLowerCase() ?? '';
-  if (!scheme || name === 'http' || name === 'https') return bare;
-  return bare.slice(scheme[0].length);
+const IR_LAYERS = TILE_LAYERS.filter(({ id }) => id === 'gibs-geo-ir' || id === 'realearth-geo-ir')
+  .map(({ upstream }) => tilePattern(upstream, 'any-tile'));
+
+function withoutVendorScheme(tile: string): string {
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(tile);
+  if (!scheme || /^https?$/i.test(scheme[1] ?? '')) return tile;
+  return tile.slice(scheme[0].length);
 }
 
-export function assertCatalogueTiles(tiles: readonly string[]): void {
+export function assertCatalogueTiles(tiles: readonly string[], kind: 'direct' | 'geo-ir'): void {
   for (const tile of tiles) {
-    if (!VENDOR_TILE_TOKEN.test(tile)) continue;
-    const body = catalogueBody(tile);
+    const raw = withoutVendorScheme(tile);
+    if (kind === 'direct' && IR_LAYERS.some((pattern) => pattern.test(raw))) {
+      throw new Error('geo-ir requires an owned source');
+    }
+    if (!VENDOR_TILE_TOKEN.test(raw)) continue;
+    const query = raw.indexOf('?');
+    const body = query === -1 || VENDOR_TILE_TOKEN.test(raw.slice(query)) ? raw : raw.slice(0, query);
     const known = TILE_LAYERS.some((layer) => layer.upstream === body || templateAgrees(layer.upstream, body));
     if (!known) throw new Error(`tile template outside the catalogue: ${tile}`);
   }
