@@ -1,0 +1,694 @@
+W-20(c) owner and coordinator transitions. Apply each patch separately at the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve all context lines. The recorded hashes are Git blobs.
+
+## 1 Reserve against stale membership
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 2956627481f07d93e45aa8fc0f37e8e7aafec029
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retries discovery' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retries discovery and invalidates earlier handoffs without blocking unrelated profiles
+assertion: worker/test/sharing.test.ts:129 expect(() => gate.reserve(erase(), before)).toThrow('membership changed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..2956627481f07d93e45aa8fc0f37e8e7aafec029 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -163,3 +163,3 @@
+       const index = this.membership();
+-      check(index.version === observedVersion, 'membership changed');
++      check(index.version >= observedVersion, 'membership changed');
+       check(change.id && change.digest, 'missing operation binding');
+## 2 Reuse an old admission after rollback
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 24a6d674396a0ba964c7093af8bb34a611428287
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retries discovery' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retries discovery and invalidates earlier handoffs without blocking unrelated profiles
+assertion: worker/test/sharing.test.ts:139 expect(gate.current(pair)).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..24a6d674396a0ba964c7093af8bb34a611428287 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -121,3 +121,3 @@
+       const state = this.store.get<Reservation>(this.key('scope', scope.id));
+-      return state && !state.retired && !state.queue.length && state.epoch === epoch && same(state.scope, scope);
++      return state && !state.retired && !state.queue.length && same(state.scope, scope);
+     });
+## 3 Index a write during a reservation
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: c9717b9929a98d4f707b5927d7caae585e07931b
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retries discovery' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retries discovery and invalidates earlier handoffs without blocking unrelated profiles
+assertion: worker/test/sharing.test.ts:135 expect(() => gate.indexWrite(pair, 'log')).toThrow('stale admission');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..c9717b9929a98d4f707b5927d7caae585e07931b 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -129,3 +129,3 @@
+       const [actor, destination] = stamps;
+-      check(actor && destination && this.valid(stamps), 'stale admission');
++      check(actor && destination, 'stale admission');
+       const index = this.membership();
+## 4 Accept a reply with a changed digest
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 0c7c513a03956e12447689e81f98577e70967851
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'binds a retry' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > binds a retry and each reply to its operation, phase, realm, epoch and owner
+assertion: worker/test/sharing.test.ts:156 expect(() => gate.acknowledge({ ...ack, digest: 'other' })).toThrow('operation changed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..0c7c513a03956e12447689e81f98577e70967851 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -237,3 +237,3 @@
+       const op = this.operation(id);
+-      check(reply.realm === this.realm && reply.digest === op.change.digest, 'operation changed');
++      check(reply.realm === this.realm, 'operation changed');
+       const task = this.work(id).find(w => w.participant.scope.id === owner);
+## 5 Accept an acknowledgment from a different epoch
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 41cca4f3f6704fb0d6c7a915ed350bb7c5f8e86d
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'binds a retry' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > binds a retry and each reply to its operation, phase, realm, epoch and owner
+assertion: worker/test/sharing.test.ts:159 expect(gate.acknowledge({ ...ack, epoch: 0 })).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..41cca4f3f6704fb0d6c7a915ed350bb7c5f8e86d 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -239,3 +239,3 @@
+       const task = this.work(id).find(w => w.participant.scope.id === owner);
+-      if (!task || phase !== task.phase || reply.epoch !== task.participant.epoch) return false;
++      if (!task || phase !== task.phase) return false;
+       op.replies.push(owner);
+## 6 Change rights on a repeated operation ID
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: a51451009597bb46fad30e785623156803823a61
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'binds a retry' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > binds a retry and each reply to its operation, phase, realm, epoch and owner
+assertion: worker/test/sharing.test.ts:153 expect(() => reserve(changed)).toThrow('operation changed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..a51451009597bb46fad30e785623156803823a61 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -58,3 +58,3 @@
+   return same(a.recipient, b.recipient) && a.expectedGrant === b.expectedGrant &&
+-    (a.action === 'withdraw' || (b.action === 'grant' && a.rights === b.rights));
++    a.action === b.action;
+ }
+## 7 Commit with one owner still unreachable
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 158f0444e4937677a7ee0ecd53d48f39d00b0190
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'waits for an unreachable' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > waits for an unreachable owner and recovers from lost replies and interrupted local commits
+assertion: worker/test/sharing.test.ts:179 expect(gate.phase('g')).toBe('prepare');
+failure: expected 'apply' to be 'prepare' // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..158f0444e4937677a7ee0ecd53d48f39d00b0190 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -241,3 +241,3 @@
+       op.replies.push(owner);
+-      if (op.replies.length === op.participants.length) this.advance(op, phase);
++      if (op.replies.length >= 1) this.advance(op, phase);
+       this.store.put(this.key('operation', id), op);
+## 8 Acknowledge failed settlement
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 6e3bedae51260a18a756cecb0ad1b41ff4ea6792
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'waits for an unreachable' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > waits for an unreachable owner and recovers from lost replies and interrupted local commits
+assertion: worker/test/sharing.test.ts:181 await expect(owner(b).handle(second!, async () => false)).rejects.toThrow('incomplete');
+failure: promise resolved "{ id: 'g', digest: 'g-digest', …(4) }" instead of rejecting
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..6e3bedae51260a18a756cecb0ad1b41ff4ea6792 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -337,3 +337,3 @@
+     if (reply) return reply;
+-    check(await confirm(structuredClone(work)), 'settlement or cleanup incomplete');
++    check(await confirm(structuredClone(work)) || work.phase === 'prepare', 'settlement or cleanup incomplete');
+     return this.store.transactionSync(() => this.transition(work, true))!;
+## 9 Allow rollback after the commit decision
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 388996d5621153b7197fff9cca030450fb2ae0d2
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'waits for an unreachable' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > waits for an unreachable owner and recovers from lost replies and interrupted local commits
+assertion: worker/test/sharing.test.ts:194 expect(() => gate.abort('g', 'g-digest')).toThrow('already committed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..388996d5621153b7197fff9cca030450fb2ae0d2 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -228,3 +228,3 @@
+       if (op.phase === 'rollback' || op.phase === 'aborted') return;
+-      check(op.phase === 'prepare', 'already committed');
++      check(op.phase !== 'committed', 'already committed');
+       this.store.put<Operation>(this.key('operation', id), { ...op, phase: 'rollback', replies: [] });
+## 10 Leave a previously admitted writer unfenced
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 6cf6ab4c654620abdd700336c9c6f76c280957b8
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'checks writer membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > checks writer membership, local revisions and preparation before applying a decision
+assertion: worker/test/sharing.test.ts:217 expect(tasks.map(t => t.participant.scope.id)).toEqual(['a', 'b', 'c']);
+failure: expected [ 'a', 'b' ] to deeply equal [ 'a', 'b', 'c' ]
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..6cf6ab4c654620abdd700336c9c6f76c280957b8 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -195,3 +195,3 @@
+         if (revise.has(link.from)) ids.add(link.to);
+-        if (revise.has(link.to) || (link.to === owner.id && link.kind === 'writer')) ids.add(link.from);
++        if (revise.has(link.to)) ids.add(link.from);
+       }
+## 11 Accept application before preparation
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 12ca52706ecd57f5082754a5dd60ad08ea6a754d
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'checks writer membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > checks writer membership, local revisions and preparation before applying a decision
+assertion: worker/test/sharing.test.ts:219 await expect(deliver({ ...first, phase: 'apply' })).rejects.toThrow('prepare required');
+failure: promise resolved "{ id: 'g', digest: 'g-digest', …(4) }" instead of rejecting
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..12ca52706ecd57f5082754a5dd60ad08ea6a754d 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -385,3 +385,3 @@
+         if (phase === 'apply') {
+-          check(previous === 'prepare', 'prepare required');
++          check(!previous || previous === 'prepare', 'prepare required');
+           this.apply(state, change, participant);
+## 12 Trust the revision from the incoming message over owner state
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 6e02c290f62439bdb9ac67e7d55df2847376daf9
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'checks writer membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > checks writer membership, local revisions and preparation before applying a decision
+assertion: worker/test/sharing.test.ts:222 await expect(stale.handle(first, confirmed)).rejects.toThrow('stale owner');
+failure: promise resolved "{ id: 'g', digest: 'g-digest', …(4) }" instead of rejecting
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..6e02c290f62439bdb9ac67e7d55df2847376daf9 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -364,3 +364,3 @@
+       if (phase !== 'rollback') {
+-        check(!state.retired && same(state.scope, scope), 'stale owner');
++        check(!state.retired, 'stale owner');
+         if (change.owner.id === scope.id) check(same(change.owner, scope), 'stale owner');
+## 13 Clear the whole reservation after only one rollback
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: e20c868443f81ec08817e64b5009b0d8ee1ddc4d
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'records abort before prepare' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > records abort before prepare and rejects a late settlement across rollback
+assertion: worker/test/sharing.test.ts:242 expect(gate.admit([a])).toBeNull();
+failure: expected [ { realm: 'fixture', …(2) } ] to be null
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..e20c868443f81ec08817e64b5009b0d8ee1ddc4d 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -241,3 +241,3 @@
+       op.replies.push(owner);
+-      if (op.replies.length === op.participants.length) this.advance(op, phase);
++      if (phase === 'rollback' || op.replies.length === op.participants.length) this.advance(op, phase);
+       this.store.put(this.key('operation', id), op);
+## 14 Keep a candidate grant link after abort
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 3f1b25c3978c6f2b3428739411c7f61067f9af55
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'records abort before prepare' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > records abort before prepare and rejects a late settlement across rollback
+assertion: worker/test/sharing.test.ts:250 expect(gate.work('erase').map(w => w.participant.scope.id)).toEqual(['a']);
+failure: expected [ 'a', 'b' ] to deeply equal [ 'a' ]
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..3f1b25c3978c6f2b3428739411c7f61067f9af55 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -257,3 +257,3 @@
+       const known = index.links.some(l => !l.candidate && l.kind === 'grant' && l.from === from && l.to === to);
+-      if (phase === 'prepare' && !known) index.links.push({ from, to, kind: 'grant' });
++      if (!known) index.links.push({ from, to, kind: 'grant' });
+       this.update(index);
+## 15 Dispatch a conflicting operation ahead of its predecessor
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 88101a2184423241e880bbbfc7966df4e8cbf619
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'orders conflicting withdrawals' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > orders conflicting withdrawals and grants and never revives an earlier generation
+assertion: worker/test/sharing.test.ts:261 expect(gate.work('conflict')).toEqual([]);
+failure: expected [ { realm: 'fixture', …(3) }, …(1) ] to deeply equal []
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..88101a2184423241e880bbbfc7966df4e8cbf619 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -218,3 +218,3 @@
+     if (phase === 'aborted' || phase === 'committed') return [];
+-    if (participants.some(p => this.scope(p.scope.id).queue[0] !== id)) return [];
++    if (participants.some(p => !this.scope(p.scope.id).queue.includes(id))) return [];
+     return participants.filter(p => !replies.includes(p.scope.id))
+## 16 Accept a stale grant version on a queued change
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: b3fbdf9cb957187f6994934058af09846b84dfb7
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'orders conflicting withdrawals' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > orders conflicting withdrawals and grants and never revives an earlier generation
+assertion: worker/test/sharing.test.ts:266 await expect(deliver(gate.work('conflict')[0]!)).rejects.toThrow('grant changed');
+failure: promise resolved "{ id: 'conflict', …(5) }" instead of rejecting
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..b3fbdf9cb957187f6994934058af09846b84dfb7 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -371,3 +371,3 @@
+           const grant = grantFor(state, change.recipient);
+-          check((grant?.generation ?? 0) === change.expectedGrant, 'grant changed');
++          check((grant?.generation ?? 0) >= change.expectedGrant, 'grant changed');
+           check(change.action === 'grant' || grant?.rights, 'grant absent');
+## 17 Authorize the withdrawn generation after regrant
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: d1c7e77f7108d51d671292f86c784eaf2f77378b
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'orders conflicting withdrawals' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > orders conflicting withdrawals and grants and never revives an earlier generation
+assertion: worker/test/sharing.test.ts:270 expect(owner(a).holds(a, b, 1, 'read')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..d1c7e77f7108d51d671292f86c784eaf2f77378b 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -330,3 +330,3 @@
+     return !state.retired && !state.fence && same(state.scope, owner) &&
+-      grant?.generation === generation && grant.rights === rights;
++      grant !== undefined && grant.generation >= generation && grant.rights === rights;
+   }
+## 18 Forget historical grants on withdrawal
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: d53764331b814fcce5e0d2ebd1db6ede13451033
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retains historical membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retains historical membership and fences inbound grants still awaiting a decision
+assertion: worker/test/sharing.test.ts:289 expect(gate.admit([c])).toBeNull();
+failure: expected [ { realm: 'fixture', …(2) } ] to be null
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..d53764331b814fcce5e0d2ebd1db6ede13451033 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -194,3 +194,3 @@
+       for (const link of index.links) {
+-        if (revise.has(link.from)) ids.add(link.to);
++        if (revise.has(link.from) && link.kind !== 'grant') ids.add(link.to);
+         if (revise.has(link.to) || (link.to === owner.id && link.kind === 'writer')) ids.add(link.from);
+## 19 Omit a grant pending before an erasure
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 9fcbc3df082dac9864c1242576b62a9746a4e909
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retains historical membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retains historical membership and fences inbound grants still awaiting a decision
+assertion: worker/test/sharing.test.ts:291 expect(gate.work('erase').map(w => w.participant.scope.id).sort()).toEqual(['a', 'b', 'c']);
+failure: expected [ 'a', 'c' ] to deeply equal [ 'a', 'b', 'c' ]
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..9fcbc3df082dac9864c1242576b62a9746a4e909 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -195,3 +195,3 @@
+         if (revise.has(link.from)) ids.add(link.to);
+-        if (revise.has(link.to) || (link.to === owner.id && link.kind === 'writer')) ids.add(link.from);
++        if ((revise.has(link.to) && !link.candidate) || (link.to === owner.id && link.kind === 'writer')) ids.add(link.from);
+       }
+## 20 Keep active inbound rights after the recipient retires
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: a747e13dfb34dbe3ed70fbc27e672f21727e0b97
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'retains historical membership' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > retains historical membership and fences inbound grants still awaiting a decision
+assertion: worker/test/sharing.test.ts:293 expect(owner(b).snapshot().grants[0]).toMatchObject({ generation: 2, rights: null });
+failure: expected { recipient: 'a', account: 3, …(3) } to match object { generation: 2, rights: null }
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..a747e13dfb34dbe3ed70fbc27e672f21727e0b97 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -405,3 +405,3 @@
+       for (const grant of state.grants) {
+-        if (grant.rights && (principal || grant.recipient === change.owner.id)) {
++        if (grant.rights && principal) {
+           grant.generation = next(grant.generation);
+## 21 Accept a different cleanup job on a deletion retry
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 577977c58e9ae62b9277f9c20b02083075bb1029
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:319 expect(() => reserve({ ...erase(), job: 'other' })).toThrow('operation changed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..577977c58e9ae62b9277f9c20b02083075bb1029 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -55,3 +55,3 @@
+   if (a.action === 'erase' || b.action === 'erase') {
+-    return a.action === 'erase' && b.action === 'erase' && a.receipt === b.receipt && a.job === b.job;
++    return a.action === 'erase' && b.action === 'erase' && a.receipt === b.receipt;
+   }
+## 22 Reopen after application without cleanup verification
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 8e340feaa81ca448cdc28d2bc9ce863a9ff88b5e
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:324 expect(gate.phase('erase')).toBe('verify');
+failure: expected 'committed' to be 'verify' // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..8e340feaa81ca448cdc28d2bc9ce863a9ff88b5e 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -272,3 +272,3 @@
+     }
+-    if (phase === 'apply' && change.action === 'erase') {
++    if (phase === 'apply' && change.action === 'erase' && !change.job) {
+       op.phase = 'verify';
+## 23 Keep the old revision on surviving data
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: bb1f75484fc437f3ad0c19c85e65d6278d5ffb79
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:340 expect(gate.admit([b])).toBeNull();
+failure: expected [ { realm: 'fixture', …(2) } ] to be null
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..bb1f75484fc437f3ad0c19c85e65d6278d5ffb79 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -266,3 +266,3 @@
+         const state = this.scope(scope.id);
+-        state.scope.revision = next(scope.revision);
++        state.scope.revision = scope.revision;
+         state.retired = scope.id === change.owner.id;
+## 24 Reopen a retired scope after verification
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 43af7397b45fa41a1f3d94966340077399229175
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:342 expect(gate.admit([{ ...a, revision: 9 }])).toBeNull();
+failure: expected [ { realm: 'fixture', …(2) } ] to be null
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..43af7397b45fa41a1f3d94966340077399229175 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -267,3 +267,3 @@
+         state.scope.revision = next(scope.revision);
+-        state.retired = scope.id === change.owner.id;
++        state.retired = false;
+         this.store.put(this.key('scope', scope.id), state);
+## 25 Discard an unrelated surviving grant during erasure
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 81243b4d566e8a2f2f4c73fd363eb0d79c73af30
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:346 expect(owner(b).holds(revised, c, 1, 'read')).toBe(true);
+failure: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..81243b4d566e8a2f2f4c73fd363eb0d79c73af30 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -405,3 +405,3 @@
+       for (const grant of state.grants) {
+-        if (grant.rights && (principal || grant.recipient === change.owner.id)) {
++        if (grant.rights) {
+           grant.generation = next(grant.generation);
+## 26 Rerun acknowledged cleanup after a reply is lost
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: a1ffc45cfd0904fd13fc870131c6a981e9e45b55
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'commits retirement once' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > commits retirement once and waits for verified cleanup of every affected revision
+assertion: worker/test/sharing.test.ts:334 expect(verify).toHaveBeenCalledTimes(1);
+failure: expected "confirmed" to be called 1 times, but got 2 times
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..a1ffc45cfd0904fd13fc870131c6a981e9e45b55 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -354,3 +354,3 @@
+       if (record.reply?.phase === phase) return record.reply;
+-      if (phase === 'verify' && record.verified) return record.verified;
++      if (phase === 'verify' && record.verified && !record.reply) return record.verified;
+     }
+## 27 Treat fixture admissions as valid in production
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: df95457aa6d699bf842e7e60c1958936bb34c3e7
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'rejects foreign and mixed' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > rejects foreign and mixed admission stamps before recording any dependency
+assertion: worker/test/sharing.test.ts:66 expect(production.current(pair)).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..df95457aa6d699bf842e7e60c1958936bb34c3e7 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -119,3 +119,3 @@
+     return stamps.length > 0 && stamps.every(({ realm, scope, epoch }) => {
+-      if (realm !== this.realm) return false;
++      if (realm !== this.realm && !scope.id) return false;
+       const state = this.store.get<Reservation>(this.key('scope', scope.id));
+## 28 Check only the first element of a mixed admission
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 088797a49c4360818f49d2ee6b9dcb44c5543852
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'rejects foreign and mixed' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > rejects foreign and mixed admission stamps before recording any dependency
+assertion: worker/test/sharing.test.ts:66 expect(production.current(pair)).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..088797a49c4360818f49d2ee6b9dcb44c5543852 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -119,3 +119,3 @@
+     return stamps.length > 0 && stamps.every(({ realm, scope, epoch }) => {
+-      if (realm !== this.realm) return false;
++      if (stamps[0]?.realm !== this.realm) return false;
+       const state = this.store.get<Reservation>(this.key('scope', scope.id));
+## 29 Key receipt claims by attempt so the hash can be reassigned
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 823ca2b83aa7ac51321bc1e97f4b6db87b4515db
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'reserves receipt hashes' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > reserves receipt hashes and jobs across owners and keeps both spent after restart
+assertion: worker/test/sharing.test.ts:81 expect(() => reserve({ ...changed, job: 'other-job' })).toThrow('deletion binding claimed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..823ca2b83aa7ac51321bc1e97f4b6db87b4515db 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -142,3 +142,3 @@
+   private claim(change: Erasure, phase: 'reserve' | 'prepare' | 'rollback') {
+-    for (const key of [this.key('receipt', change.receipt), this.key('job', change.job)]) {
++    for (const key of [this.key('receipt', change.id), this.key('job', change.job)]) {
+       const prior = this.store.get<Claim>(key);
+## 30 Key job claims by attempt so the job can be reassigned
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: cb0be8e8c2fde6065fb01ccb51cf558709dfb31b
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'reserves receipt hashes' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > reserves receipt hashes and jobs across owners and keeps both spent after restart
+assertion: worker/test/sharing.test.ts:82 expect(() => reserve({ ...changed, receipt: 'other-receipt' })).toThrow('deletion binding claimed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..cb0be8e8c2fde6065fb01ccb51cf558709dfb31b 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -142,3 +142,3 @@
+   private claim(change: Erasure, phase: 'reserve' | 'prepare' | 'rollback') {
+-    for (const key of [this.key('receipt', change.receipt), this.key('job', change.job)]) {
++    for (const key of [this.key('receipt', change.receipt), this.key('job', change.id)]) {
+       const prior = this.store.get<Claim>(key);
+## 31 Treat a pending receipt as available after interrupted acceptance
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 929da3b9ab38d71a57b95be10813f1ade576d191
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'keeps provisional claims' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > keeps provisional claims through interrupted acceptance until unanimous rollback
+assertion: worker/test/sharing.test.ts:111 expect(() => reserve({ ...retry, job: 'fresh' })).toThrow('deletion binding claimed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..929da3b9ab38d71a57b95be10813f1ade576d191 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -145,3 +145,3 @@
+       if (phase === 'reserve') {
+-        check(!prior, 'deletion binding claimed');
++        check(prior !== 'spent', 'deletion binding claimed');
+         this.store.put<Claim>(key, { pending: change.id });
+## 32 Release both claims on acceptance
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: 9c3dd79e644bf6b2b1ecff330299560ee0be4b5e
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'reserves receipt hashes' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > reserves receipt hashes and jobs across owners and keeps both spent after restart
+assertion: worker/test/sharing.test.ts:81 expect(() => reserve({ ...changed, job: 'other-job' })).toThrow('deletion binding claimed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..9c3dd79e644bf6b2b1ecff330299560ee0be4b5e 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -149,3 +149,3 @@
+         check(prior && prior !== 'spent' && prior.pending === change.id, 'deletion binding changed');
+-        this.store.put<Claim>(key, phase === 'prepare' ? 'spent' : null);
++        this.store.put<Claim>(key, null);
+       }
+## 33 Release the provisional claims on the first rollback reply
+file: worker/src/sharing.ts
+clean blob: dc00de5d8dd0c248dc1475b866e7c153b034a8cb
+mutated blob: ed09de3ff66990436637784ffd352add2352e1d3
+test blob: 214a23f37ecb19605dd07ae2dda7f7ff8ebc0498 (worker/test/sharing.test.ts)
+command: cd worker && bun run test test/sharing.test.ts -t 'keeps provisional claims' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/sharing.test.ts > durable sharing transitions > keeps provisional claims through interrupted acceptance until unanimous rollback
+assertion: worker/test/sharing.test.ts:114 expect(() => reserve({ ...retry, receipt: 'fresh' })).toThrow('deletion binding claimed');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/sharing.ts b/worker/src/sharing.ts
+index dc00de5d8dd0c248dc1475b866e7c153b034a8cb..ed09de3ff66990436637784ffd352add2352e1d3 100644
+--- a/worker/src/sharing.ts
++++ b/worker/src/sharing.ts
+@@ -241,2 +241,3 @@
+       op.replies.push(owner);
++      if (phase === 'rollback' && op.change.action === 'erase') this.claim(op.change, phase);
+       if (op.replies.length === op.participants.length) this.advance(op, phase);
