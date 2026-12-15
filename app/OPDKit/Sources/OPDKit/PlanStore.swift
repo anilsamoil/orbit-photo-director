@@ -2435,3 +2435,33 @@ private struct Cursor {
   }
 
 }
+
+extension PlanStore {
+  /// Check the active installation and all original destinations under the same lock as sign-out.
+  func withOutbox<T: Sendable>(
+    _ session: Activation?,
+    _ body: @Sendable (DirectoryFileRoot, Date, [String: String]) throws -> T
+  ) throws -> T {
+    guard files.protectedStorageAvailable() else { throw OutboxFailure.unavailable }
+    guard let session else {
+      var result: Result<T, Error>?
+      try files.withLock("authorization") {
+        result = Result { try body(files, clock.now(), [:]) }
+      }
+      guard let result else { throw StoreFailure.io("lock") }
+      return try result.get()
+    }
+    guard let account = session.accountID, let profile = session.profileID,
+      owns(session.token), state.accountID == account, state.profileID == profile
+    else { throw OutboxFailure.inactive }
+    return try withAuth(account) {
+      guard case .ready(let auth) = try loadAuth(account),
+        try boundToSession(account, auth: auth),
+        let selected = auth.profiles[profile.rawValue],
+        !selected.removed, selected.revision == state.revision
+      else { throw OutboxFailure.inactive }
+      let grants = auth.profiles.compactMapValues { $0.removed ? nil : $0.revision }
+      return try body(files, clock.now(), grants)
+    }
+  }
+}

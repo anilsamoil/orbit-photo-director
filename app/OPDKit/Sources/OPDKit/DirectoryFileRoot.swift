@@ -400,7 +400,7 @@ private enum FileIO {
     LiveTemps.shared.claim(tempPath, LiveTemps.writer)
     defer { LiveTemps.shared.release(tempPath, LiveTemps.writer) }
     let fd = openat(parent, temporary, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR)
-    if fd < 0 { throw StoreFailure.io(errno == EACCES ? "access" : "create") }
+    if fd < 0 { throw StoreFailure.io(errno == ENOSPC ? "nospc" : errno == EACCES ? "access" : "create") }
     var ok = false
     defer {
       _ = close(fd)
@@ -409,7 +409,7 @@ private enum FileIO {
     try protect(fd, relative, probe)
     try probe.emit(.bytes(relative))
     try writeAll(fd, data, maximumBytes: maximumBytes)
-    if fsync(fd) != 0 { throw StoreFailure.io("fsync") }
+    if fsync(fd) != 0 { throw StoreFailure.io(errno == ENOSPC ? "nospc" : "fsync") }
     try probe.emit(.syncedFile(relative))
     try probe.emit(.beforeRename(relative))
     guard renameat(parent, temporary, parent, name) == 0 else { throw StoreFailure.io("rename") }
@@ -716,7 +716,7 @@ private enum FileIO {
         let count = DarwinOrGlibc.write(fd, base.advanced(by: written), min(raw.count - written, room))
         if count < 0 {
           if errno == EINTR { continue }
-          throw StoreFailure.io("write")
+          throw StoreFailure.io(errno == ENOSPC ? "nospc" : "write")
         }
         if count == 0 { throw StoreFailure.io("write") }
         written += count
