@@ -1,0 +1,49 @@
+W-20 delete challenge. Apply one patch at a time from the repository root. Each patch starts at diff --git and ends before the next ## heading or at EOF. Keep the single spaces in blank context lines. Run the selected test in worker before and after reversing each patch.
+
+## 1. Ignore prior use on delete
+Clean blob worker/src/device-auth.ts 4b34c7b0017fcf96071a61fb730ef520d785f494
+Mutated blob worker/src/device-auth.ts 4c23bc4c1a804f484fd971ec8fafe4e74499ce48
+Test blob worker/test/device-auth.test.ts 46549d75f40c1b1eb0033045e4eefc1097324007
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects reuse of a consumed delete challenge with a fresh signed counter' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects reuse of a consumed delete challenge with a fresh signed counter
+Assertion worker/test/device-auth.test.ts:2342 expect(replay.status).toBe(401);
+Observed 202 instead of 401
+Red exit 1, 1 failed, 65 skipped by the name filter (66 total)
+Restored clean blob 4b34c7b0017fcf96071a61fb730ef520d785f494
+Green exit 0, 1 passed, 65 skipped by the name filter (66 total)
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -830,7 +830,7 @@
+   if (!await verifyP256(device.installation.public_key, message, parsed.signature)) return empty(401);
+   const challengeKey = `${prefix(env)}/challenge/${await sha256Hex(parsed.challenge_id)}`;
+   const consumed = await mutate<ChallengeRow, 'ok' | 'reject'>(env.CALIB, challengeKey, (current) => {
+-    if (!current || current.used || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
++    if (!current || (current.used && purpose !== 'delete') || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
+     if (purpose === 'delete' && current.generation !== device.account.generation) return stop('reject');
+     if (current.device_id !== device.installation.device_id || !constantTimeEqual(current.token_hash, device.tokenHash)) return stop('reject');
+     return store({ ...current, used: true }, 'ok');
+
+## 2. Leave the delete challenge unused
+Clean blob worker/src/device-auth.ts 4b34c7b0017fcf96071a61fb730ef520d785f494
+Mutated blob worker/src/device-auth.ts 179ce227f2775e0a478d908374c1d5989ce2d8c2
+Test blob worker/test/device-auth.test.ts 46549d75f40c1b1eb0033045e4eefc1097324007
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects reuse of a consumed delete challenge with a fresh signed counter' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects reuse of a consumed delete challenge with a fresh signed counter
+Assertion worker/test/device-auth.test.ts:2342 expect(replay.status).toBe(401);
+Observed 202 instead of 401
+Red exit 1, 1 failed, 65 skipped by the name filter (66 total)
+Restored clean blob 4b34c7b0017fcf96071a61fb730ef520d785f494
+Green exit 0, 1 passed, 65 skipped by the name filter (66 total)
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -833,7 +833,7 @@
+     if (!current || current.used || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
+     if (purpose === 'delete' && current.generation !== device.account.generation) return stop('reject');
+     if (current.device_id !== device.installation.device_id || !constantTimeEqual(current.token_hash, device.tokenHash)) return stop('reject');
+-    return store({ ...current, used: true }, 'ok');
++    return store({ ...current, used: purpose !== 'delete' }, 'ok');
+   });
+   if (!consumed.ok) return empty(401);
+   const build = request.headers.get('x-opd-build');
