@@ -60,16 +60,16 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function tilePattern(template: string, mode: 'template' | 'any-tile'): RegExp {
+function tilePattern(template: string, mode: 'template' | 'filled'): RegExp {
   const pattern = template.split(SLOT).map((part, index) => {
     if (index % 2 === 0) return escapeRegExp(part);
     const slot = `\\{${part}\\}`;
     if (part === 'z' || part === 'x' || part === 'y') {
-      return mode === 'any-tile' ? `(?:${slot}|-?[0-9]+)` : slot;
+      return mode === 'filled' ? '-?[0-9]+' : slot;
     }
-    return mode === 'any-tile' ? `(?:${slot}|[^/&#?{}]+)` : '[^/&#?{}]+';
+    return '[^/&#?{}]+';
   }).join('');
-  return new RegExp(`^${pattern}${mode === 'any-tile' ? '(?:[?&#].*)?' : ''}$`);
+  return new RegExp(`^${pattern}$`);
 }
 
 export function templateAgrees(template: string, upstream: string): boolean {
@@ -78,8 +78,12 @@ export function templateAgrees(template: string, upstream: string): boolean {
 
 const VENDOR_TILE_TOKEN = /\{(?:prefix|z|x|y|ratio|quadkey|bbox-epsg-3857)\}/;
 
-const IR_LAYERS = TILE_LAYERS.filter(({ id }) => id === 'gibs-geo-ir' || id === 'realearth-geo-ir')
-  .map(({ upstream }) => tilePattern(upstream, 'any-tile'));
+const RASTER_CATALOGUE = TILE_LAYERS.map(({ id, upstream }) => ({
+  kind: id === 'gibs-geo-ir' || id === 'realearth-geo-ir' ? 'geo-ir' : 'direct',
+  upstream,
+  template: tilePattern(upstream, 'template'),
+  filled: tilePattern(upstream, 'filled'),
+}));
 
 function withoutVendorScheme(tile: string): string {
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(tile);
@@ -90,14 +94,12 @@ function withoutVendorScheme(tile: string): string {
 export function assertCatalogueTiles(tiles: readonly string[], kind: 'direct' | 'geo-ir'): void {
   for (const tile of tiles) {
     const raw = withoutVendorScheme(tile);
-    if (kind === 'direct' && IR_LAYERS.some((pattern) => pattern.test(raw))) {
-      throw new Error('geo-ir requires an owned source');
-    }
-    if (!VENDOR_TILE_TOKEN.test(raw)) continue;
     const query = raw.indexOf('?');
     const body = query === -1 || VENDOR_TILE_TOKEN.test(raw.slice(query)) ? raw : raw.slice(0, query);
-    const known = TILE_LAYERS.some((layer) => layer.upstream === body || templateAgrees(layer.upstream, body));
-    if (!known) throw new Error(`tile template outside the catalogue: ${tile}`);
+    const known = RASTER_CATALOGUE.some((layer) => layer.kind === kind && (
+      layer.upstream === body || layer.template.test(body) || (kind === 'direct' && layer.filled.test(body))
+    ));
+    if (!known) throw new Error('tile template outside the catalogue for this source (direct or geo-ir)');
   }
 }
 

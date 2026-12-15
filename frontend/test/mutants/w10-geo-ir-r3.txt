@@ -1,0 +1,85 @@
+W-10 GEO IR integration. Apply each patch separately at the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve all context lines. The recorded hashes are Git blobs.
+
+## 1 Accept templates regardless of raster kind
+file: frontend/src/host/tiles.ts
+clean blob: a211f8970a853d701c241f27345c399f80fcd37a
+mutated blob: de3cbc8f40d9c4138909c4a9d83342d841e384ad
+test blob: f911ccc08c85cef769996b5da76657998023ff8f (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'requires the ownership protocol' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > requires the ownership protocol for satellite rasters even under a different source name
+assertion: frontend/test/raw-geo-ir.test.ts:25 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 2 skipped (3)
+green after restore: exit 0, 1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index a211f8970a853d701c241f27345c399f80fcd37a..de3cbc8f40d9c4138909c4a9d83342d841e384ad 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -98,3 +98,3 @@
+     const body = query === -1 || VENDOR_TILE_TOKEN.test(raw.slice(query)) ? raw : raw.slice(0, query);
+-    const known = RASTER_CATALOGUE.some((layer) => layer.kind === kind && (
++    const known = RASTER_CATALOGUE.some((layer) => (
+       layer.upstream === body || layer.template.test(body) || (kind === 'direct' && layer.filled.test(body))
+## 2 Skip direct concrete URL validation
+file: frontend/src/host/tiles.ts
+clean blob: a211f8970a853d701c241f27345c399f80fcd37a
+mutated blob: 626f50d5760f1b9cb24ace7f4ef5c30867fd70dc
+test blob: f911ccc08c85cef769996b5da76657998023ff8f (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'rejects equivalent satellite requests' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > rejects equivalent satellite requests after URL normalization or reordering parameters
+assertion: frontend/test/raw-geo-ir.test.ts:43 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).toThrow(/geo-ir/);
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 2 skipped (3)
+green after restore: exit 0, 1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index a211f8970a853d701c241f27345c399f80fcd37a..626f50d5760f1b9cb24ace7f4ef5c30867fd70dc 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -96,2 +96,3 @@
+     const raw = withoutVendorScheme(tile);
++    if (!VENDOR_TILE_TOKEN.test(raw)) continue;
+     const query = raw.indexOf('?');
+## 3 Reject ordinary filled raster coordinates
+file: frontend/src/host/tiles.ts
+clean blob: a211f8970a853d701c241f27345c399f80fcd37a
+mutated blob: 2a1bac688c38ceadd232ec02a8dddc8f76d26b4c
+test blob: f911ccc08c85cef769996b5da76657998023ff8f (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'keeps ordinary raster templates' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > keeps ordinary raster templates, filled tiles and cache-wrapped layers available
+assertion: frontend/test/raw-geo-ir.test.ts:55 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).not.toThrow();
+failure: expected [Function] to not throw an error but 'Error: tile template outside the cata…' was thrown
+red: exit 1, 1 failed | 2 skipped (3)
+green after restore: exit 0, 1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index a211f8970a853d701c241f27345c399f80fcd37a..2a1bac688c38ceadd232ec02a8dddc8f76d26b4c 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -99,3 +99,3 @@
+     const known = RASTER_CATALOGUE.some((layer) => layer.kind === kind && (
+-      layer.upstream === body || layer.template.test(body) || (kind === 'direct' && layer.filled.test(body))
++      layer.upstream === body || layer.template.test(body) || false
+     ));
+## 4 Lose the direct catalogue when a cache wrapper is present
+file: frontend/src/host/tiles.ts
+clean blob: a211f8970a853d701c241f27345c399f80fcd37a
+mutated blob: 7b2131f7127b529553603353885d49593a6f8ce6
+test blob: f911ccc08c85cef769996b5da76657998023ff8f (frontend/test/raw-geo-ir.test.ts)
+command: cd frontend && bun run test test/raw-geo-ir.test.ts -t 'keeps ordinary raster templates' --reporter=verbose
+red test: test/raw-geo-ir.test.ts > keeps ordinary raster templates, filled tiles and cache-wrapped layers available
+assertion: frontend/test/raw-geo-ir.test.ts:55 expect(() => maplibreStyle({ sources: { 'carto-dark': raster(tile) }, layers: [] })).not.toThrow();
+failure: expected [Function] to not throw an error but 'Error: tile template outside the cata…' was thrown
+red: exit 1, 1 failed | 2 skipped (3)
+green after restore: exit 0, 1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/host/tiles.ts b/frontend/src/host/tiles.ts
+index a211f8970a853d701c241f27345c399f80fcd37a..7b2131f7127b529553603353885d49593a6f8ce6 100644
+--- a/frontend/src/host/tiles.ts
++++ b/frontend/src/host/tiles.ts
+@@ -95,3 +95,3 @@
+   for (const tile of tiles) {
+-    const raw = withoutVendorScheme(tile);
++    const raw = tile;
+     const query = raw.indexOf('?');
