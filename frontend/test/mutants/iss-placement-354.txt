@@ -1,0 +1,66 @@
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob ec8f990ad585bb8216d732349d8c9071e2f3925e
+Mutated blob ac3ce7d1276eef397cfc18ea47c28ff978020482
+Test blob .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs 13e5ea0fb1b91e94652d4fd8e735aa68758154ca
+Command node --test '--test-name-pattern=the low zoom candidate sweep samples the settled country placement' .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs
+Red test .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs > the low zoom candidate sweep samples the settled country placement
+Assertion .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs:618 assert.equal(map.style.placement.stale, false);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -7949,7 +7949,7 @@
+           const camera = { center: [${country.lng}, ${country.lat}], zoom };
+           const requestsBefore = planLabelRequests();
+           map.jumpTo(camera);
+-          const waited = await planWaitTiles(map, zoom < 3);
++          const waited = await planWaitTiles(map);
+           const requestsAfter = planLabelRequests();
+           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
+           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob ec8f990ad585bb8216d732349d8c9071e2f3925e
+Mutated blob 8d0b7d9b4639fe48ab6c608cfd983215932556fd
+Test blob .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs 13e5ea0fb1b91e94652d4fd8e735aa68758154ca
+Command node --test '--test-name-pattern=the low zoom candidate after a visibility change sweep samples the settled country placement' .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs
+Red test .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs > the low zoom candidate after a visibility change sweep samples the settled country placement
+Assertion .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs:618 assert.equal(map.style.placement.stale, false);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -7961,7 +7961,7 @@
+           const seen = planCameraMatches(map, camera);
+           const settled = await planCanadaSettled(map);
+           if (settled.changed) {
+-            const repainted = await planWaitTiles(map, zoom < 3);
++            const repainted = await planWaitTiles(map);
+             if (!repainted.tilesOk) return { ok: false, reason: 'placement', zoom, detail: repainted.detail };
+           }
+           const showsSame = settled.showsSame;
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob ec8f990ad585bb8216d732349d8c9071e2f3925e
+Mutated blob 1455c4bd495ece64c69cc52bd94c63d495045b09
+Test blob .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs 13e5ea0fb1b91e94652d4fd8e735aa68758154ca
+Command node --test '--test-name-pattern=the low zoom reference sweep samples the settled country placement' .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs
+Red test .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs > the low zoom reference sweep samples the settled country placement
+Assertion .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs:618 assert.equal(map.style.placement.stale, false);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -8000,7 +8000,7 @@
+           const camera = { center: [${country.lng}, ${country.lat}], zoom };
+           const requestsBefore = planLabelRequests();
+           map.jumpTo(camera);
+-          const waited = await planWaitTiles(map, zoom < 3);
++          const waited = await planWaitTiles(map);
+           const requestsAfter = planLabelRequests();
+           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
+           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
