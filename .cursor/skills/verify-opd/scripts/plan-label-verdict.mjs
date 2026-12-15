@@ -1,3 +1,4 @@
+import { catalogueTileUrl, tileTemplate } from '../../../../frontend/src/host/tiles.ts';
 import { readFileSync } from 'node:fs';
 import { countryLabelCountsScreen, letteringOccluded } from '../../../../frontend/src/map/adapters/maplibre/country-label-size.ts';
 import vm from 'node:vm';
@@ -115,26 +116,8 @@ export function auditRasterLevels(levels) {
   return { ok: true };
 }
 
-function loadTileHelpers() {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
-  const layers = JSON.parse(readFileSync(resolve(root, 'frontend/src/host/tile-layers.json'), 'utf8')).layers;
-  const byId = Object.fromEntries(layers.map((layer) => [layer.id, layer]));
-  const tileTemplate = (id) => {
-    const layer = byId[id];
-    if (!layer) throw new Error(`unknown tile layer ${id}`);
-    return layer.upstream;
-  };
-  const hostTileUrl = (id, upstream) => {
-    if (upstream !== tileTemplate(id) && !String(upstream).startsWith(tileTemplate(id).split('{')[0])) {
-      throw new Error(`tile template for ${id} is outside the catalogue`);
-    }
-    return upstream;
-  };
-  return { tileTemplate, hostTileUrl, catalogueTileUrl: hostTileUrl, hostRequest: async () => new Response('') };
-}
-
 /** Read the production style builder, not a second implementation of its hole-band algorithm. */
-export function loadCountrySymbolLayers() {
+export function loadInsetStyle() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
   const file = resolve(root, 'frontend/src/map/adapters/maplibre/track-inset.ts');
   const require = createRequire(resolve(root, 'frontend/package.json'));
@@ -145,11 +128,20 @@ export function loadCountrySymbolLayers() {
   const context = vm.createContext({ module, exports: module.exports, require: (id) => {
     if (id === './country-raster-levels.json') return loadCountryRasterLevels();
     if (id.endsWith('plan-labels')) return { PLAN_RASTER_NAME_ZOOM: 3, planTier: () => [] };
-    if (id.includes('host/tiles') || id.includes('host/facade')) return loadTileHelpers();
+    if (id.endsWith('/host/tiles')) return { tileTemplate };
+    if (id.endsWith('/host/facade')) return { hostTileUrl: catalogueTileUrl, hostRequest: async () => new Response('') };
     return {};
   } });
   vm.runInContext(compiled, context, { filename: file });
-  return [JSON.parse(JSON.stringify(module.exports.countryLabelLayer()))];
+  return {
+    basemap: [...module.exports.trackInsetBasemapTiles()],
+    labels: [...module.exports.trackInsetLabelTiles()],
+    layers: [JSON.parse(JSON.stringify(module.exports.countryLabelLayer()))],
+  };
+}
+
+export function loadCountrySymbolLayers() {
+  return loadInsetStyle().layers;
 }
 
 function opacityAt(value, zoom) {
