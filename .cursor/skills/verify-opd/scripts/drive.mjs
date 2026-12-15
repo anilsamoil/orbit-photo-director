@@ -7223,7 +7223,11 @@ async function planWaitTiles(map, full) {
   if (tilesOk) {
     const idleStarted = performance.now();
     painted = await settleIdle(map, PLAN_REPAINT_IDLE_MS, () => {
-      if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
+      // Hiding the track and night layers dirties the style after the tiles load.
+      // A queued frame can absorb triggerRepaint. Flush it before the full capture.
+      if (full && typeof map.redraw === 'function' && map.loaded?.() === false && map.areTilesLoaded?.() === true) {
+        map.redraw();
+      } else if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
     }, full);
     repaintMs = Math.round(performance.now() - idleStarted);
     labels = planVisibleTiles(map, 'inset-labels');
