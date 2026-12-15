@@ -4,6 +4,12 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 ## Behavior defects
 
+**GEO IR has no tile-health legend.** The row `IR · <label> · feed unavailable` is only `run.unavailable`: the hold expired or the scan failed. It does not read tile results. Design input if a later change adds tile health: retry and decode facts, wrap-shared attempt keys, and same-frame parent coverage. The removed ledger recorded a failure by reconciling when the view settled. That implementation was rejected. A retry must not clear a failure before the new body is known. A decode failure and an empty body are facts, not successes. Attempt keys must not be shared across world copies. A same-frame parent that this source owns still counts as coverage. Do not read MapLibre's private tile manager.
+
+**An empty GEO IR 200 or 204 is cached as a blank tile, and a corrupt 200 is dropped.** `geo-ir-tiles.ts` returns the body of a 200, including a zero-length body and a body that is not a PNG. MapLibre caches the empty body as a transparent tile and drops a corrupt decode without a legend signal. Pin both before treating either as a healthy frame.
+
+
+
 **The 1 Hz countdown tick overwrites the offline banner.** `rerenderCountdowns` at `main.ts:643` ends with an unconditional `setBanner(bannerWithLaunchesOverlay(bannerFromManifest(...)))`. It ignores `currentlyOffline` and it ignores the tappable "sign in again" banner that `doRefresh` sets when the Access session has expired. Once a manifest exists, either banner survives for at most one second. Pin the offline banner first, then fix.
 
 **Map pin filtering and queue filtering can disagree for a signed-in crew member.** `readActiveDistanceThresholdKm` in `map.ts` resolves the profile with `parseProfileFromURL` only. `main.ts` filters the queue from `currentProfile`, which comes from `resolveAccountProfile`. When those two resolve to different profiles, the map and the queue show different passes for the same operator. The structural work made this visible rather than fixing it: both callers now share one predicate in `pass-filter.ts`, and each still reads its own threshold. `queueDistanceThresholdKm` in `main.ts` is the other half. Deciding which read is correct is a product call.

@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { mercatorCoveringTiles } from './mercator-cover';
+
 import type { LayerId, SourceId } from '../src/map/map-core/catalog';
 import type { LngLat } from '../src/map/map-core/geometry';
 import type { LayerSpec, SourceSpec, Visibility } from '../src/map/map-core/layer-spec';
@@ -25,6 +27,7 @@ export type VendorDouble = VendorMap & {
   cursor: string;
   userGestureActive: boolean;
   cameraMoving: boolean;
+  setZoom(zoom: number): void;
   setUserGesture(active: boolean): void;
   setMoving(active: boolean): void;
   fire<K extends keyof VendorEvents>(event: K, payload: VendorEvents[K]): void;
@@ -108,14 +111,32 @@ export function createVendorDouble(initial: { layers?: LayerSpec[]; sources?: [S
       tilesSetOn.set(id, [...(tilesSetOn.get(id) ?? []), tiles]);
     },
 
+    bounds: () => {
+      const [lng, lat] = camera.center;
+      return { west: lng, south: lat, east: lng, north: lat };
+    },
     center: () => camera.center,
     zoom: () => camera.zoom,
+    rasterCoveringTiles: () => {
+      const [lng, lat] = camera.center;
+      return mercatorCoveringTiles({
+        width: 320,
+        height: 480,
+        lng,
+        lat,
+        zoom: camera.zoom,
+      });
+    },
     bearing: () => camera.bearing,
     moving: () => double.cameraMoving,
     userGesture: () => double.userGestureActive,
     setCenter(at) {
       camera = { ...camera, center: at };
       record('setCenter', at);
+    },
+    setZoom(zoom: number) {
+      camera = { ...camera, zoom };
+      record('setZoom', zoom);
     },
     setBearing(degrees) {
       camera = { ...camera, bearing: degrees };

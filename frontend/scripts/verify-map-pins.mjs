@@ -165,8 +165,8 @@ const MUTATIONS = [
   {
     contract: 'the IR raster ships hidden so no tile is fetched until the operator asks',
     file: MAP,
-    find: "        source: 'geo-ir',\n        layout: { visibility: 'none' },\n        paint: { 'raster-opacity': 0.82 },",
-    replace: "        source: 'geo-ir',\n        layout: { visibility: 'visible' },\n        paint: { 'raster-opacity': 0.82 },",
+    find: "        layout: { visibility: 'none' as const },\n        paint: { 'raster-opacity': 0.82 },",
+    replace: "        layout: { visibility: 'visible' as const },\n        paint: { 'raster-opacity': 0.82 },",
   },
   {
     contract: 'the catalog order is the order renderMap paints',

@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { noteRequest, planBasemapVerdict } from './carto-dark-watch.mjs';
 import { earthAfterResizeReaders } from './earth-after-resize.mjs';
@@ -191,8 +193,49 @@ function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+const CHROME_CANDIDATES = [
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/google-chrome',
+  '/opt/homebrew/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+];
+
+function playwrightChromiumPath() {
+  try {
+    const { chromium } = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'))('playwright');
+    const path = chromium.executablePath();
+    return existsSync(path) ? path : '';
+  } catch {
+    return '';
+  }
+}
+
+export function chromeExecutable() {
+  if (process.env.OPD_VERIFY_CHROME) return process.env.OPD_VERIFY_CHROME;
+  const installed = CHROME_CANDIDATES.find((path) => existsSync(path));
+  if (installed) return installed;
+  const bundled = playwrightChromiumPath();
+  if (bundled) return bundled;
+  return 'google-chrome';
+}
+
 function chromeBin() {
-  return process.env.OPD_VERIFY_CHROME || 'google-chrome';
+  return chromeExecutable();
+}
+
+export async function assignedChromePort(profileDir) {
+  const file = resolve(profileDir, 'DevToolsActivePort');
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    try {
+      const port = Number(readFileSync(file, 'utf8').split(/\s/)[0]);
+      if (Number.isInteger(port) && port > 0) return port;
+    } catch {
+      /* Chrome has not published the port yet */
+    }
+    await sleep(50);
+  }
+  throw new Error(`chrome profile ${profileDir} did not publish DevToolsActivePort`);
 }
 
 async function connectSocket(wsUrl) {
@@ -358,7 +401,7 @@ async function mouseClick(send, x, y, button = 'left') {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 });
 }
 
-async function setViewport(send, width, height, mobile, signal) {
+async function setViewport(send, width, height, mobile, signal, handoff) {
   signal?.throwIfAborted();
   if (FIXED_SURFACE) throw new Error(`fixed-surface drive attempted resize to ${width}x${height}`);
   return send('Emulation.setDeviceMetricsOverride', {
@@ -366,6 +409,7 @@ async function setViewport(send, width, height, mobile, signal) {
     height,
     deviceScaleFactor: 1,
     mobile,
+    handoff,
   }, { signal });
 }
 
@@ -3029,9 +3073,8 @@ async function proveLegendWarning(send, evidenceDir) {
       const dot = button?.querySelector('.map-legend-warning-dot');
       const text = (badge?.textContent || '').trim();
       const live = text.includes('LIVE now (not the scrubbed time)');
-      const down = text.includes('feed unavailable');
       if (!button || !badge) return { pending: 'missing' };
-      if (!live && !down) return { pending: text };
+      if (!live) return { pending: text };
       if (button.getAttribute('aria-expanded') !== 'false') return { error: 'legend open' };
       const badgeRect = badge.getBoundingClientRect();
       if (badgeRect.width !== 0 || badgeRect.height !== 0) return { error: 'imagery visible ' + text };
@@ -3054,8 +3097,9 @@ async function proveLegendWarning(send, evidenceDir) {
       const text = (document.querySelector('.map-imagery-date')?.textContent || '').trim();
       const dot = document.querySelector('.map-legend-warning-dot');
       if (readout !== 'Now' || !dot) return { pending: { readout, text } };
-      const warning = text.includes('LIVE now (not the scrubbed time)') || text.includes('feed unavailable');
-      if (warning) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
+      if (text.includes('LIVE now (not the scrubbed time)')) return { pending: text };
+      const down = text.includes('feed unavailable');
+      if (down) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
       return dot.hasAttribute('hidden') ? { ok: true } : { pending: text };
     })()`,
     'legend warning cleared',
@@ -4692,7 +4736,49 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
   await ensureMapChromeShown(send);
   await shot(send, evidenceDir, name('profile-legend-anil'));
   if (!FIXED_SURFACE && !shotSuffix && viewport && viewport.width === 402 && viewport.height === 874) {
-    await setViewport(send, 874, 402, true);
+    if (process.env.OPD_VERIFY_HANG_MET11 === '1') {
+      console.log('met11 handoff setup');
+      await waitFor(
+      send,
+      `(() => {
+        const follow = document.getElementById('toggle-follow-iss');
+        if (follow?.getAttribute('aria-pressed') === 'true') follow.click();
+        const ir = document.getElementById('toggle-ir');
+        const irOn = ir?.classList.contains('active') || ir?.getAttribute('aria-pressed') === 'true';
+        if (ir && !irOn) ir.click();
+        const map = window.__opdMap;
+        const state = {
+          follow: follow?.getAttribute('aria-pressed') || null,
+          ir: ir?.getAttribute('aria-pressed') || null,
+          lng: null,
+          lat: null,
+          zoom: null,
+          shown: null,
+        };
+        if (!map || typeof map.jumpTo !== 'function' || typeof map.getCenter !== 'function' || typeof map.getLayoutProperty !== 'function') return state;
+        if (follow?.getAttribute('aria-pressed') !== 'false') return state;
+        if (!ir?.classList.contains('active') && ir?.getAttribute('aria-pressed') !== 'true') return state;
+        const center = map.getCenter();
+        state.lng = center ? center.lng : null;
+        state.lat = center ? center.lat : null;
+        state.zoom = typeof map.getZoom === 'function' ? map.getZoom() : null;
+        if (!center || Math.abs(center.lng) > 5 || Math.abs(center.lat) > 5 || state.zoom < 2.5) {
+          map.stop();
+          map.jumpTo({ center: [0, 0], zoom: 3 });
+          return state;
+        }
+        try { state.shown = map.getLayoutProperty('geo-ir-meteosat-0-layer', 'visibility'); } catch (error) { state.shown = String(error); }
+        const template = (map.getStyle?.().sources?.['geo-ir-meteosat-0']?.tiles || []).join(' ');
+        if (state.shown !== 'visible' || !template.includes('Met11-SEVIRI-FD-BAND09-enh_')) return state;
+        return { ok: true, ...state };
+      })()`,
+      'pinned Meteosat-11 is the active source before the profile landscape handoff',
+      20000,
+    );
+    } else {
+      console.log('met11 handoff setup skipped');
+    }
+    await setViewport(send, 874, 402, true, undefined, 'profile-menu-land');
     await proveProfileMenuRoundTrip(send, evidenceDir, { width: 874, height: 402, mobile: true }, 'land');
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
   }
