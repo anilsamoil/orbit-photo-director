@@ -949,4 +949,40 @@ for (const engine of [
       await context.close();
     }
   }, 60_000);
+
+  it('tracks the shot-list border box only while the page is active', async () => {
+    const { context, page } = await contextAt(402, 874);
+    try {
+      await page.evaluate(() => {
+        const bar = document.getElementById('shotlist-bar')!;
+        bar.hidden = false;
+        document.body.classList.add('shotlist-bar-visible');
+      });
+      const heights = () => page.evaluate(() => ({
+        measured: document.getElementById('shotlist-bar')!.getBoundingClientRect().height,
+        recorded: parseFloat(document.body.style.getPropertyValue('--recovery-shotlist-height')),
+      }));
+      await frames(page);
+      const active = await heights();
+      expect(active.measured).toBeGreaterThan(0);
+      expect(active.recorded).toBe(active.measured);
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        document.getElementById('shotlist-bar')!.style.borderTop = '12px solid transparent';
+      });
+      await frames(page);
+      const hidden = await heights();
+      expect(hidden.measured).toBeGreaterThan(active.measured);
+      expect(hidden.recorded).toBe(active.recorded);
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      await frames(page);
+      const restored = await heights();
+      expect(restored.recorded).toBe(restored.measured);
+      await page.evaluate(() => document.getElementById('shotlist-bar')!.style.removeProperty('border-top'));
+      await frames(page);
+      expect(await heights()).toEqual(active);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });

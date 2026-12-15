@@ -72,6 +72,7 @@ const cases = sizes.flatMap(([width, height]) => insetSets.flatMap((insets) => s
 for (const [width, height, banner] of [
   [430, 400, 'actions'], [430, 400, 'long'],
   [430, 399, 'long'], [390, 390, 'long'], [430, 451, 'long'], [430, 521, 'long'], [390, 521, 'long'],
+  [390, 601, 'long'],
 ] as const) {
   cases.push({
     width, height, insets: { top: 24, right: 0, bottom: 34, left: 47 },

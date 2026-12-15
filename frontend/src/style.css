@@ -5101,14 +5101,17 @@ summary:focus-visible {
     flex-wrap: nowrap;
     margin-top: 0;
   }
+}
 
+@media (height > 520px) and (max-width: 719px) {
   body.shotlist-bar-visible:has(#status-banner .banner-actions) .view-map {
-    --map-corner-bottom: max(0px, 4rem + 4px + env(safe-area-inset-bottom, 0px) - var(--map-shotlist-block));
+    --map-corner-bottom: 0px;
   }
 }
 
 @media (max-height: 520px) and (max-width: 719px) {
   body.shotlist-bar-visible:has(#status-banner .banner-actions) .view-map {
+    --map-corner-bottom: calc(var(--map-command-bottom) + 4px);
     --map-recovery-toolbar-block: 52px;
   }
 
