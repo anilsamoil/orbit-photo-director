@@ -5296,6 +5296,7 @@ body.map-slot-dock.map-slot-dock-row #map-pane:not(.map-chrome-hidden):not(.map-
 
 body.map-slot-dock-row .view-map .map-control-dock > .map-controls {
   flex-direction: row;
+  max-width: none;
   flex-wrap: nowrap;
   flex-shrink: 0;
   width: max-content;

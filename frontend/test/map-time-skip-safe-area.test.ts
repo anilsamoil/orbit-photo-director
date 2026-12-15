@@ -72,7 +72,7 @@ const cases = sizes.flatMap(([width, height]) => insetSets.flatMap((insets) => s
 for (const [width, height, banner] of [
   [430, 400, 'actions'], [430, 400, 'long'],
   [430, 399, 'long'], [390, 390, 'long'], [430, 451, 'long'], [430, 521, 'long'], [390, 521, 'long'],
-  [390, 601, 'long'],
+  [390, 601, 'long'], [568, 320, 'long'],
 ] as const) {
   cases.push({
     width, height, insets: { top: 24, right: 0, bottom: 34, left: 47 },
@@ -240,6 +240,39 @@ for (const engine of [
       });
       await page.waitForTimeout(150);
       phase('banner settled');
+      if (showLegend && selectedShot && width === 568 && height === 320) {
+        const readable = await page.locator('#map-legend-panel').evaluate((panel) => {
+          const top = panel.getBoundingClientRect().top + panel.clientTop;
+          const initial = panel.scrollTop;
+          const rows = [...panel.querySelectorAll('.map-legend-item')].map((item) => {
+            const before = item.getBoundingClientRect();
+            panel.scrollTop += before.top - top + (before.height - panel.clientHeight) / 2;
+            const box = item.getBoundingClientRect();
+            return box.height > 0 && box.top >= top && box.bottom <= top + panel.clientHeight;
+          });
+          panel.scrollTop = initial;
+          return rows;
+        });
+        expect(readable).toEqual([true, true, true, true]);
+        for (const id of ['bearing-north', 'bearing-iss', 'toggle-follow-iss']) {
+          expect(await page.locator(`.map-control-dock #${id}`).isVisible(), id).toBe(true);
+        }
+        const covered = await page.locator('.map-control-dock').evaluate((dock) => {
+          const bounds = dock.getBoundingClientRect();
+          const initial = [dock.scrollLeft, dock.scrollTop] as const;
+          const misses = [...dock.querySelectorAll('button')].filter((button) => {
+            if (!button.getClientRects().length) return false;
+            const before = button.getBoundingClientRect();
+            dock.scrollLeft += before.left - bounds.left + (before.width - bounds.width) / 2;
+            dock.scrollTop += before.top - bounds.top + (before.height - bounds.height) / 2;
+            const box = button.getBoundingClientRect();
+            return !button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          });
+          dock.scrollTo(...initial);
+          return misses.map((button) => button.id);
+        });
+        expect(covered).toEqual([]);
+      }
       if (resize) {
         const measurements = await page.evaluate(() => {
           const box = (query: string) => document.querySelector(query)!.getBoundingClientRect().toJSON();

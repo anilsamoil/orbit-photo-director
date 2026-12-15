@@ -601,7 +601,7 @@ export function solveChromeSlots(measure: ChromeMeasure): ChromeSlots {
   if (!time) return withPanels(measure, lane, { time: null, dock: null, legend: null });
   let dock = placeNarrowDock(measure, lane, time);
   let legend = placeNarrowLegend(measure, lane, time, dock);
-  if (!legend && measure.legendOpen && dock.axis === 'row') {
+  if (measure.legendOpen && dock.axis === 'row' && (!legend || legend.h < MIN_LEGEND)) {
     const dockWidth = cross(measure.scrollbar);
     const panel = slot(dock.x + dockWidth + GAP, dock.y, dock.w - dockWidth - GAP, dock.h);
     const obstacles = [measure.show, ...measure.showButtons, measure.zoom, measure.compass, time, measure.hide, measure.legendButton, measure.footer, measure.shotList].filter(present);
