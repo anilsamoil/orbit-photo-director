@@ -412,7 +412,10 @@ for (const engine of engines) describe.skipIf(!existsSync(engine.executablePath)
         }, true);
         return { scrollTop: panel.scrollTop };
       }, [target.selector, latestScrollBefore.toString()] as const);
+      // The third row can already fit. Center it to exercise a real scroll before the tap.
+      await page.locator(target.selector).evaluate((field) => field.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
       await page.locator(target.selector).scrollIntoViewIfNeeded();
+      expect(await page.locator('#satellite-picker-panel').evaluate((panel) => panel.scrollTop)).toBeGreaterThan(before.scrollTop);
       await page.waitForFunction(() => (window as unknown as { __pickerEdge: PickerEdgeState }).__pickerEdge.scrolledAt !== null);
       // Geometry and touchscreen.tap are harness round trips. On a faulting runner
       // those gaps run past the overlay-scrollbar fade, so a 1000ms clock that

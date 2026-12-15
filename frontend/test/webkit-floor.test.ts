@@ -259,7 +259,7 @@ describe('webkit floor', () => {
         : file),
     };
     const verdict = evaluateWebKitReports([report]);
-    expect(verdict.reasons).toContain('test/map-time-skip-safe-area.test.ts passed 0 below minimum 60');
+    expect(verdict.reasons).toContain('test/map-time-skip-safe-area.test.ts passed 0 below minimum 69');
     expect(verdict.reasons).toContain('test/map-satellite-picker-safe-area.test.ts passed 0 below minimum 3');
     expect(runCli(report).status).not.toBe(0);
   });
@@ -368,7 +368,7 @@ describe('webkit floor', () => {
   it('requires the corner-lift WebKit case names, not only the count', () => {
     const file = 'test/map-corner-lift.test.ts';
     expect(BROWSER_FILE_MINIMUMS[file]).toBe(CORNER_LIFT_WEBKIT_CASES.length);
-    expect(CORNER_LIFT_WEBKIT_CASES).toHaveLength(16);
+    expect(CORNER_LIFT_WEBKIT_CASES).toHaveLength(17);
     const source = readFileSync(join(root, file), 'utf8');
     const titles = [...source.matchAll(/^\s*it\('([^']+)'/gm)].map((match) => match[1]);
     expect(titles).toEqual(CORNER_LIFT_WEBKIT_CASES.map((name) => name.replace(/^map corner lift WebKit /, '')));

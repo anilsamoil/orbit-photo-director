@@ -14,7 +14,7 @@ import { hostRequest, installedHost } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
-import { bindMapChrome, syncMapChrome } from './map-chrome';
+import { bindMapChrome, syncMapChrome, updateShotlistBarHeight } from './map-chrome';
 import { bindInsets, type InsetHost } from './insets/host';
 import { bindLegendDisclosure } from './map-legend';
 import { bindLiveReadout } from './live-readout';
@@ -886,10 +886,6 @@ function launchesStaleHours(status: Status | null, nowMs: number): number | unde
 
 let shotlistBarEl: HTMLElement | null = null;
 
-function updateShotlistBarHeight(bar: HTMLElement): void {
-  document.body.style.setProperty('--recovery-shotlist-height', `${bar.getBoundingClientRect().height}px`);
-}
-
 /** Toggle a pass in/out of the shot list, update its remind button(s) in place
  *  (a pass can show in both Queue and Upcoming), and refresh the bar. In-place
  *  update avoids a full re-render that would collapse open thumbnails. */
@@ -942,8 +938,6 @@ function ensureShotlistBar(): HTMLElement {
   });
   bar.append(count, addBtn, clearBtn);
   document.body.appendChild(bar);
-  const recoveryBarObserver = new ResizeObserver(() => updateShotlistBarHeight(bar));
-  recoveryBarObserver.observe(bar);
   shotlistBarEl = bar;
   return bar;
 }

@@ -66,9 +66,20 @@ const states = [
   ...['actions', 'long'].map((banner) => ({ banner, selectedShot: true, legendOpen: true })),
 ];
 const cases = sizes.flatMap(([width, height]) => insetSets.flatMap((insets) => states.filter((state) => !state.legendOpen || width === 568 && height === 320).map((state) => ({
-  width: width!, height: height!, insets, ...state,
+  width: width!, height: height!, insets, ...state, resize: false,
   name: `${width}x${height} B${insets.bottom} ${state.banner}${state.selectedShot ? ' selected shot' : ''}${state.legendOpen ? ' Legend open' : ''}`,
 }))));
+for (const [width, height, banner] of [
+  [430, 400, 'actions'], [430, 400, 'long'],
+  [430, 399, 'long'], [390, 390, 'long'], [430, 451, 'long'], [430, 521, 'long'], [390, 521, 'long'],
+  [390, 601, 'long'], [568, 320, 'long'],
+] as const) {
+  cases.push({
+    width, height, insets: { top: 24, right: 0, bottom: 34, left: 47 },
+    banner, selectedShot: true, legendOpen: true, resize: true,
+    name: `${width}x${height} recovery after resize ${banner === 'long' ? 'long' : 'short'}`,
+  });
+}
 const selectors = ['#time-back-90', '#time-back-45', '#time-now', '#time-fwd-45', '#time-fwd-90'];
 const timeCaseTimeoutMs = 90_000;
 async function waitForMapReady(page: Page): Promise<void> {
@@ -130,11 +141,12 @@ for (const engine of [
   afterAll(async () => { await closeBrowser(session, `time-skip-${engine.name}`); }, 60_000);
 
 
-  it.each(cases)('keeps every time step onscreen and out of the banner at $name [legend=$legendOpen]', async ({ name, width, height, insets, banner, selectedShot, legendOpen }) => {
+  it.each(cases)('keeps every time step onscreen and out of the banner at $name [legend=$legendOpen]', async ({ name, width, height, insets, banner, selectedShot, legendOpen, resize }) => {
     const started = Date.now();
     const phases: { name: string; elapsedMs: number }[] = [];
     const phase = (name: string) => phases.push({ name, elapsedMs: Date.now() - started });
-    const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true, deviceScaleFactor: 3, serviceWorkers: 'block' });
+    const viewport = resize ? { width: 1440, height: 900 } : { width, height };
+    const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 3, serviceWorkers: 'block' });
     try {
       context.setDefaultTimeout(20_000);
       const page = await context.newPage();
@@ -199,8 +211,9 @@ for (const engine of [
         expect(await page.locator('#map-legend-toggle').getAttribute('aria-expanded')).toBe('true');
         expect(await page.locator('#map-legend-panel').isVisible()).toBe(true);
       }
+      if (resize) await page.setViewportSize({ width, height });
       await page.waitForTimeout(250);
-      if (banner !== 'initial') await page.evaluate(({ variant, selectedShot }) => {
+      if (banner !== 'initial') await page.evaluate(({ variant, selectedShot, resize }) => {
         const state = window as unknown as { __timeBannerObserver?: MutationObserver };
         state.__timeBannerObserver?.disconnect();
         const element = document.querySelector('#status-banner')!;
@@ -209,12 +222,86 @@ for (const engine of [
           if (element.className !== 'banner banner-red') element.className = 'banner banner-red';
           if (element.innerHTML !== content) element.innerHTML = content;
         };
+        if (resize) {
+          // A later map event can otherwise mask a collapsed dock on the first paint.
+          const probe = new ResizeObserver(() => {
+            probe.disconnect();
+            const dock = document.querySelector('.map-control-dock')!;
+            dock.setAttribute('data-first-height', String(dock.getBoundingClientRect().height));
+          });
+          probe.observe(document.querySelector('#shotlist-bar')!, { box: 'border-box' });
+        }
         apply();
         state.__timeBannerObserver = new MutationObserver(apply);
         state.__timeBannerObserver.observe(element, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true });
-      }, { variant: banner, selectedShot });
+      }, { variant: banner, selectedShot, resize });
+      if (resize && banner === 'long') await page.locator('.map-imagery-date').evaluate((date) => {
+        date.textContent = Array.from({ length: 40 }, () => 'LIVE now (not the scrubbed time)').join(' ');
+      });
       await page.waitForTimeout(150);
       phase('banner settled');
+      if (showLegend && selectedShot && width === 568 && height === 320) {
+        const readable = await page.locator('#map-legend-panel').evaluate((panel) => {
+          const top = panel.getBoundingClientRect().top + panel.clientTop;
+          const initial = panel.scrollTop;
+          const rows = [...panel.querySelectorAll('.map-legend-item')].map((item) => {
+            const before = item.getBoundingClientRect();
+            panel.scrollTop += before.top - top + (before.height - panel.clientHeight) / 2;
+            const box = item.getBoundingClientRect();
+            return box.height > 0 && box.top >= top && box.bottom <= top + panel.clientHeight;
+          });
+          panel.scrollTop = initial;
+          return rows;
+        });
+        expect(readable).toEqual([true, true, true, true]);
+        for (const id of ['bearing-north', 'bearing-iss', 'toggle-follow-iss']) {
+          expect(await page.locator(`.map-control-dock #${id}`).isVisible(), id).toBe(true);
+        }
+        const covered = await page.locator('.map-control-dock').evaluate((dock) => {
+          const bounds = dock.getBoundingClientRect();
+          const initial = [dock.scrollLeft, dock.scrollTop] as const;
+          const misses = [...dock.querySelectorAll('button')].filter((button) => {
+            if (!button.getClientRects().length) return false;
+            const before = button.getBoundingClientRect();
+            dock.scrollLeft += before.left - bounds.left + (before.width - bounds.width) / 2;
+            dock.scrollTop += before.top - bounds.top + (before.height - bounds.height) / 2;
+            const box = button.getBoundingClientRect();
+            return !button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          });
+          dock.scrollTo(...initial);
+          return misses.map((button) => button.id);
+        });
+        expect(covered).toEqual([]);
+      }
+      if (resize) {
+        const measurements = await page.evaluate(() => {
+          const box = (query: string) => document.querySelector(query)!.getBoundingClientRect().toJSON();
+          return {
+            footer: box('#status-banner'), shots: box('#shotlist-bar'),
+            time: box('.map-controls-time'), dock: box('.map-control-dock'),
+            panel: box('#map-legend-panel'), toolbar: box('.map-toolbar'),
+            legend: box('#map-legend-toggle'), toggle: box('#map-chrome-toggle'),
+            zoom: box('.maplibregl-ctrl-top-left .maplibregl-ctrl-group'),
+          };
+        });
+        expect(measurements.footer.bottom).toBe(measurements.shots.top);
+        const firstHeight = await page.locator('.map-control-dock').getAttribute('data-first-height');
+        expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
+        expect(measurements.dock.height).toBeGreaterThanOrEqual(44);
+        expect(measurements.time.top).toBeGreaterThanOrEqual(insets.top);
+        expect(measurements.panel.height).toBeGreaterThanOrEqual(37);
+        if (banner === 'long') {
+          const dateHeight = await page.locator('.map-imagery-date').evaluate((date) => date.getBoundingClientRect().height);
+          expect(dateHeight).toBeGreaterThan(measurements.panel.height);
+        }
+        const boxes = Object.entries(measurements);
+        for (const [i, [id, box]] of boxes.entries()) {
+          for (const [otherId, other] of boxes.slice(i + 1)) {
+            const overlap = box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top;
+            expect(overlap, `${id} overlaps ${otherId}`).toBe(false);
+          }
+        }
+      }
       const buttons = await Promise.all(selectors.map(async (selector) => ({ selector, ...await geometry(page, selector) })));
       const boxes = await page.evaluate(() => {
         const time = document.querySelector('.map-controls-time')!.getBoundingClientRect();

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { WEBKIT_PASSED_FLOOR } from '../scripts/webkit-floor';
+import { BROWSER_FILE_MINIMUMS, WEBKIT_PASSED_FLOOR } from '../scripts/webkit-floor';
 import {
   SHARD_COUNT,
   UNSHARDED_WEBKIT_CASES,
@@ -95,9 +95,15 @@ describe('frontend shards', () => {
 
   it('keeps the WebKit floor at the current per-file sum', () => {
     expect(UNSHARDED_WEBKIT_CASES).toBe(WEBKIT_PASSED_FLOOR);
-    expect(UNSHARDED_WEBKIT_CASES).toBe(251);
-    expect(() => assertWebKitFloor(251)).not.toThrow();
-    expect(() => assertWebKitFloor(250)).toThrow(/below unsharded count 251/);
+    expect(UNSHARDED_WEBKIT_CASES).toBe(268);
+    expect(() => assertWebKitFloor(268)).not.toThrow();
+    expect(() => assertWebKitFloor(251)).toThrow(/below unsharded count 268/);
+    expect(() => assertWebKitFloor(267)).toThrow(/below unsharded count 268/);
+  });
+
+  it('requires a minimum for every WebKit browser file', () => {
+    const files = discoverTestFiles().filter((file) => importsPlaywrightWebKit(file));
+    expect(Object.keys(BROWSER_FILE_MINIMUMS).sort()).toEqual(files.sort());
   });
 
   it('reads max RSS and rejects exit 137 and 143', () => {
