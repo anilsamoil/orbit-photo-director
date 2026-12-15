@@ -1,0 +1,77 @@
+platform: Linux
+source SHA: e9f190321bf87c3d66d203d733424316efbef321
+
+===== p0-snapshot =====
+edit: artifact hash failure throws noPlan and drops the snapshot
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "reads share one snapshot and a bad hash serves no other generation" recorded an issue at CacheTests.swift:117:9: Expectation failed: an error was expected but none was thrown
+✘ Test "reads share one snapshot and a bad hash serves no other generation" recorded an issue at CacheTests.swift:120:3: Expectation failed: try await opened.store.installedPlan(for: account) == nil
+✘ Test "reads share one snapshot and a bad hash serves no other generation" recorded an issue at CacheTests.swift:121:3: Expectation failed: try await opened.store.profile(account: account, profile: profile) == .notInstalled
+✘ Test "reads share one snapshot and a bad hash serves no other generation" failed after 0.041 seconds with 3 issues.
+✘ Test run with 1 test in 0 suites failed after 0.041 seconds with 3 issues.
+✔ Test run with 1 test in 0 suites passed after 0.025 seconds.
+
+===== p0-floor =====
+edit: a missing or damaged commit has no floor
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "an absent commit is not a damaged commit" recorded an issue at CacheTests.swift:45:3: Expectation failed: try await opened.store.versionFloor(for: account) == nil
+✘ Test "an absent commit is not a damaged commit" recorded an issue at CacheTests.swift:61:3: Expectation failed: try await broken.versionFloor(for: account) == nil
+✘ Test "an absent commit is not a damaged commit" recorded an issue at CacheTests.swift:70:3: Expectation failed: try await partial.versionFloor(for: account) == nil
+✘ Test "an absent commit is not a damaged commit" recorded an issue at CacheTests.swift:74:3: Expectation failed: try await held.sync(.timer) == .installed(older.version, activation: 1)
+✘ Test "an absent commit is not a damaged commit" failed after 0.052 seconds with 4 issues.
+✘ Test run with 1 test in 0 suites failed after 0.052 seconds with 4 issues.
+✔ Test run with 1 test in 0 suites passed after 0.068 seconds.
+
+===== p0-seal-readback =====
+edit: the renamed generation's seal must match the staged bytes
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "the staged seal bytes are the bytes named by the commit" recorded an issue at CacheTests.swift:147:3: Expectation failed: try await engine.sync(.foreground) == .rejected(reason: "unreadable-manifest", updateNeeded: true, activation: 1)
+✘ Test "the staged seal bytes are the bytes named by the commit" recorded an issue at CacheTests.swift:148:3: Expectation failed: try await opened.store.installedPlan(for: account)?.version == first.version
+✘ Test "the staged seal bytes are the bytes named by the commit" failed after 0.037 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.037 seconds with 2 issues.
+✔ Test run with 1 test in 0 suites passed after 0.035 seconds.
+
+===== p0-signout =====
+edit: a failed rename restores the session so sign-in still works
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "a failed sign-out stays signed out after the store is opened again" recorded an issue at PremiseTests.swift:637:3: Expectation failed: try await opened.store.activation().accountID == account
+✘ Test "a failed sign-out stays signed out after the store is opened again" failed after 0.017 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.017 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.019 seconds.
+
+===== p0-fence =====
+edit: a download is rejected when the revision fence moves
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:185:3: Expectation failed: try await attempt.value == .rejected(reason: "stale-revision", updateNeeded: true, activation: 1)
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:186:3: Expectation failed: try await opened.store.installedPlan(for: account) == nil
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:187:3: Expectation failed: try await opened.store.profile(account: account, profile: profile) == .notInstalled
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" failed after 0.028 seconds with 3 issues.
+✘ Test run with 1 test in 0 suites failed after 0.028 seconds with 3 issues.
+✔ Test run with 1 test in 0 suites passed after 0.019 seconds.
+
+===== p0-account-fence =====
+edit: setActiveSession loads only that account's commit fence
+sha: e9f190321bf87c3d66d203d733424316efbef321
+platform: Linux
+red: exit 1 failed=True
+green: exit 0 passed=True
+✘ Test "switching away and back still serves the first account after its pointer is wrong" recorded an issue at PremiseTests.swift:567:3: Expectation failed: (secondFence?[alpha.rawValue] → "") == nil
+✘ Test "switching away and back still serves the first account after its pointer is wrong" failed after 0.030 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.031 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.032 seconds.
+

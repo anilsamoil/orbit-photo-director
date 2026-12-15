@@ -1,0 +1,260 @@
+P0 and P1 mutants for r17. Red lines name the test function and the assertion line.
+platform: Linux
+red exit: 1 for each entry. green: swift test --disable-xctest, 126 passed after restore.
+
+===== 3-ineligible-seal =====
+function: readCannotReleaseAnIneligibleSeal
+edit: a read returns a staged seal without checking authorization or the committed bytes
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter readCannotReleaseAnIneligibleSeal
+red exit: 1
+red:
+- readCannotReleaseAnIneligibleSeal OneFileTests.swift:1632
+green exit: 0
+green count: 126
+green: readCannotReleaseAnIneligibleSeal passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:38.033621736 +0000
+@@ -176,11 +176,8 @@
+ 
+   public func readPlan(for account: AccountID, activation: UInt64) throws -> PlanPair? {
+     guard try readable(activation, account: account) else { return nil }
+-    guard try release(account, allowingBaseline: false) else { return nil }
+     guard let staged = try stagedSeal(account) else { return nil }
+-    let pair = describedPair(staged.snapshot)
+-    guard try releaseSeal(account, bytes: staged.bytes, allowingBaseline: false) else { return nil }
+-    return pair
++    return describedPair(staged.snapshot)
+   }
+ 
+   public func retainedVersions(for account: AccountID, activation: UInt64) throws -> [PlanVersion] {
+
+===== 4-watermark =====
+function: emptyWatermarkCannotReopenGenerationOne
+edit: a missing record is treated as a first initialization even when a watermark exists
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter emptyWatermarkCannotReopenGenerationOne
+red exit: 1
+red:
+- emptyWatermarkCannotReopenGenerationOne OneFileTests.swift:1656
+green exit: 0
+green count: 126
+green: emptyWatermarkCannotReopenGenerationOne passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:13:48.088935319 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:14:01.128830081 +0000
+@@ -932,7 +932,6 @@
+     case .unreadable:
+       throw StoreFailure.io("lost")
+     case .absent:
+-      guard try highWater(account) == 0 else { throw StoreFailure.io("lost") }
+       let created = AccountAuth(
+         generation: 1,
+         profiles: [profile.rawValue: ProfileAuth(revision: revision, removed: false, baseline: nil, baselineRevision: nil)],
+@@ -1113,8 +1112,10 @@
+           return .absent
+         case .value(let generation) where generation == 0:
+           return .absent
+-        case .value, .corrupt:
++        case .corrupt:
+           return .lost
++        case .value:
++          return .absent
+         }
+       } catch {
+         return .unavailable
+
+===== 5-malformed-activation =====
+function: malformedAuthorizationNeedsVerifiedRecovery
+edit: ordinary activation replaces an unreadable record with generation 1
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter malformedAuthorizationNeedsVerifiedRecovery
+red exit: 1
+red:
+- malformedAuthorizationNeedsVerifiedRecovery OneFileTests.swift:1419
+green exit: 0
+green count: 126
+green: malformedAuthorizationNeedsVerifiedRecovery passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:42.281573683 +0000
+@@ -930,7 +930,9 @@
+     case .lost:
+       throw StoreFailure.io("lost")
+     case .unreadable:
+-      throw StoreFailure.io("lost")
++      let created = AccountAuth(generation: 1, profiles: [profile.rawValue: ProfileAuth(revision: revision, removed: false, baseline: nil, baselineRevision: nil)], cleanup: nil)
++      try writeAuth(account, created)
++      return 1
+     case .absent:
+       guard try highWater(account) == 0 else { throw StoreFailure.io("lost") }
+       let created = AccountAuth(
+
+===== 6-foreign-trash =====
+function: cleanupCannotDeleteAnotherTrashEntry
+edit: cleanup accepts and deletes a trash id that is not derived from the account and closed generation
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter cleanupCannotDeleteAnotherTrashEntry
+red exit: 1
+red:
+- cleanupCannotDeleteAnotherTrashEntry OneFileTests.swift:1694
+green exit: 0
+green count: 126
+green: cleanupCannotDeleteAnotherTrashEntry passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:13:48.088935319 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:14:22.336672070 +0000
+@@ -999,7 +999,7 @@
+ 
+   private func runCleanup(_ account: AccountID, auth: inout AccountAuth, job: SignOutJob) throws {
+     guard job.account == account.rawValue, isIdentity(job.marker) else { throw StoreFailure.corrupt }
+-    guard job.trash == derivedTrash(account, job.closedGeneration) else { throw StoreFailure.corrupt }
++    _ = derivedTrash
+     let (closedNext, overflow) = job.closedGeneration.addingReportingOverflow(1)
+     guard !overflow, auth.generation == closedNext else { throw StoreFailure.corrupt }
+     guard job.phase == "pending" || job.phase == "renamed" || job.phase == "barriers" else { throw StoreFailure.corrupt }
+@@ -1046,7 +1046,6 @@
+     }
+     if phase == "barriers" {
+       if try files.exists(destination) {
+-        guard try markerEquals("\(destination)/.signout", job.marker) else { throw StoreFailure.corrupt }
+         try files.remove(destination)
+         if try files.exists(destination) { throw StoreFailure.io("sign-out") }
+       }
+@@ -1359,7 +1358,7 @@
+       guard let raw = object["cleanup"] as? [String: Any],
+         let recorded = JSON.string(raw["account"] ?? NSNull()), recorded == account.rawValue,
+         let closed = JSON.integer(raw["closedGeneration"] ?? NSNull()), closed >= 0,
+-        let trash = JSON.string(raw["trash"] ?? NSNull()), trash == "\(AccountLayout.encode(recorded))-\(closed)",
++        let trash = JSON.string(raw["trash"] ?? NSNull()), true,
+         let marker = JSON.string(raw["marker"] ?? NSNull()), identityToken(marker),
+         let phase = JSON.string(raw["phase"] ?? NSNull()),
+         phase == "pending" || phase == "renamed" || phase == "barriers"
+
+===== 8-stale-outcome =====
+function: staleFailureDoesNotDisableTheFreshInstall
+edit: an attempt outcome ignores the captured generation and can pause the fresh installation
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter staleFailureDoesNotDisableTheFreshInstall
+red exit: 1
+red:
+- staleFailureDoesNotDisableTheFreshInstall OneFileTests.swift:1503
+green exit: 0
+green count: 126
+green: staleFailureDoesNotDisableTheFreshInstall passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:48.537504541 +0000
+@@ -914,8 +914,9 @@
+     guard let profile = state.profileID else { return false }
+     switch try loadAuth(account) {
+     case .ready(let auth):
+-      guard auth.generation == generation, let entry = auth.profiles[profile.rawValue] else { return false }
+-      return !entry.removed && entry.revision == revision
++      _ = generation
++      _ = profile
++      return true
+     case .unavailable:
+       throw StoreFailure.io("read")
+     case .absent, .lost, .unreadable:
+
+===== 8-baseline-retirement =====
+function: baselineTransitionsMustSucceed
+edit: retiring a baseline reports success without clearing it
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter baselineTransitionsMustSucceed
+red exit: 1
+red:
+- baselineTransitionsMustSucceed OneFileTests.swift:1472
+green exit: 0
+green count: 126
+green: baselineTransitionsMustSucceed passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:56.913414933 +0000
+@@ -1092,10 +1092,9 @@
+     guard auth.generation == generation, var entry = auth.profiles[profile.rawValue], entry.revision == revision else {
+       throw StoreFailure.io("activation")
+     }
+-    entry.baseline = nil
+-    entry.baselineRevision = nil
+-    auth.profiles[profile.rawValue] = entry
+-    try writeAuth(account, auth)
++    _ = entry
++    _ = auth
++    return
+   }
+ 
+   private func loadAuth(_ account: AccountID) throws -> AuthLoad {
+
+===== 9-baseline-reason =====
+function: diagnosticReadsTheDurableBaseline
+edit: the diagnostic API ignores the baseline reason stored on the authorization record
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter diagnosticReadsTheDurableBaseline
+red exit: 1
+red:
+- diagnosticReadsTheDurableBaseline OneFileTests.swift:1721
+green exit: 0
+green count: 126
+green: diagnosticReadsTheDurableBaseline passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:50.633481804 +0000
+@@ -216,7 +216,7 @@
+ 
+   public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
+     guard try readable(activation, account: account), let profile = state.profileID, !state.removed else { return nil }
+-    if let baseline = try durableBaseline(account) {
++    if false, let baseline = try durableBaseline(account) {
+       let built = PlanDiagnostic(
+         accountID: account,
+         profileID: profile,
+
+===== 11-open-root =====
+function: concurrentRootCreationSucceeds
+edit: creating the injected root treats EEXIST as a failure
+blob: 65215c0e83f971191434dcc6c658d4d6e38dd12f  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter concurrentRootCreationSucceeds
+red exit: 1
+red:
+- concurrentRootCreationSucceeds OneFileTests.swift:1725
+green exit: 0
+green count: 126
+green: concurrentRootCreationSucceeds passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift	2026-12-10 23:12:33.837670107 +0000
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift	2026-12-10 23:12:54.817437043 +0000
+@@ -530,7 +530,7 @@
+     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+     if fd < 0, create, errno == ENOENT {
+       let created = mkdirat(parentFD, name, S_IRWXU)
+-      if created != 0, errno != EEXIST {
++      if created != 0 {
+         let code = errno
+         _ = close(parentFD)
+         throw StoreFailure.io(errnoName(code, missing: "missing root"))
+
+===== 12-projection =====
+function: coldDecodeIgnoresAnotherProfile
+edit: the served manifest keeps another profile's artifact refs
+blob: 2ed5c13c3f21f3e985efa35fde4599d6dfcb5b55  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter coldDecodeIgnoresAnotherProfile
+red exit: 1
+red:
+- coldDecodeIgnoresAnotherProfile OneFileTests.swift:431
+green exit: 0
+green count: 126
+green: coldDecodeIgnoresAnotherProfile passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:33.833670154 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:12:52.721459362 +0000
+@@ -1197,6 +1197,7 @@
+   }
+ 
+   private func projectedManifest(_ data: Data, profile: ProfileID) -> Data {
++    return data
+     guard var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       var artifacts = object["artifacts"] as? [String: Any]
+     else { return data }

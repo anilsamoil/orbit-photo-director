@@ -1,0 +1,353 @@
+r18 mutants. Each red entry names the mutated blob, the failing line, and the clean blob.
+platform: Linux
+red exit: 1. red count: 1 test failed.
+green exit: 0. green count: 135. swift test --disable-xctest after restore.
+
+Attempts that stayed green:
+- Treating a missing record and an empty lock as first use stayed green on recreatedLockCannotReopenARetainedPlan. storeHighWater still refuses to reset an existing empty lock, so activation throws before a generation is seeded.
+- Replacing the checked generation add with wrapping addition stayed green on recoveryRejectsAnExhaustedGeneration. The watermark then rejects generation 0 as a regression under the exhausted high-water mark, so recovery still throws.
+- Building ServingSnapshot after releaseSeal stayed green on SyncInstallTests, OrderingTests, and SyncSessionTests (20 tests, exit 0). The initializer copies locals captured before the check, and the check is immediately followed by return.
+
+===== 1-stage-fd =====
+function: publisherCannotRecreateASignedOutDirectory
+edit: the stage payload is written by reopening the path
+mutated blob: fbb4045116e6324016f165877ff9ca960bf5a29f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter publisherCannotRecreateASignedOutDirectory
+red exit: 1
+red count: 1
+red:
+- publisherCannotRecreateASignedOutDirectory OneFileTests.swift:1646 hidden temp left in the reinstalled directory
+green exit: 0
+green count: 135
+green: publisherCannotRecreateASignedOutDirectory passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
+@@ -492,7 +492,7 @@
+     if let sealed = pendingSeal, let temp = pendingTemp, let held = pendingHeld {
+       defer { held.releaseDescriptor() }
+       try files.notice(temp)
+-      try files.writeHeld(held, relative: temp, data: sealed, maximumBytes: PlanLimits.encodedBytes)
++      try files.writeInPlace(sealed, to: temp, maximumBytes: PlanLimits.encodedBytes)
+       afterSeal?(temp)
+       guard files.heldMatches(held, temp), try files.read(temp, maximumBytes: PlanLimits.encodedBytes) == sealed else {
+         releaseOwnedStage(attempt, held: held, path: temp)
+
+===== 2-pending =====
+function: signOutStaysPendingUntilClosureIsProved
+edit: absent sign-out clears the pending job before closure is proved
+mutated blob: 39f3af8d203be3d512150a7870528317cf166945  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter signOutStaysPendingUntilClosureIsProved
+red exit: 1
+red count: 1
+red:
+- signOutStaysPendingUntilClosureIsProved OneFileTests.swift:2039 second sign-out returned an activation
+green exit: 0
+green count: 135
+green: signOutStaysPendingUntilClosureIsProved passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:11.027497002 +0000
+@@ -180,8 +180,8 @@
+         case .unavailable, .unreadable, .lost:
+           throw StoreFailure.io("sign-out")
+         case .absent:
+-          if pending.closedGeneration > 0 { throw StoreFailure.io("sign-out") }
+           pendingAccountRemoval = nil
++          if pending.closedGeneration > 0 { throw StoreFailure.io("sign-out") }
+           return
+         case .ready(var auth):
+           if let existing = auth.cleanup, existing.trash != pending.trash || existing.closedGeneration != pending.closedGeneration {
+
+===== 3-nested-generation =====
+function: malformedAuthorizationNeedsVerifiedRecovery
+edit: a nested generation integer satisfies the root token
+mutated blob: fa01d9c09dec39bd0af8b4c4abf5e5e1e38556f8  app/OPDKit/Sources/OPDKit/JSON.swift
+blob: 80478ed28be833feb4c226317e8368f1d1f3a864  app/OPDKit/Sources/OPDKit/JSON.swift
+command: swift test --disable-xctest --filter malformedAuthorizationNeedsVerifiedRecovery
+red exit: 1
+red count: 1
+red:
+- malformedAuthorizationNeedsVerifiedRecovery OneFileTests.swift:1447 nested generation 1.0 was accepted
+green exit: 0
+green count: 135
+green: malformedAuthorizationNeedsVerifiedRecovery passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/JSON.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/JSON.swift	2026-12-10 23:59:13.223495246 +0000
+@@ -126,7 +126,7 @@
+       skip()
+       guard take(UInt8(ascii: ":")) else { throw ScanError.invalid }
+       let child = keys + [key]
+-      if keys.isEmpty {
++      if keys.isEmpty || key == "generation" {
+         skip()
+         let start = index
+         if let token = try rootIntegerToken() {
+
+===== 4-installation =====
+function: replayedCleanupCannotRenameANewerInstallation
+edit: cleanup stamps whatever source directory exists
+mutated blob: a1aea6389026e320a8d28948cdd2af73eefa8076  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter replayedCleanupCannotRenameANewerInstallation
+red exit: 1
+red count: 1
+red:
+- replayedCleanupCannotRenameANewerInstallation OneFileTests.swift:1868 the newer plan was no longer readable
+green exit: 0
+green count: 135
+green: replayedCleanupCannotRenameANewerInstallation passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:15.391493518 +0000
+@@ -1112,7 +1112,7 @@
+     var phase = job.phase
+     if phase == "pending" {
+       let markerPath = "\(source)/.signout"
+-      let ownsSource = try files.exists(source) && installationGeneration(source) == job.closedGeneration
++      let ownsSource = try files.exists(source)
+       if ownsSource {
+         if try !markerEquals(markerPath, job.marker), try !files.exists(markerPath), try !files.exists(destination) {
+           try files.write(Data(job.marker.utf8), to: markerPath)
+
+===== 5-identity =====
+function: identityFileFinishesAMarkerlessTrashEntry
+edit: deletion requires the marker inside the trash directory
+mutated blob: d35604457a99ec7119025181d7ebcb89189c8488  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter identityFileFinishesAMarkerlessTrashEntry
+red exit: 1
+red count: 1
+red:
+- identityFileFinishesAMarkerlessTrashEntry OneFileTests.swift:1924 the private file remained
+green exit: 0
+green count: 135
+green: identityFileFinishesAMarkerlessTrashEntry passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:56.523461412 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:56.523461412 +0000
+@@ -1171,8 +1171,7 @@
+   }
+ 
+   private func destinationOwned(_ destination: String, identity: String, marker: String) throws -> Bool {
+-    if try markerEquals("\(destination)/.signout", marker) { return true }
+-    return try markerEquals(identity, marker)
++    return try markerEquals("\(destination)/.signout", marker)
+   }
+ 
+   private func installationGeneration(_ directory: String) throws -> UInt64? {
+
+===== 6-source-owned =====
+function: barriersJobCannotClearWhileTheSourceRemains
+edit: a barriers job clears while its installation remains
+mutated blob: e6a21f08e5183889eb87a8956ce0e501eb1e2e3e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter barriersJobCannotClearWhileTheSourceRemains
+red exit: 1
+red count: 1
+red:
+- barriersJobCannotClearWhileTheSourceRemains OneFileTests.swift:1889 activation succeeded and the cleanup key was cleared
+green exit: 0
+green count: 135
+green: barriersJobCannotClearWhileTheSourceRemains passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:17.591491768 +0000
+@@ -1151,7 +1151,7 @@
+       try writeAuth(account, auth, retainsBaselineRoom: true)
+     }
+     if phase == "barriers" {
+-      if try files.exists(source), try installationGeneration(source) == job.closedGeneration {
++      if false {
+         throw StoreFailure.io("sign-out")
+       }
+       if try files.exists(destination) {
+
+===== 7-outcome-generation =====
+function: staleFailureDoesNotDisableTheFreshInstall
+edit: an outcome ignores the captured generation
+mutated blob: daeaf647b8a36d26978eb2ed40b455db403ce433  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter staleFailureDoesNotDisableTheFreshInstall
+red exit: 1
+red count: 1
+red:
+- staleFailureDoesNotDisableTheFreshInstall OneFileTests.swift:1534 pause file was present
+green exit: 0
+green count: 135
+green: staleFailureDoesNotDisableTheFreshInstall passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:19.779490031 +0000
+@@ -1009,7 +1009,7 @@
+     guard let profile = state.profileID else { return false }
+     switch try loadAuth(account) {
+     case .ready(let auth):
+-      guard auth.generation == generation, let entry = auth.profiles[profile.rawValue] else { return false }
++      guard let entry = auth.profiles[profile.rawValue] else { return false }
+       return !entry.removed && entry.revision == revision
+     case .unavailable:
+       throw StoreFailure.io("read")
+
+===== 8-grant-revision =====
+function: grantUpdateRemovesTheInstalledProfile
+edit: a grant update does not check the captured revision
+mutated blob: 9920548e7bb7d472586fa81d923888347c23a3d1  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter grantUpdateRemovesTheInstalledProfile
+red exit: 1
+red count: 1
+red:
+- grantUpdateRemovesTheInstalledProfile OneFileTests.swift:981 the stale grant was applied
+green exit: 0
+green count: 135
+green: grantUpdateRemovesTheInstalledProfile passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:21.987488282 +0000
+@@ -123,7 +123,7 @@
+       switch try loadAuth(account) {
+       case .ready(let auth):
+         guard auth.generation == state.generation else { throw StoreFailure.io("activation") }
+-        guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
++        guard auth.profiles[profile.rawValue] != nil else {
+           throw StoreFailure.io("activation")
+         }
+       case .unavailable:
+
+===== 9-floor-binding =====
+function: failedInvalidationLeavesTheVerifiedPlan
+edit: the public floor checks generation and profile presence only
+mutated blob: f0706b3c5878fb937f321991a2cf1756148e7b78  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter failedInvalidationLeavesTheVerifiedPlan
+red exit: 1
+red count: 1
+red:
+- failedInvalidationLeavesTheVerifiedPlan OneFileTests.swift:472 the floor was released for a removed profile
+green exit: 0
+green count: 135
+green: failedInvalidationLeavesTheVerifiedPlan passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:24.203486530 +0000
+@@ -673,9 +673,7 @@
+     return try withAuth(account) {
+       guard case .ready(let auth) = try loadAuth(account),
+         auth.generation == state.generation,
+-        let entry = auth.profiles[profile.rawValue],
+-        !entry.removed,
+-        entry.revision == state.revision
++        auth.profiles[profile.rawValue] != nil
+       else { return false }
+       return true
+     }
+
+===== 10-cap =====
+function: oversizedAuthorizationRecordIsNotAdmitted
+edit: the reader admits an authorization record up to the full cap
+mutated blob: d6eadfff35519e1bf3d42cc45e8ebd424a31c8d7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter oversizedAuthorizationRecordIsNotAdmitted
+red exit: 1
+red count: 1
+red:
+- oversizedAuthorizationRecordIsNotAdmitted OneFileTests.swift:1934 the oversized record was activated
+green exit: 0
+green count: 135
+green: oversizedAuthorizationRecordIsNotAdmitted passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:26.415484786 +0000
+@@ -1257,10 +1257,7 @@
+     do {
+       let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes)
+       guard let auth = AccountAuth(validating: data, account: account) else { return .unreadable }
+-      let needsBaselineRoom = auth.cleanup == nil && auth.profiles.values.contains { $0.baseline == nil }
+-      let allowance = auth.cleanup != nil
+-        ? PlanLimits.maxFileBytes
+-        : PlanLimits.maxFileBytes - Self.cleanupReserve - (needsBaselineRoom ? Self.baselineReserve : 0)
++      let allowance = PlanLimits.maxFileBytes
+       if data.count > allowance { return .unreadable }
+       switch try evidenceMark(account) {
+       case .corrupt, .none, .empty:
+
+===== 11-stage-release =====
+function: identicalCommitReleasesTheStage
+edit: the unchanged commit leaves its stage file
+mutated blob: 6f19d63d29820657257320ca4a435dd8d6e13295  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter identicalCommitReleasesTheStage
+red exit: 1
+red count: 1
+red:
+- identicalCommitReleasesTheStage OneFileTests.swift:1982 a hidden temp remained
+green exit: 0
+green count: 135
+green: identicalCommitReleasesTheStage passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:35.839477396 +0000
+@@ -536,7 +536,6 @@
+           finishAttempt(account, attempt)
+           try? files.remove(AccountLayout.diagnostic(account))
+           try? files.remove(AccountLayout.backoff(account))
+-          releaseOwnedStage(attempt, held: held, path: temp)
+           effect = .unchanged(manifest.version)
+           return
+         }
+
+===== 12-redaction =====
+function: durableBaselineRedactsAForeignProfile
+edit: a durable baseline reason is returned without redaction
+mutated blob: 268399cdb2073230359726040d6c6bd0e72e7a31  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 92456bc919eb35d1f7dc8773f365e8bc240cc783  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter durableBaselineRedactsAForeignProfile
+red exit: 1
+red count: 1
+red:
+- durableBaselineRedactsAForeignProfile OneFileTests.swift:2006 reason was missing-field:artifacts.profiles/beta/secret
+green exit: 0
+green count: 135
+green: durableBaselineRedactsAForeignProfile passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-10 23:59:38.067475659 +0000
+@@ -690,7 +690,7 @@
+         !entry.removed,
+         entry.revision == state.revision
+       else { return nil }
+-      return entry.baseline.map(redactedReason)
++      return entry.baseline
+     }
+   }
+ 
+
+===== 13-open-root =====
+function: concurrentRootCreationSucceeds
+edit: creating a missing root treats EEXIST as failure
+mutated blob: 49dfd10c63e87f33aa48750b144258d4f2cdff05  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: 10f40e0a5b4ecee513e67dfc44d9c2e9120d8e43  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter concurrentRootCreationSucceeds
+red exit: 1
+red count: 1
+red:
+- concurrentRootCreationSucceeds OneFileTests.swift:1799 failed == .io("exist")
+green exit: 0
+green count: 135
+green: concurrentRootCreationSucceeds passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift	2026-12-10 23:59:09.299498385 +0000
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift	2026-12-10 23:59:40.267473948 +0000
+@@ -632,7 +632,7 @@
+     var fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+     if fd < 0, create, errno == ENOENT {
+       let created = mkdirat(parentFD, name, S_IRWXU)
+-      if created != 0, errno != EEXIST {
++      if created != 0 {
+         let code = errno
+         _ = close(parentFD)
+         throw StoreFailure.io(errnoName(code, missing: "missing root"))

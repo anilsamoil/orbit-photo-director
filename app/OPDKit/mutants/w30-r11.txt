@@ -1,0 +1,110 @@
+P1 mutants. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== p1-1-directory-sync =====
+function: unchangedWaitsUntilTheDirectorySyncSucceeds
+edit: unchanged returns before the owed directory sync
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unchangedWaitsUntilTheDirectorySyncSucceeds
+red:
+- unchangedWaitsUntilTheDirectorySyncSucceeds OneFileTests.swift:342
+green: unchangedWaitsUntilTheDirectorySyncSucceeds passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..2ae709d 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -219,11 +219,6 @@ public actor PlanStore {
+       payload: payload
+     )
+     if try planBytesMatch(account, sealed) {
+-      if directorySyncOwed.contains(account.rawValue) {
+-        guard try finishDirectorySync(account) else {
+-          return .rejected(PlanRejection(reason: "directory-sync", updateNeeded: true, backsOff: false))
+-        }
+-      }
+       finishAttempt(account, attempt)
+       try? files.remove(AccountLayout.diagnostic(account))
+       try? files.remove(AccountLayout.backoff(account))
+
+===== p1-2-size-cap =====
+function: encodedSizeBudgetStopsTheStream
+edit: the writer does not stop when the running byte count passes the cap
+blob: 2c9a979307b7c2e9e562e8845aa60122d428d861  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --filter encodedSizeBudgetStopsTheStream
+red:
+- encodedSizeBudgetStopsTheStream OneFileTests.swift:187
+green: encodedSizeBudgetStopsTheStream passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index 2c9a979..7691f69 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -322,9 +322,7 @@ private enum FileIO {
+       }
+       var written = 0
+       while written < raw.count {
+-        if written >= maximumBytes { throw StoreFailure.io("size") }
+-        let room = maximumBytes - written
+-        let count = DarwinOrGlibc.write(fd, base.advanced(by: written), min(raw.count - written, room))
++        let count = DarwinOrGlibc.write(fd, base.advanced(by: written), raw.count - written)
+         if count < 0 {
+           if errno == EINTR { continue }
+           throw StoreFailure.io("write")
+@@ -332,7 +330,6 @@ private enum FileIO {
+         if count == 0 { throw StoreFailure.io("write") }
+         written += count
+       }
+-      if written > maximumBytes { throw StoreFailure.io("size") }
+     }
+   }
+ 
+
+===== p1-3-revision-hold =====
+function: revisionUpdateClearsPauseAndBackoff
+edit: a revision update leaves the 401 pause and the backoff in place
+blob: a1b9dd5666c5ac99b11ef9bc6670d44cc0fb0c22  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter revisionUpdateClearsPauseAndBackoff
+red:
+- revisionUpdateClearsPauseAndBackoff OneFileTests.swift:365
+- revisionUpdateClearsPauseAndBackoff OneFileTests.swift:366
+- revisionUpdateClearsPauseAndBackoff OneFileTests.swift:368
+green: revisionUpdateClearsPauseAndBackoff passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index a1b9dd5..dd1002e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -52,7 +52,6 @@ public actor PlanStore {
+     if let revision = revisions[profile] {
+       if revision != state.revision {
+         try invalidatePlan(account)
+-        try clearHold(account)
+       }
+       state.revision = revision
+       state.removed = false
+
+===== p1-4-hidden-temp =====
+function: reopenRemovesTheHiddenUUIDTemp
+edit: reopen keeps a hidden UUID temp file
+blob: 6346c70695b7cac61484d96e905a5e180196efad  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+command: swift test --disable-xctest --filter reopenRemovesTheHiddenUUIDTemp
+red:
+- reopenRemovesTheHiddenUUIDTemp OneFileTests.swift:378
+- reopenRemovesTheHiddenUUIDTemp OneFileTests.swift:381
+green: reopenRemovesTheHiddenUUIDTemp passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/AccountLayout.swift b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+index 6346c70..2f06c5f 100644
+--- a/app/OPDKit/Sources/OPDKit/AccountLayout.swift
++++ b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+@@ -48,7 +48,7 @@ public enum AccountLayout {
+   }
+ 
+   static func isHiddenTemp(_ name: String) -> Bool {
+-    guard name.count == 41, name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
++    guard name.count == 1, name.hasPrefix("."), name.hasSuffix(".tmp") else { return false }
+     let body = name.dropFirst().dropLast(4)
+     let parts = body.split(separator: "-", omittingEmptySubsequences: false)
+     let lengths = [8, 4, 4, 4, 12]
+

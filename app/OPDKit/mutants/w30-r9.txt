@@ -1,0 +1,251 @@
+platform: Linux
+source SHA: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+command: swift test --disable-xctest --filter <function>
+
+===== p0-seal =====
+function: sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse
+edit: versionFloor reads a version out of a file whose seal was not checked
+--- PlanStore.swift
++++ PlanStore.swift
+-  public func versionFloor(for account: AccountID) throws -> PlanVersion? {
+-    try served(account)?.floor
+-  }
++  public func versionFloor(for account: AccountID) throws -> PlanVersion? {
++    if let floor = try served(account)?.floor { return floor }
++    let path = AccountLayout.planFile(account)
++    guard let data = try? files.read(path, maximumBytes: PlanLimits.encodedBytes) else { return nil }
++    let text = String(decoding: data, as: UTF8.self)
++    guard let range = text.range(of: "20261203T") else { return nil }
++    return PlanVersion(String(text[range.lowerBound...].prefix(16)))
++  }
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter sealInvalidPlanHasNoFloorAndRecoversFromAFreshResponse
+red: exit 1
+green: exit 0
+✘ Test "a seal-invalid plan has no floor and recovers from a fresh response" recorded an issue at PremiseTests.swift:194:3: Expectation failed: try await reopened.versionFloor(for: account) == nil
+✘ Test "a seal-invalid plan has no floor and recovers from a fresh response" failed after 0.021 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.021 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.019 seconds.
+
+===== p0-signed-out =====
+function: failedSignOutStaysFailedAfterRestart
+edit: a signed-out store still serves the account plan
+--- PlanStore.swift
++++ PlanStore.swift
+-    guard state.accountID == account, let profile = state.profileID, !state.removed, state.revision.isEmpty == false else {
+-      return nil
+-    }
+-    guard let snapshot = try verified(account) else { return nil }
+-    guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
+-    return snapshot
++    guard let snapshot = try verified(account) else { return nil }
++    return snapshot
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter failedSignOutStaysFailedAfterRestart
+red: exit 1
+green: exit 0
+✘ Test "a failed sign-out stays signed out after the store is opened again" recorded an issue at PremiseTests.swift:624:3: Expectation failed: try await opened.store.installedPlan(for: account) == nil
+✘ Test "a failed sign-out stays signed out after the store is opened again" failed after 0.009 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.009 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.011 seconds.
+
+===== p0-signout-restore =====
+function: failedSignOutStaysFailedAfterRestart
+edit: a failed sign-out puts the old session back
+--- PlanStore.swift
++++ PlanStore.swift
+-    let account = state.accountID
+-    cache.removeAll()
+-    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
+-    state = Active(token: next)
+-    if let account { pendingAccountRemoval = AccountLayout.accountDirectory(account) }
+-    try finishAccountRemoval()
+-    return Activation(token: state.token, accountID: nil, profileID: nil)
++    let saved = state
++    let account = state.accountID
++    cache.removeAll()
++    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
++    state = Active(token: next)
++    if let account { pendingAccountRemoval = AccountLayout.accountDirectory(account) }
++    do {
++      try finishAccountRemoval()
++    } catch {
++      state = saved
++      throw error
++    }
++    return Activation(token: state.token, accountID: nil, profileID: nil)
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter failedSignOutStaysFailedAfterRestart
+red: exit 1
+green: exit 0
+✘ Test "a failed sign-out stays signed out after the store is opened again" recorded an issue at PremiseTests.swift:623:3: Expectation failed: try await opened.store.activation().accountID == nil
+✘ Test "a failed sign-out stays signed out after the store is opened again" recorded an issue at PremiseTests.swift:624:3: Expectation failed: try await opened.store.installedPlan(for: account) == nil
+✘ Test "a failed sign-out stays signed out after the store is opened again" failed after 0.010 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.010 seconds with 2 issues.
+✔ Test run with 1 test in 0 suites passed after 0.008 seconds.
+
+===== p0-unchanged =====
+function: corruptPointedGenerationIsRepublished
+edit: unchanged is answered from the cached seal without reading plan.bin
+--- PlanStore.swift
++++ PlanStore.swift
+-    if try planBytesMatch(account, sealed.data) {
++    if cache[account.rawValue]?.seal == sealed.seal {
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter corruptPointedGenerationIsRepublished
+red: exit 1
+green: exit 0
+✘ Test "a corrupt pointed generation is published again instead of treated as unchanged" recorded an issue at PremiseTests.swift:572:3: Expectation failed: try await engine.sync(.timer) == .installed(fixture.version, activation: 1)
+✘ Test "a corrupt pointed generation is published again instead of treated as unchanged" recorded an issue at PremiseTests.swift:575:3: Expectation failed: try await reopened.installedPlan(for: account)?.version == fixture.version
+✘ Test "a corrupt pointed generation is published again instead of treated as unchanged" recorded an issue at PremiseTests.swift:558:2: Caught error: noPlan
+✘ Test "a corrupt pointed generation is published again instead of treated as unchanged" failed after 0.011 seconds with 3 issues.
+✘ Test run with 1 test in 0 suites failed after 0.011 seconds with 3 issues.
+✔ Test run with 1 test in 0 suites passed after 0.011 seconds.
+
+===== p0-reload =====
+function: crashAtEachPlanWriteStepLeavesOneVerifiedPlan
+edit: a rename error keeps the previous in-memory snapshot
+--- PlanStore.swift
++++ PlanStore.swift
+-    } catch {
+-      cache.removeValue(forKey: account.rawValue)
+-      throw error
+-    }
++    } catch {
++      throw error
++    }
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter crashAtEachPlanWriteStepLeavesOneVerifiedPlan
+red: exit 1
+green: exit 0
+✘ Test "a crash at each plan write step leaves one verified plan file" recorded an issue at OrderingTests.swift:139:5: Expectation failed: try await opened.store.installedPlan(for: account)?.version == expected
+✘ Test "a crash at each plan write step leaves one verified plan file" failed after 0.042 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.043 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.051 seconds.
+
+===== p0-budget =====
+function: encodedSizeBudgetStopsTheStream
+edit: the writer does not stop when the encoded stream passes the budget
+--- DirectoryFileRoot.swift
++++ DirectoryFileRoot.swift
+-        if written >= maximumBytes || raw.count - written > maximumBytes - written {
+-          throw StoreFailure.io("size")
+-        }
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter encodedSizeBudgetStopsTheStream
+red: exit 1
+green: exit 0
+✘ Test "the encoded-size budget stops a streaming write and read" recorded an issue at OneFileTests.swift:188:3: Expectation failed: an error was expected but none was thrown
+✘ Test "the encoded-size budget stops a streaming write and read" failed after 0.006 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.006 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.002 seconds.
+
+===== p0-fail-attempt =====
+function: ownProfileRevisionIsAReadFence
+edit: failAttempt records a rejection after the revision has moved
+--- PlanStore.swift
++++ PlanStore.swift
+-    guard admit(account, attempt, activation), liveRevision[account.rawValue] == state.revision, !state.removed else {
+-      return .superseded
+-    }
+-    try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+-    try writeDiagnostic(rejection, account)
++    guard admit(account, attempt, activation) else { return .superseded }
++    try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
++    try writeDiagnostic(rejection, account)
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter ownProfileRevisionIsAReadFence
+red: exit 1
+green: exit 0
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" recorded an issue at CacheTests.swift:177:3: Expectation failed: try await attempt.value == .discardedStaleActivation(activation: 1)
+✘ Test "an own-profile revision blocks the previous bytes and cleanup resumes" failed after 0.009 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.009 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.010 seconds.
+
+===== p0-prepare-scope =====
+function: reopenSweepsTypedTempsAndTrash
+edit: prepareForSync deletes every account's temp files
+--- PlanStore.swift
++++ PlanStore.swift
+-    try? files.retryPendingSyncs()
+-    sweepTemps(account)
++    try? files.retryPendingSyncs()
++    try? sweep()
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter reopenSweepsTypedTempsAndTrash
+red: exit 1
+green: exit 0
+✘ Test "reopen sweeps typed temp files and trash entries for every account" recorded an issue at OneFileTests.swift:211:2: Caught error: io("missing accounts/6f74686572/plan.6.tmp")
+✘ Test "reopen sweeps typed temp files and trash entries for every account" failed after 0.015 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.015 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.010 seconds.
+
+===== p0-quarantine =====
+function: fifoPlanPathIsQuarantined
+edit: a non-file plan path is left where the reader found it
+--- PlanStore.swift
++++ PlanStore.swift
+-      if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
+-        quarantine(path)
+-      }
++      if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
++        _ = reason
++      }
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter fifoPlanPathIsQuarantined
+red: exit 1
+green: exit 0
+✘ Test "a fifo at the plan path does not block and is quarantined" recorded an issue at OneFileTests.swift:208:3: Expectation failed: !((FileManager.default → FoundationEssentials.FileManager).fileExists(atPath: plan.path → "/tmp/opd-4F71D673-72A3-4C2C-89AE-28658D2C47F8/accounts/61636374/plan.bin") → true)
+✘ Test "a fifo at the plan path does not block and is quarantined" failed after 0.003 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.003 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.003 seconds.
+
+===== p0-removal =====
+function: removalDropsTheSnapshot
+edit: setActiveSession clears a removal and admits the old revision
+--- PlanStore.swift
++++ PlanStore.swift
+-    let keepRemoved = state.removed && state.accountID == account && state.profileID == profile && state.revision == revision
+-    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
+-    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: keepRemoved)
++    let next = state.token &+ 1 == 0 ? 1 : state.token &+ 1
++    state = Active(token: next, accountID: account, profileID: profile, revision: revision, removed: false)
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter removalDropsTheSnapshot
+red: exit 1
+green: exit 0
+
+✔ Test run with 1 test in 0 suites passed after 0.015 seconds.
+
+===== p0-activation =====
+function: removalDropsTheSnapshot
+edit: setOwnProfiles applies a removal from a different activation
+--- PlanStore.swift
++++ PlanStore.swift
+-    guard state.token == activation, let profile = state.profileID, let account = state.accountID else {
+-      throw StoreFailure.io("activation")
+-    }
++    guard let profile = state.profileID, let account = state.accountID else {
++      throw StoreFailure.io("activation")
++    }
++    _ = activation
+sha: 221e1a91f65ba3f46fd8c1e0e550adcc00010130
+platform: Linux
+command: swift test --disable-xctest --filter removalDropsTheSnapshot
+red: exit 1
+green: exit 0
+✘ Test "a removal drops the snapshot and the old revision cannot bring it back" recorded an issue at OneFileTests.swift:164:9: Expectation failed: an error was expected but none was thrown
+✘ Test "a removal drops the snapshot and the old revision cannot bring it back" recorded an issue at OneFileTests.swift:167:3: Expectation failed: try await opened.store.installedPlan(for: account)?.version == fixture.version
+✘ Test "a removal drops the snapshot and the old revision cannot bring it back" failed after 0.014 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.014 seconds with 2 issues.
+✔ Test run with 1 test in 0 suites passed after 0.010 seconds.

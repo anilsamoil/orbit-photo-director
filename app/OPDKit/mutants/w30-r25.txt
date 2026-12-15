@@ -1,0 +1,171 @@
+W-30 r25 | macOS, Swift Testing | swift test --disable-xctest
+6 isolated runs. Red count is failing tests. Each red line identifies a failing assertion in the named test.
+Each patch starts after the patch marker and ends before the empty separator or at EOF. A single space is context.
+
+===== 02-backoff =====
+function: receiptPreventsLateBackoff
+case: 02-backoff
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptPreventsLateBackoff
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:1060 Expectation failed: #expect(try !t.root.exists(t.outcome("backoff")))
+green exit: 0
+green count: 228
+green: receiptPreventsLateBackoff passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 02-diagnostic =====
+function: receiptPreventsLateDiagnostic
+case: 02-diagnostic
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptPreventsLateDiagnostic
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:1070 Expectation failed: #expect(try !t.root.exists(t.outcome("diagnostic")))
+green exit: 0
+green count: 228
+green: receiptPreventsLateDiagnostic passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 02-baseline =====
+function: receiptPreventsLateBaseline
+case: 02-baseline
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptPreventsLateBaseline
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:1081 Expectation failed: #expect(try t.root.read(t.record) == before)
+green exit: 0
+green count: 228
+green: receiptPreventsLateBaseline passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 04-source-conflict =====
+function: conflictingIdentityPreventsSourceMove
+case: 04-source-conflict
+mutated blob: 6ae51d5f10ac55c2c9314bd87abfd685ea802f64  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter conflictingIdentityPreventsSourceMove
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:1108 Expectation failed: #expect((try? t.root.read(t.source + "/.signout")) == marker)
+green exit: 0
+green count: 228
+green: conflictingIdentityPreventsSourceMove passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6ae51d5f10ac55c2c9314bd87abfd685ea802f64 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1314,7 +1314,7 @@
+     if let marked, marked != Data(marker.utf8) { throw StoreFailure.corrupt }
+     if try files.exists(identity) {
+       let expected = "\(directory.device) \(directory.inode) \(marker)\n"
+-      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) else { throw StoreFailure.corrupt }
++      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) || marked != nil else { throw StoreFailure.corrupt }
+     } else if marked == nil {
+       throw StoreFailure.corrupt
+     }
+
+===== 04-retire-conflict =====
+function: conflictingIdentityPreventsRetirement
+case: 04-retire-conflict
+mutated blob: 6ae51d5f10ac55c2c9314bd87abfd685ea802f64  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter conflictingIdentityPreventsRetirement
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:1121 Expectation failed: #expect((try? t.root.read(t.destination + "/.signout")) == marker)
+green exit: 0
+green count: 228
+green: conflictingIdentityPreventsRetirement passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6ae51d5f10ac55c2c9314bd87abfd685ea802f64 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1314,7 +1314,7 @@
+     if let marked, marked != Data(marker.utf8) { throw StoreFailure.corrupt }
+     if try files.exists(identity) {
+       let expected = "\(directory.device) \(directory.inode) \(marker)\n"
+-      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) else { throw StoreFailure.corrupt }
++      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) || marked != nil else { throw StoreFailure.corrupt }
+     } else if marked == nil {
+       throw StoreFailure.corrupt
+     }
+
+===== 04-marked =====
+function: markedRetryRefusesAnExistingEmptyDestination
+case: 04-marked
+mutated blob: 674958f5457715fe6070d00d5e1a52f211f79c16  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter markedRetryRefusesAnExistingEmptyDestination
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:1095 Expectation failed: #expect(!attempted.withLock { $0 })
+green exit: 0
+green count: 228
+green: markedRetryRefusesAnExistingEmptyDestination passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..674958f5457715fe6070d00d5e1a52f211f79c16 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1225,7 +1225,7 @@
+       let directory = try files.pinDirectory(source)
+       switch try sourceClaim(account, directory, job, auth) {
+       case .owned:
+-        guard let directory, trash == nil else { throw StoreFailure.corrupt }
++        guard let directory else { throw StoreFailure.corrupt }
+         if let marker = try directory.read(".signout") {
+           guard marker == Data(job.marker.utf8) else { throw StoreFailure.corrupt }
+         } else {

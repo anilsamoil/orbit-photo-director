@@ -1,0 +1,116 @@
+r19 mutants. Red entries name the mutated blob, the failing line, and the clean blob.
+platform: Linux
+red exit: 1. red count: 1 test failed.
+green exit: 0. green count: 141. swift test --disable-xctest after restore.
+
+Attempts that stayed green:
+- Removing only the writer-side Int.max check stayed green on exhaustedGenerationCounterDoesNotTrap. Recovery rejects Int.max + 1 before that write.
+- A destination check that writes a marker and returns true stayed green on cleanupDoesNotMintDestinationProof. The persisted directory inode is checked again before any child is removed.
+
+===== 1-missing-lock =====
+function: missingLockCannotReopenARetainedPlan
+edit: a missing authorization lock is treated as first use beside a retained plan
+mutated blob: 951678795a4bd1e725f7591cc89810afc4c97525  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 44aae97bba114938fc3f638b1a6f731d7b0d9e6d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter missingLockCannotReopenARetainedPlan
+red exit: 1
+red count: 1
+red:
+- missingLockCannotReopenARetainedPlan OneFileTests.swift:2115 activation succeeded and seeded a new generation
+green exit: 0
+green count: 141
+green: missingLockCannotReopenARetainedPlan passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:26.504873895 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:26.504873895 +0000
+@@ -1344,9 +1344,11 @@
+     if !present {
+       do {
+         switch try evidenceMark(account) {
+-        case .none, .empty:
++        case .empty:
+           if try retainedInstallation(account) { return .lost }
+           return .absent
++        case .none:
++          return .absent
+         case .value, .corrupt:
+           return .lost
+         }
+
+===== 2-replay =====
+function: sameGenerationReplayIsNotServed
+edit: a record is accepted when only its generation matches
+mutated blob: a1abdd4d70d347e20b9a9f7d57d791815c524cb6  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 44aae97bba114938fc3f638b1a6f731d7b0d9e6d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sameGenerationReplayIsNotServed
+red exit: 1
+red count: 1
+red:
+- sameGenerationReplayIsNotServed OneFileTests.swift:2134 the pre-revocation record was activated
+green exit: 0
+green count: 141
+green: sameGenerationReplayIsNotServed passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:26.504873895 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:28.888866599 +0000
+@@ -1474,7 +1474,7 @@
+   }
+ 
+   private func counterAcceptance(_ auth: AccountAuth, generation: UInt64, transition: UInt64) throws -> CounterAcceptance {
+-    if auth.generation == generation && auth.transition == transition { return .exact }
++    if auth.generation == generation { return .exact }
+     let (nextTransition, transitionOverflow) = transition.addingReportingOverflow(1)
+     let (nextGeneration, generationOverflow) = generation.addingReportingOverflow(1)
+     if transitionOverflow || generationOverflow { return .rejected }
+
+===== 3-unknown-source =====
+function: cachedSignOutDoesNotTrashANewDirectory
+edit: a source with no installation generation is treated as a different installation
+mutated blob: c5c0b43cc6dcc73bceaa57e2e67be7a179050bcd  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 44aae97bba114938fc3f638b1a6f731d7b0d9e6d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter cachedSignOutDoesNotTrashANewDirectory
+red exit: 1
+red count: 1
+red:
+- cachedSignOutDoesNotTrashANewDirectory OneFileTests.swift:871 sign-out returned without proving the source
+green exit: 0
+green count: 141
+green: cachedSignOutDoesNotTrashANewDirectory passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:26.504873895 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:44.992817419 +0000
+@@ -1249,7 +1249,7 @@
+   private func sourceClaim(_ directory: String, closed: UInt64) throws -> SourceClaim {
+     guard try files.exists(directory) else { return .absent }
+     let path = "\(directory)/.generation"
+-    guard try files.exists(path) else { return .unknown }
++    guard try files.exists(path) else { return .other }
+     let text = String(decoding: try files.read(path, maximumBytes: 32), as: UTF8.self)
+       .trimmingCharacters(in: .whitespacesAndNewlines)
+     guard let value = UInt64(text), String(value) == text || text == "\(value)" else { return .unknown }
+
+===== 5-grant-transition =====
+function: sameRevisionGrantCannotRemoveANewerProfile
+edit: a grant update ignores the captured authorization transition
+mutated blob: 50ec436a7668f7c4109e9b70e9aea572dd72332f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 44aae97bba114938fc3f638b1a6f731d7b0d9e6d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sameRevisionGrantCannotRemoveANewerProfile
+red exit: 1
+red count: 1
+red:
+- sameRevisionGrantCannotRemoveANewerProfile OneFileTests.swift:2069 the stale map was applied
+green exit: 0
+green count: 141
+green: sameRevisionGrantCannotRemoveANewerProfile passed
+----- patch -----
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:26.504873895 +0000
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift	2026-12-11 00:35:33.528852410 +0000
+@@ -149,7 +149,7 @@
+     let reconciled = try withAuth(account) { () -> AccountAuth in
+       switch try loadAuth(account) {
+       case .ready(let auth):
+-        guard auth.generation == state.generation, auth.transition == state.transition else { throw StoreFailure.io("activation") }
++        guard auth.generation == state.generation else { throw StoreFailure.io("activation") }
+         guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
+           throw StoreFailure.io("activation")
+         }
