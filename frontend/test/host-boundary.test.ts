@@ -12,9 +12,11 @@ import { hostRequest, installHost, installedHost } from '../src/host/facade';
 import { classifyRequest } from '../src/host/routes';
 import { parseBrowserTemplates, TILE_LAYERS, tileTemplate } from '../src/host/tiles';
 import type { Host } from '../src/host/types';
+import type { StyleSpec } from '../src/map/map-core/layer-spec';
 import { createVendorMap, maplibreStyle } from '../src/map/adapters/maplibre';
 import { readSnapshot } from '../src/snapshot';
-import { resetMaplibreDouble } from './maplibre-double';
+import { GEO_IR_SOURCES, geoIROwnedTileUrl, geoIRTileUrl, realEarthStampToIso } from '../src/tile-precache';
+import { currentMaplibreDouble, resetMaplibreDouble } from './maplibre-double';
 
 vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreModuleMock());
 
@@ -355,5 +357,94 @@ describe('browser tile templates', () => {
       expect(() => browserHost.tileUrl('gibs-true-color', url)).toThrow(/outside the catalogue/);
     }
     expect(tileTemplate('natural-earth-coastline')).toBe('/ne_110m_coastline.geojson');
+  });
+});
+
+describe('GEO IR catalogue and active source', () => {
+  const [west, east, met11, met8] = GEO_IR_SOURCES;
+  const frame = '2026-05-04T11:40:00Z';
+  const next = '2026-05-04T11:50:00Z';
+  const owned = geoIROwnedTileUrl(west, frame);
+  const raster = (tiles: string[]) => ({ type: 'raster' as const, tiles, tileSize: 256 });
+
+  function createMap() {
+    resetMaplibreDouble();
+    return createVendorMap({
+      container: document.createElement('div'),
+      style: { sources: { [west.sourceId]: raster([owned]) }, layers: [] },
+      camera: { center: [0, 0], zoom: 1 },
+    });
+  }
+
+  it('admits all five owned products through style, add and replacement', async () => {
+    const vendor = createMap();
+    vendor.removeSource(west.sourceId);
+    const registry = currentMaplibreDouble().maplibregl.addProtocol.mock.calls;
+    const handler = registry.find(([scheme]) => scheme === 'geo-ir')?.[1];
+    const transport = vi.fn(async (_input: string, _init?: RequestInit) => new Response(new Uint8Array([3])));
+    installAdapterTransport(transport);
+    for (const source of GEO_IR_SOURCES) {
+      const spec = raster([geoIROwnedTileUrl(source, frame)]);
+      const style: StyleSpec = { sources: {}, layers: [] };
+      style.sources[source.sourceId] = spec;
+      maplibreStyle(style);
+      vendor.addSource(source.sourceId, spec);
+      const replacement = geoIROwnedTileUrl(source, next);
+      vendor.setRasterTiles(source.sourceId, [replacement]);
+      const x = Math.floor((source.subLon + 180) * 64 / 360);
+      const url = replacement.replace('{z}/{x}/{y}', '6/' + x + '/32');
+      const controller = new AbortController();
+      await handler({ url }, controller);
+      const expected = geoIRTileUrl(source, next).replace('{z}', '6').replace('{x}', String(x)).replace('{y}', '32');
+      expect(transport).toHaveBeenLastCalledWith(expected, { signal: controller.signal });
+    }
+    expect(geoIRTileUrl(met11, frame)).toContain('products=Met11-SEVIRI-FD-BAND09-enh_20260504_114000&x={x}&y={y}&z={z}');
+    expect(geoIRTileUrl(met8, frame)).toContain('products=Met8-SEVIRI-FD-BAND09-enh_20260504_114000&x={x}&y={y}&z={z}');
+    expect(realEarthStampToIso('20260230.120000')).toBeNull();
+  });
+
+  it('refuses raw, duplicate, misbound or malformed templates at all three vendor boundaries', () => {
+    const vendor = createMap();
+    for (const tiles of [
+      [geoIRTileUrl(west, frame)],
+      [geoIROwnedTileUrl(east, frame)],
+      [owned.replace(west.layer, east.layer)],
+      [owned.replace('2026-05-04', '2026-02-30')],
+      [owned.replace('gibs.earthdata.nasa.gov', 'tiles.example')],
+      [owned + '&u=other'],
+      [owned, owned],
+      [owned.replace('{z}/{x}/{y}', '3/1/4')],
+    ]) {
+      expect(() => maplibreStyle({ sources: { [west.sourceId]: raster(tiles) }, layers: [] })).toThrow(/geo-ir/);
+      expect(() => vendor.addSource(west.sourceId, raster(tiles))).toThrow(/geo-ir/);
+      expect(() => vendor.setRasterTiles(west.sourceId, tiles)).toThrow(/geo-ir/);
+    }
+    expect(() => vendor.setRasterTiles('carto-dark', [owned.replace('{z}/{x}/{y}', '3/1/4')])).toThrow(/geo-ir/);
+    const met = geoIROwnedTileUrl(met11, frame);
+    expect(() => vendor.addSource(met11.sourceId, raster([met.replace(met11.layer, met8.layer)]))).toThrow(/geo-ir/);
+    expect(() => vendor.addSource(met11.sourceId, raster([met.replace('_20260504_114000', '')]))).toThrow(/geo-ir/);
+  });
+
+  it('dispatches only the active frame through the registered protocol and forgets removed sources', async () => {
+    const vendor = createMap();
+    const registry = currentMaplibreDouble().maplibregl.addProtocol.mock.calls;
+    const handler = registry.find(([scheme]) => scheme === 'geo-ir')?.[1];
+    const transport = vi.fn(async (_input: string, _init?: RequestInit) => new Response(new Uint8Array([3])));
+    installAdapterTransport(transport);
+    const controller = new AbortController();
+    const read = (tile: string) => handler({ url: tile.replace('{z}/{x}/{y}', '3/1/4') }, controller);
+    await read(owned);
+    const replacement = geoIROwnedTileUrl(west, next);
+    vendor.setRasterTiles(west.sourceId, [replacement]);
+    await expect(read(owned)).rejects.toThrow(/geo-ir/);
+    await expect(read(replacement + '&u=duplicate')).rejects.toThrow(/geo-ir/);
+    await expect(read(replacement.replace(west.layer, east.layer))).rejects.toThrow(/geo-ir/);
+    await expect(read(geoIROwnedTileUrl(east, next))).rejects.toMatchObject({ status: 404 });
+    await read(replacement);
+    vendor.removeSource(west.sourceId);
+    await expect(read(replacement)).rejects.toThrow(/geo-ir/);
+    expect(transport.mock.calls).toEqual([frame, next].map((time) => [
+      geoIRTileUrl(west, time).replace('{z}/{y}/{x}', '3/4/1'), { signal: controller.signal },
+    ]));
   });
 });

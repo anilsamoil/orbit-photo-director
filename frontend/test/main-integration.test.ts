@@ -262,6 +262,33 @@ describe('main.ts: boot order', () => {
     expect(document.getElementById('status-banner')?.textContent).toContain('Last updated');
   });
 
+  it('paints the ISS readout before the first Queue press without advancing camera follow', async () => {
+    document.getElementById('view')!.className = 'view-map';
+    vi.mocked(manifestModule.fetchManifest).mockResolvedValue(buildManifest({ version: '20260504T130000Z' }));
+    vi.mocked(manifestModule.fetchTop5).mockResolvedValue([buildPass()]);
+    vi.mocked(manifestModule.fetchTop24h).mockResolvedValue([]);
+    vi.mocked(manifestModule.fetchTrack).mockResolvedValue(buildTrack());
+    const mapModule = await import('../src/map');
+    const { init, refresh, bootFromSnapshot, rerenderCountdowns, stopCountdown } = await import('../src/main');
+    await init();
+    stopCountdown();
+
+    const readout = document.getElementById('iss-now')!;
+    expect(readout.querySelector('.iss-label')?.textContent).toBe('ISS');
+    expect(readout.textContent).toContain('°');
+    expect(mapModule.applyFollowISS).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(mapModule.renderMap).toHaveBeenCalledTimes(1));
+    readout.replaceChildren();
+    expect(bootFromSnapshot()).toBe(true);
+    expect(readout.querySelector('.iss-label')?.textContent).toBe('ISS');
+    readout.replaceChildren();
+    await refresh();
+    expect(readout.querySelector('.iss-label')?.textContent).toBe('ISS');
+    expect(mapModule.applyFollowISS).not.toHaveBeenCalled();
+    rerenderCountdowns();
+    expect(mapModule.applyFollowISS).toHaveBeenCalledTimes(1);
+  });
+
   it('falls back to bannerLoading when no snapshot exists', async () => {
     vi.mocked(manifestModule.fetchManifest).mockReturnValue(new Promise(() => {}));
     const { init } = await import('../src/main');

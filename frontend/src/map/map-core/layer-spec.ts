@@ -74,8 +74,10 @@ export type RasterSource = {
   type: 'raster';
   tiles: string[];
   tileSize: number;
+  minzoom?: number;
   maxzoom?: number;
   attribution?: string;
+  bounds?: [number, number, number, number];
 };
 
 export type GeoJsonSource = {

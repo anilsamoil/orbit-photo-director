@@ -344,6 +344,7 @@ async function doRefresh(): Promise<void> {
     currentTop24h = top24h;
     currentTrack = track;
     rememberPublishedIssTle(track);
+    updateIssNow(false);
     publishIssSnapshot();
     insetHost?.sync();
     currentStatus = status ?? null;
@@ -669,6 +670,7 @@ function bootFromSnapshot(): boolean {
     bannerFromManifest(snap.manifest.generated_at, snap.manifest.freshness.ok, Date.now()),
     launchesStaleHours(snap.status, Date.now()),
   ));
+  updateIssNow(false);
   return true;
 }
 
@@ -1247,7 +1249,7 @@ function showToast(text: string, kind: 'success' | 'warn' | 'error' = 'success')
   }, 2400);
 }
 
-function updateIssNow(): void {
+function updateIssNow(follow = true): void {
   const el = document.getElementById('iss-now');
   if (!el || !currentTrack) return;
   const pos = liveIssNow(currentTrack, Date.now());
@@ -1285,7 +1287,7 @@ function updateIssNow(): void {
   // a dynamic import per tick. Follow-ISS is a map-only feature, so if the
   // operator never opened the Map tab, this is a no-op (and shouldn't
   // force-download MapLibre).
-  if (mapModule?.applyFollowISS) mapModule.applyFollowISS(pos);
+  if (follow && mapModule?.applyFollowISS) mapModule.applyFollowISS(pos);
 }
 
 /** Coarse ocean / continent label for an ISS sub-point. Intentionally crude

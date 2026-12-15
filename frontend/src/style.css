@@ -1156,6 +1156,9 @@ body:not(.shotlist-bar-visible):has(> #view.view-map) > #status-banner:has(.bann
   border: 0;
   pointer-events: none;
 }
+.map-imagery-date-row {
+  display: block;
+}
 
 .map {
   width: 100%;

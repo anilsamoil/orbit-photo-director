@@ -94,7 +94,7 @@ A tap on `#toggle-clouds` runs the handler bound by `bindCloudToggle` at `map.ts
 | Shot queue and upcoming lists | `main.ts` (`renderQueue` 439, `renderUpcoming` 609), `card.ts`, `countdown.ts`, `score-stars.ts`, `empty-hint.ts`, `sort-pref.ts`, `target-filter-pref.ts`, `pass-thumbnail.ts` |
 | Map instance, style, camera, all layers, all handlers | `map.ts` |
 | Basemap switch and cloud overlay | `map.ts` (`buildStyle` 567, `basemapVisibility` 2676, `applyCloudsVisibility` 2690, `bindCloudToggle` 2718), `tile-precache.ts` |
-| IR imagery | `map.ts` (`repickGeoIRForView` 2845, `applyIrVisibility` 2873, `bindIrToggle` 2932), `tile-precache.ts` (`pickGeoIRSat` 115) |
+| IR imagery | `map.ts` (`repickGeoIRForView` 2845, `applyIrVisibility` 2873, `bindIrToggle` 2932), `tile-precache.ts` |
 | VIIRS night lights | `map.ts` (`applyNightLightsVisibility` 2756, `bindNightLightsToggle` 2812, `applyGlobalDimVisibility` 2005), `viirs-alpha-protocol.ts` |
 | Terminator | `terminator.ts` (math and GeoJSON), `map.ts` (`refreshTerminatorSources` 1761, `bindTerminatorToggle` 3027) |
 | ISS marker and ground track | `map.ts` (`groundTrackFeatures` 916, `splitTrackByOrbit` 819, `createIssMarkerElement` 3602), `iss.ts`, `iss-sgp4.ts`, `track-offset.ts` |

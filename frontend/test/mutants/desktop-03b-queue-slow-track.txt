@@ -1,0 +1,695 @@
+Apply one patch between markers at a time at the repository root. Run commands in frontend/. Reverse each patch before the green command.
+
+mutant-01-pin
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts c228e9c70c70a165c84d312f2759509a6047a196
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:75:34 expect(identity.style.width).toBe('254.5px');
+AssertionError: expected 'auto' to be '254.5px' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -41,7 +41,6 @@
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+-    identity.style.width = `${identity.getBoundingClientRect().width}px`;
+     identity.style.overflow = 'clip';
+     const end = (): void => {
+       window.removeEventListener('pointerup', finish, true);
+--- END PATCH ---
+
+mutant-02-clip
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts ecd40e8961d0320b343e7a1f51dac204ac6b1970
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:76:37 expect(identity.style.overflow).toBe('clip');
+AssertionError: expected 'visible' to be 'clip' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -42,7 +42,6 @@
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+     identity.style.width = `${identity.getBoundingClientRect().width}px`;
+-    identity.style.overflow = 'clip';
+     const end = (): void => {
+       window.removeEventListener('pointerup', finish, true);
+       window.removeEventListener('pointercancel', finish, true);
+--- END PATCH ---
+
+mutant-03-pointer-id
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts d079cf159b3d9c581a1fd732c44a2b11fad54161
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:75:34 expect(identity.style.width).toBe('254.5px');
+AssertionError: expected 'auto' to be '254.5px' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -56,7 +56,7 @@
+     };
+     release = end;
+     const finish = (next: PointerEvent): void => {
+-      if (next.pointerId === event.pointerId) end();
++      if (next.pointerId !== event.pointerId) end();
+     };
+     window.addEventListener('pointerup', finish, true);
+     window.addEventListener('pointercancel', finish, true);
+--- END PATCH ---
+
+mutant-04-pointerup
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 6c5e14ebb3624a859da02201756ae962176dbe9f
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:78:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -58,7 +58,6 @@
+     const finish = (next: PointerEvent): void => {
+       if (next.pointerId === event.pointerId) end();
+     };
+-    window.addEventListener('pointerup', finish, true);
+     window.addEventListener('pointercancel', finish, true);
+     window.addEventListener('blur', end);
+     window.addEventListener('pagehide', end);
+--- END PATCH ---
+
+mutant-05-secondary
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 32472e3d903236b542f62892f89bf31bf67e23f2
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'ignores secondary presses'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > ignores secondary presses and hidden telemetry
+Assertion frontend/test/topbar-pan.test.ts:102:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -36,7 +36,7 @@
+   // On one-row layouts, late telemetry must not slide a tab out from under a press.
+   let release: (() => void) | undefined;
+   const press = (event: PointerEvent): void => {
+-    if (!identity || !event.isPrimary || event.button !== 0) return;
++    if (!identity || !event.isPrimary) return;
+     release?.();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+--- END PATCH ---
+
+mutant-06-primary
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 86153f80b436513706a8af2e1f7f604ba27c4426
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'ignores secondary presses'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > ignores secondary presses and hidden telemetry
+Assertion frontend/test/topbar-pan.test.ts:104:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -36,7 +36,7 @@
+   // On one-row layouts, late telemetry must not slide a tab out from under a press.
+   let release: (() => void) | undefined;
+   const press = (event: PointerEvent): void => {
+-    if (!identity || !event.isPrimary || event.button !== 0) return;
++    if (!identity || event.button !== 0) return;
+     release?.();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+--- END PATCH ---
+
+mutant-07-hidden
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 290bb1ab7c5bc728ad22c155a2d429aca95dc9a5
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'ignores secondary presses'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > ignores secondary presses and hidden telemetry
+Assertion frontend/test/topbar-pan.test.ts:111:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -38,7 +38,7 @@
+   const press = (event: PointerEvent): void => {
+     if (!identity || !event.isPrimary || event.button !== 0) return;
+     release?.();
+-    if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
++    if (narrow.matches || panel.hidden) return;
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+     identity.style.width = `${identity.getBoundingClientRect().width}px`;
+--- END PATCH ---
+
+mutant-08-restart
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 911a28e8f2efb680c9a00ea466443cdaac2a2fb5
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'preserves drag suppression'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > preserves drag suppression across a new press after a missing release
+Assertion frontend/test/topbar-pan.test.ts:121:34 expect(identity.style.width).toBe('254.5px');
+AssertionError: expected 'auto' to be '254.5px' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -37,7 +37,6 @@
+   let release: (() => void) | undefined;
+   const press = (event: PointerEvent): void => {
+     if (!identity || !event.isPrimary || event.button !== 0) return;
+-    release?.();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+--- END PATCH ---
+
+mutant-09-detach
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 20da993e4a9a2cb0b5fe4a147555c50e12f817bd
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'preserves drag suppression'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > preserves drag suppression across a new press after a missing release
+Assertion frontend/test/topbar-pan.test.ts:121:34 expect(identity.style.width).toBe('254.5px');
+AssertionError: expected 'auto' to be '254.5px' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -44,7 +44,6 @@
+     identity.style.width = `${identity.getBoundingClientRect().width}px`;
+     identity.style.overflow = 'clip';
+     const end = (): void => {
+-      window.removeEventListener('pointerup', finish, true);
+       window.removeEventListener('pointercancel', finish, true);
+       window.removeEventListener('blur', end);
+       window.removeEventListener('pagehide', end);
+--- END PATCH ---
+
+mutant-10-focus
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 19c1cf0cade9dee5e2634c0122eb7c15ca1c9c6c
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:80:36 expect(document.activeElement).toBe(queue);
+AssertionError: expected <body><header …(1)>…(2)</header></body> to be <button id="tab-queue"></button> // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -38,6 +38,7 @@
+   const press = (event: PointerEvent): void => {
+     if (!identity || !event.isPrimary || event.button !== 0) return;
+     release?.();
++    (event.target as HTMLElement).blur();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+--- END PATCH ---
+
+mutant-11-click
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts af1a9fd40f3534220c9d837b329a8143f36a9656
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:81:25 expect(clicked).not.toHaveBeenCalled();
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -38,6 +38,7 @@
+   const press = (event: PointerEvent): void => {
+     if (!identity || !event.isPrimary || event.button !== 0) return;
+     release?.();
++    (event.target as HTMLElement).click();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+     const overflow = identity.style.overflow;
+--- END PATCH ---
+
+mutant-12-text
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 4a5c3eae957896412a3bab0eac78b5eaffdc4699
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'keeps the tab in place'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > keeps the tab in place until its own pointer releases without taking over the click
+Assertion frontend/test/topbar-pan.test.ts:84:61 expect(document.getElementById('iss-now')!.textContent).toBe('ISS over the Pacific');
+AssertionError: expected '' to be 'ISS over the Pacific' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -51,6 +51,7 @@
+       document.removeEventListener('visibilitychange', end);
+       narrow.removeEventListener('change', end);
+       identity.style.width = width;
++      document.getElementById('iss-now')!.textContent = '';
+       identity.style.overflow = overflow;
+       release = undefined;
+     };
+--- END PATCH ---
+
+mutant-13-pointercancel
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 66e994b6b70b81c965d9d593df057607e6246f3e
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'cleans up a press on pointercancel'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > cleans up a press on pointercancel
+Assertion frontend/test/topbar-pan.test.ts:95:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -59,7 +59,6 @@
+       if (next.pointerId === event.pointerId) end();
+     };
+     window.addEventListener('pointerup', finish, true);
+-    window.addEventListener('pointercancel', finish, true);
+     window.addEventListener('blur', end);
+     window.addEventListener('pagehide', end);
+     document.addEventListener('visibilitychange', end);
+--- END PATCH ---
+
+mutant-14-blur
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 4ad7bea56644b84efbda2d7e20e662b8e368ead8
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'cleans up a press on blur'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > cleans up a press on blur
+Assertion frontend/test/topbar-pan.test.ts:95:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -60,7 +60,6 @@
+     };
+     window.addEventListener('pointerup', finish, true);
+     window.addEventListener('pointercancel', finish, true);
+-    window.addEventListener('blur', end);
+     window.addEventListener('pagehide', end);
+     document.addEventListener('visibilitychange', end);
+     narrow.addEventListener('change', end);
+--- END PATCH ---
+
+mutant-15-pagehide
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 4e2be6c017573bf42f975479418605be2e1e3943
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'cleans up a press on pagehide'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > cleans up a press on pagehide
+Assertion frontend/test/topbar-pan.test.ts:95:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -61,7 +61,6 @@
+     window.addEventListener('pointerup', finish, true);
+     window.addEventListener('pointercancel', finish, true);
+     window.addEventListener('blur', end);
+-    window.addEventListener('pagehide', end);
+     document.addEventListener('visibilitychange', end);
+     narrow.addEventListener('change', end);
+   };
+--- END PATCH ---
+
+mutant-16-visibilitychange
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts eac9f5261efd31901a9cd8936aa812c32cf04650
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'cleans up a press on visibilitychange'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > cleans up a press on visibilitychange
+Assertion frontend/test/topbar-pan.test.ts:95:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -62,7 +62,6 @@
+     window.addEventListener('pointercancel', finish, true);
+     window.addEventListener('blur', end);
+     window.addEventListener('pagehide', end);
+-    document.addEventListener('visibilitychange', end);
+     narrow.addEventListener('change', end);
+   };
+   tabs?.addEventListener('pointerdown', press);
+--- END PATCH ---
+
+mutant-17-change
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 65fbb25c99164120122cc909f9d4ce59f6ed9b26
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'cleans up a press on change'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > tab presses during live updates > cleans up a press on change
+Assertion frontend/test/topbar-pan.test.ts:95:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -63,7 +63,6 @@
+     window.addEventListener('blur', end);
+     window.addEventListener('pagehide', end);
+     document.addEventListener('visibilitychange', end);
+-    narrow.addEventListener('change', end);
+   };
+   tabs?.addEventListener('pointerdown', press);
+   binding = {
+--- END PATCH ---
+
+mutant-18-v2
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 4afb63f7c7d9e3e1ab1c25b615a528a5425362f2
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'restores the original styles after repeated binding'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > live readout initialization > restores the original styles after repeated binding, including a bind mid-press
+Assertion frontend/test/topbar-pan.test.ts:141:34 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -1,42 +1,29 @@
+ const NARROW = '(max-width: 700px)';
+-
+-// The document has one live readout. Reuse its binding until a header element changes.
+-let binding: {
+-  button: HTMLButtonElement;
+-  panel: HTMLElement;
+-  tabs: HTMLElement | null;
+-  identity: HTMLElement | null;
+-  dispose: () => void;
+-} | undefined;
+ 
+ export function bindLiveReadout(): void {
+   const button = document.getElementById('live-readout-toggle');
+   const panel = document.getElementById('live-readout');
+-  const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+-  const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+-  if (binding && binding.button === button && binding.panel === panel
+-    && binding.tabs === tabs && binding.identity === identity) return;
+-  binding?.dispose();
+-  binding = undefined;
+   if (!(button instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return;
+   const narrow = window.matchMedia(NARROW);
+   const apply = (): void => {
+     const open = button.getAttribute('aria-expanded') === 'true';
+     panel.hidden = narrow.matches && !open;
+   };
+-  const toggle = (): void => {
++  button.addEventListener('click', () => {
+     const open = button.getAttribute('aria-expanded') === 'true';
+     button.setAttribute('aria-expanded', open ? 'false' : 'true');
+     apply();
+-  };
+-  button.addEventListener('click', toggle);
++  });
+   narrow.addEventListener('change', apply);
+   apply();
+ 
+   // On one-row layouts, late telemetry must not slide a tab out from under a press.
++  const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
++  const identity = panel.closest<HTMLElement>('.topbar-identity');
++  if (!tabs || !identity) return;
+   let release: (() => void) | undefined;
+-  const press = (event: PointerEvent): void => {
+-    if (!identity || !event.isPrimary || event.button !== 0) return;
++  tabs.addEventListener('pointerdown', (event) => {
++    if (!event.isPrimary || event.button !== 0) return;
+     release?.();
+     if (narrow.matches || panel.hidden || getComputedStyle(panel).display === 'none') return;
+     const width = identity.style.width;
+@@ -64,15 +51,5 @@
+     window.addEventListener('pagehide', end);
+     document.addEventListener('visibilitychange', end);
+     narrow.addEventListener('change', end);
+-  };
+-  tabs?.addEventListener('pointerdown', press);
+-  binding = {
+-    button, panel, tabs, identity,
+-    dispose() {
+-      release?.();
+-      tabs?.removeEventListener('pointerdown', press);
+-      button.removeEventListener('click', toggle);
+-      narrow.removeEventListener('change', apply);
+-    },
+-  };
++  });
+ }
+--- END PATCH ---
+
+mutant-19-midpress
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 059b824616d67a65c4a380c44dae8cc28f9e9921
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'restores the original styles after repeated binding'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > live readout initialization > restores the original styles after repeated binding, including a bind mid-press
+Assertion frontend/test/topbar-pan.test.ts:139:34 expect(identity.style.width).toBe('254.5px');
+AssertionError: expected 'auto' to be '254.5px' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -14,8 +14,6 @@
+   const panel = document.getElementById('live-readout');
+   const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+   const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+-  if (binding && binding.button === button && binding.panel === panel
+-    && binding.tabs === tabs && binding.identity === identity) return;
+   binding?.dispose();
+   binding = undefined;
+   if (!(button instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return;
+--- END PATCH ---
+
+mutant-20-duplicate
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts b63eb8fbe406414c54ddd49907145a0ffaacfdbc
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'toggles once after repeated binding'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > live readout initialization > toggles once after repeated binding and binds a replacement header independently
+Assertion frontend/test/topbar-pan.test.ts:150:50 expect(toggle.getAttribute('aria-expanded')).toBe('true');
+AssertionError: expected 'false' to be 'true' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -14,9 +14,6 @@
+   const panel = document.getElementById('live-readout');
+   const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+   const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+-  if (binding && binding.button === button && binding.panel === panel
+-    && binding.tabs === tabs && binding.identity === identity) return;
+-  binding?.dispose();
+   binding = undefined;
+   if (!(button instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return;
+   const narrow = window.matchMedia(NARROW);
+--- END PATCH ---
+
+mutant-21-global
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts fb4f458f54d95f034a837d582d627e3eb14729d1
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'toggles once after repeated binding'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > live readout initialization > toggles once after repeated binding and binds a replacement header independently
+Assertion frontend/test/topbar-pan.test.ts:154:55 expect(replacement.getAttribute('aria-expanded')).toBe('true');
+AssertionError: expected 'false' to be 'true' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -14,8 +14,7 @@
+   const panel = document.getElementById('live-readout');
+   const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+   const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+-  if (binding && binding.button === button && binding.panel === panel
+-    && binding.tabs === tabs && binding.identity === identity) return;
++  if (binding) return;
+   binding?.dispose();
+   binding = undefined;
+   if (!(button instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return;
+--- END PATCH ---
+
+mutant-22-button-identity
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts deacc4c48964c87a02c51c2f72e5085a6a31e434
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'releases a held press and removes stale listeners'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > releases a held press and removes stale listeners when header elements change
+Assertion frontend/test/topbar-pan.test.ts:171:32 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -14,7 +14,7 @@
+   const panel = document.getElementById('live-readout');
+   const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+   const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+-  if (binding && binding.button === button && binding.panel === panel
++  if (binding && binding.panel === panel
+     && binding.tabs === tabs && binding.identity === identity) return;
+   binding?.dispose();
+   binding = undefined;
+--- END PATCH ---
+
+mutant-23-tabs-identity
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 27c0b3123446aeeab1f994344ebafc50b0b1642d
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'releases a held press and removes stale listeners'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > releases a held press and removes stale listeners when header elements change
+Assertion frontend/test/topbar-pan.test.ts:182:32 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -15,7 +15,7 @@
+   const tabs = document.querySelector<HTMLElement>('.topbar .tabs');
+   const identity = panel?.closest<HTMLElement>('.topbar-identity') ?? null;
+   if (binding && binding.button === button && binding.panel === panel
+-    && binding.tabs === tabs && binding.identity === identity) return;
++    && binding.identity === identity) return;
+   binding?.dispose();
+   binding = undefined;
+   if (!(button instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return;
+--- END PATCH ---
+
+mutant-24-retire-press
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts e67c8054e9a163d957e52e30b77cf5b7197a958d
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'releases a held press and removes stale listeners'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > releases a held press and removes stale listeners when header elements change
+Assertion frontend/test/topbar-pan.test.ts:171:32 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -69,7 +69,6 @@
+   binding = {
+     button, panel, tabs, identity,
+     dispose() {
+-      release?.();
+       tabs?.removeEventListener('pointerdown', press);
+       button.removeEventListener('click', toggle);
+       narrow.removeEventListener('change', apply);
+--- END PATCH ---
+
+mutant-25-retire-click
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts 0536a7fbada4569e62e7a75df6165b351e3507d5
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'releases a held press and removes stale listeners'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > releases a held press and removes stale listeners when header elements change
+Assertion frontend/test/topbar-pan.test.ts:174:50 expect(previous.getAttribute('aria-expanded')).toBe('false');
+AssertionError: expected 'true' to be 'false' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -71,7 +71,6 @@
+     dispose() {
+       release?.();
+       tabs?.removeEventListener('pointerdown', press);
+-      button.removeEventListener('click', toggle);
+       narrow.removeEventListener('change', apply);
+     },
+   };
+--- END PATCH ---
+
+mutant-26-retire-tabs
+Clean frontend/src/live-readout.ts e44ebe7b46375dfa1ca7ac7b76654178ef526a69
+Red frontend/src/live-readout.ts b9f9cd915638075b0ac4c57e42b3f99cbc4dbfa4
+Clean frontend/test/topbar-pan.test.ts d916d5b194d02bf7e7c8fc35a847877ffb59634b
+Red command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts -t 'releases a held press and removes stale listeners'
+Red exit 1, 1 failed, 0 passed, 11 skipped, 12 total
+Test test/topbar-pan.test.ts > releases a held press and removes stale listeners when header elements change
+Assertion frontend/test/topbar-pan.test.ts:182:32 expect(identity.style.width).toBe('auto');
+AssertionError: expected '254.5px' to be 'auto' // Object.is equality
+Green command ./node_modules/.bin/vitest run --maxWorkers=1 --minWorkers=1 test/topbar-pan.test.ts
+Green exit 0, 12 passed, 0 failed, 0 skipped, 12 total
+--- BEGIN PATCH ---
+--- a/frontend/src/live-readout.ts
++++ b/frontend/src/live-readout.ts
+@@ -70,7 +70,6 @@
+     button, panel, tabs, identity,
+     dispose() {
+       release?.();
+-      tabs?.removeEventListener('pointerdown', press);
+       button.removeEventListener('click', toggle);
+       narrow.removeEventListener('change', apply);
+     },
+--- END PATCH ---

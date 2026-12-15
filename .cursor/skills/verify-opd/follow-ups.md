@@ -42,7 +42,7 @@ Recorded after #346 (`74ce5a5`).
 
 `#launch-ascent-caption` is painted at the bottom of `#map-pane`. On iPad and desktop it sits under `#map-launch-coverage`. `launch-planner.mjs` measures that overlap (`caption-under-card` and `overlap WxH`) and does not fail the drive. A pass of the seven sizes measured no overlap at 402 by 874, 304 by 114 at 874 by 402, 1024 by 768, 1180 by 820, 834 by 1210, and 1440 by 900, and 298 by 114 at 768 by 1024. Follow-up 401. A maintain run does not change the product layout.
 
-Recorded after #368 (`174d761`).
+Recorded after #368 (`174d761`). On `e78868e` the closed 62px summary did not overlap the caption at 402 by 874, 834 by 1210, or 1024 by 768. The open brief was not re-measured.
 
 ## Deferred: LP1 does not verify a flight trajectory (402)
 

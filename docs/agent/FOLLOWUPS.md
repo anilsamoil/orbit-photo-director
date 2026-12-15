@@ -4,6 +4,12 @@ Open defects and stale documentation from architecture and feature work. Each en
 
 ## Behavior defects
 
+**GEO IR has no tile-health legend.** The row `IR · <label> · feed unavailable` is only `run.unavailable`: the hold expired or the scan failed. It does not read tile results. Design input if a later change adds tile health: retry and decode facts, wrap-shared attempt keys, and same-frame parent coverage. The removed ledger recorded a failure by reconciling when the view settled. That implementation was rejected. A retry must not clear a failure before the new body is known. A decode failure and an empty body are facts, not successes. Attempt keys must not be shared across world copies. A same-frame parent that this source owns still counts as coverage. Do not read MapLibre's private tile manager.
+
+**An empty GEO IR 200 or 204 is cached as a blank tile, and a corrupt 200 is dropped.** `geo-ir-tiles.ts` returns the body of a 200, including a zero-length body and a body that is not a PNG. MapLibre caches the empty body as a transparent tile and drops a corrupt decode without a legend signal. Pin both before treating either as a healthy frame.
+
+
+
 **The 1 Hz countdown tick overwrites the offline banner.** `rerenderCountdowns` at `main.ts:643` ends with an unconditional `setBanner(bannerWithLaunchesOverlay(bannerFromManifest(...)))`. It ignores `currentlyOffline` and it ignores the tappable "sign in again" banner that `doRefresh` sets when the Access session has expired. Once a manifest exists, either banner survives for at most one second. Pin the offline banner first, then fix.
 
 **Map pin filtering and queue filtering can disagree for a signed-in crew member.** `readActiveDistanceThresholdKm` in `map.ts` resolves the profile with `parseProfileFromURL` only. `main.ts` filters the queue from `currentProfile`, which comes from `resolveAccountProfile`. When those two resolve to different profiles, the map and the queue show different passes for the same operator. The structural work made this visible rather than fixing it: both callers now share one predicate in `pass-filter.ts`, and each still reads its own threshold. `queueDistanceThresholdKm` in `main.ts` is the other half. Deciding which read is correct is a product call.
@@ -29,6 +35,20 @@ Open defects and stale documentation from architecture and feature work. Each en
 **Six Earth radius constants carry two different values.** `iss-sgp4.ts`, `pin-drop.ts` and `terminator.ts` use 6378.137, the equatorial radius. `photo-conditions.ts`, `moon.ts` and `beta-angle.ts` use 6371, the mean radius. Distances computed in one module are therefore not comparable with the other, and the 0.11% difference is large enough to move a nadir distance by kilometres near the threshold. Collapsing them would change output numbers, so it cannot ride inside a structural change. Decide which radius each computation should use, then pin the new numbers.
 
 **The forecast cloud layer is gated off.** `FORECAST_CLOUDS_UI = false` at `map.ts:207` disables a full raster path that still has `nearestForecastFrame`, `refreshForecastCloudLayer`, an `addSource` site, an `addLayer` site, and a test file. Decide whether it is a capability or dead weight before moving it.
+
+## W-30 left for a later pass
+
+**An invalid plan whose sealed floor cannot be read is not replaced.** A verified newer response replaces an invalid file when the seal still yields a floor. A file whose seal does not verify stays in place and serves the bundled baseline. There is no separate reset short of sign-out.
+
+**The transport does not enforce the plan size budget while streaming.** The store rejects an encoded plan above `PlanLimits.encodedBytes`, and a read that finds one extra byte past that cap fails. `PlanTransport` still buffers each artifact before the store sees those bytes. A later pass should stop the stream at the same budget.
+
+**Error names are still coarse.** `StoreFailure.io` carries a short reason string. A later pass can split access, size, and I/O without changing the plan file.
+
+**Directory fsync after power loss is not proved.** The rename and the directory fsync are separate steps and the crash tests stop the process in one run. They do not reboot a disk.
+
+**Duplicate-key detection is a set, and that change has no timing test.** A linear scan of the same keys still accepts and rejects the same documents.
+
+**The crash matrix covers the four plan-file steps.** It does not add a case for every probe event.
 
 ## Stale documentation
 

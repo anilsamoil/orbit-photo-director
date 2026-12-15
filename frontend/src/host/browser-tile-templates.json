@@ -45,14 +45,14 @@
     {
       "id": "gibs-geo-ir",
       "upstream": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{time}/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
-      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES-East, GOES-West, Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat-11, Meteosat IODC)",
       "maxzoom": 6,
       "policy": "session"
     },
     {
       "id": "realearth-geo-ir",
-      "upstream": "https://realearth.ssec.wisc.edu/api/image?products={product}&x={x}&y={y}&z={z}&_v={cache}",
-      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES/Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat)",
+      "upstream": "https://realearth.ssec.wisc.edu/api/image?products={product}_{stamp}&x={x}&y={y}&z={z}",
+      "attribution": "Live IR: <a href=\"https://earthdata.nasa.gov\">NASA GIBS</a> (GOES-East, GOES-West, Himawari) + <a href=\"https://realearth.ssec.wisc.edu\">SSEC RealEarth</a> (Meteosat-11, Meteosat IODC)",
       "maxzoom": 6,
       "policy": "session"
     },

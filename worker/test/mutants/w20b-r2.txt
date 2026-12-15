@@ -1,0 +1,231 @@
+W-20 part (b) r2 mutant run, refreshed at the r4 head. Each patch applies to that source, the command goes red, and the source restores green.
+
+device-auth.ts clean blob: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
+
+## rule 1 deletion acceptance waits for the fence
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: 5f07990c8976556bc3a07d4b12d33899fb6ab650
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects a deletion retry that changes the primary key' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -965,7 +965,7 @@
+   if (!claimed.ok) return reply({ error: 'receipt_conflict' }, 409);
+   const job = await readJson<DeletionJob>(env.CALIB, jobKey);
+   if (!job) return storageFailed();
+-  return continueDeletion(env, job, jobKey, digest);
++  return reply({ ok: true, status: 'retired' }, 202);
+ }
+ 
+ async function continueDeletion(env: DeviceEnv, job: DeletionJob, jobKey: string, digest: string): Promise<Response> {
+failing assertion: test/device-auth.test.ts:1931 expect(claimed.response.status).toBe(503);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## rule 2 assertion purpose must match the route
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: f7bdb728bc581dc4902401a9789356711a040677
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects an assertion whose signed counter or purpose' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -809,7 +809,6 @@
+   if ((parsed.purpose !== 'access' && parsed.purpose !== 'delete') || !Number.isSafeInteger(parsed.counter) || parsed.signature.length > 256) return empty(401);
+   const url = new URL(request.url);
+   const purpose = parsed.purpose;
+-  if (purpose !== requiredPurpose(url.pathname)) return empty(401);
+   const message = [parsed.challenge_id, device.tokenHash, request.method, `${url.pathname}${url.search}`, await sha256Hex(body), String(parsed.counter), purpose].join('\n');
+   if (!await verifyP256(device.installation.public_key, message, parsed.signature)) return empty(401);
+   const challengeKey = `${prefix(env)}/challenge/${await sha256Hex(parsed.challenge_id)}`;
+failing assertion: test/device-auth.test.ts:1669 expect(wrongPurpose.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## rule 3 a Google code cannot open the replacement generation
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: c7fa94d64a1b30bb136cdb32bfc9f392281920eb
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'binds a Google code to the subject generation' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -524,12 +524,10 @@
+   for (let attempt = 0; attempt < 3; attempt += 1) {
+     const subjectRow = await readJson<SubjectRow>(env.CALIB, key);
+     if (subjectRow?.apple_deleted) return reply({ error: 'enrollment_fenced' }, 403);
+-    if (bound && !bindingHolds(subjectRow, bound)) return reply({ error: 'rejected' }, 401);
+     if (!subjectRow?.account_id && consentCovers(authorizedAt, subjectRow?.consent_cutoff)) return reply({ error: 'reauthorization' }, 401);
+     if (subjectRow?.account_id) {
+       const loaded = await accountOp<{ ok: boolean; account?: AccountView }>(env, subjectRow.account_id, { op: 'read', realm: realmOf(env) });
+       if (loaded.account?.deleted && loaded.account.account_id === subjectRow.account_id && loaded.account.generation === subjectRow.generation && loaded.account.realm === realmOf(env)) {
+-        if (bound?.accountId) return reply({ error: 'rejected' }, 401);
+         const settled = await mutate<SubjectRow, 'ok' | 'kept'>(env.CALIB, key, (current) => {
+           if (current?.account_id !== subjectRow.account_id || current.generation !== subjectRow.generation) return stop('kept');
+           const apple = current.apple_deleted === true || loaded.account?.apple_deleted === true;
+@@ -557,7 +555,6 @@
+         const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
+           if (current?.apple_deleted) return stop('lost');
+           if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
+-          if (bound && !bindingHolds(current, bound)) return stop('lost');
+           if (current?.account_id && current.account_id !== resumed) return stop('lost');
+           if ((current?.generation ?? 0) !== generation - 1 && current?.account_id !== resumed) return stop('lost');
+           if (current?.account_id === resumed && current.generation !== generation) return stop('lost');
+@@ -587,7 +584,6 @@
+     const linked = await mutate<SubjectRow, 'ok' | 'lost' | 'covered'>(env.CALIB, key, (current) => {
+       if (current?.apple_deleted) return stop('lost');
+       if (consentCovers(authorizedAt, current?.consent_cutoff)) return stop('covered');
+-      if (bound && !bindingHolds(current, bound)) return stop('lost');
+       if (!bound && current?.account_id) return stop('lost');
+       if (!bound && (current?.generation ?? 0) + 1 !== generation) return stop('lost');
+       return store(rememberSubject(current, { account_id: accountId, generation, apple_deleted: false }), 'ok');
+failing assertion: test/device-auth.test.ts:1684 expect(stale.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## rule 4 Apple enrollment refuses before calling Apple
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: 0d38bc5a0de3399928cd985cf206103a20ac6fd2
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'refuses Apple enrollment when the client secret' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -698,7 +698,6 @@
+     return reply({ error: 'malformed' }, 400);
+   }
+   const secret = await appleClientSecret(env);
+-  if (!secret) return reply({ error: 'service_misconfigured' }, 503);
+   const incoming = await verifyAppleIdentity(body.identity_token, env);
+   if (!incoming) return reply({ error: 'rejected' }, 401);
+   const sessionKey = `${prefix(env)}/apple/${await sha256Hex(body.session_id)}`;
+failing assertion: test/device-auth.test.ts:1811 expect(response.status).toBe(503);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## rule 5 Apple event time is normalized from seconds
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: a8fd309a7197c94d0764daf4f70f6af0afd7fbf9
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'applies an older Apple event only to installations' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1115,7 +1115,7 @@
+ 
+ function eventMillis(value: number): number | null {
+   if (!Number.isSafeInteger(value) || value <= 0) return null;
+-  const start = value < 1_000_000_000_000 ? value * 1000 : value;
++  const start = value;
+   const cutoff = start + (value < 1_000_000_000_000 ? 999 : 0) + CONSENT_SKEW_MS;
+   return Number.isSafeInteger(cutoff) ? cutoff : null;
+ }
+failing assertion: test/device-auth.test.ts:1859 expect(oldSession.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## rule 6 an uncommitted installation cannot open a session
+file: worker/src/device-account.ts
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: 111060ce30f74b06d41ddddc227bd974672c91de
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'reconciles an uncommitted installation' --reporter=verbose
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -499,7 +499,7 @@
+   private sessionView(realm: string, deviceId: string): { admitted: Admission; profile: AccountProfile } | 'provider' | null {
+     const state = this.state();
+     const installation = state?.installations[deviceId];
+-    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.committed === false || installation.revoked) return null;
++    if (!state || state.view.realm !== realm || state.view.deleted || !installation || installation.revoked) return null;
+     if (installation.provider_revoked) return 'provider';
+     return { admitted: { epoch: state.view.epoch, revision: state.view.target_revision, name: state.view.profile.name }, profile: state.view.profile };
+   }
+failing assertion: test/device-auth.test.ts:1745 expect(denied.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## 412 deletion is rejected when retirement is refused
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: 063368baa0fb3add19f87f5cd4289c1928b261a9
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects deletion when the account gate refuses retirement' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -987,7 +987,7 @@
+     op: 'retire', digest, deviceId: job.device_id, generation: job.generation,
+     receiptHash: jobKey.slice(jobKey.lastIndexOf('/') + 1), attemptDigest: job.attempt_digest,
+   });
+-  if (!retired.ok) return reply({ error: retired.reason === 'conflict' ? 'receipt_conflict' : 'rejected' }, retired.reason === 'conflict' ? 409 : 401);
++  if (!retired.ok) return reply({ ok: true, status: 'retired' }, 202);
+   const generation = retired.generation ?? job.generation;
+   const subjectHash = retired.subjectHash;
+   if (!subjectHash) return storageFailed();
+failing assertion: test/device-auth.test.ts:1891 expect(deleted.response.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+
+## 412 a Google code is consumed before provisioning
+file: worker/src/device-auth.ts
+clean: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+mutated: 5d1f432c6597402103ef0227aa3cc2271169f2c2
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'does not issue another installation when a consumed code' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -663,7 +663,7 @@
+     displayName = current.display_name;
+     generation = current.generation;
+     boundAccount = current.bound_account;
+-    return store({ ...current, used: true, state: 'used', subject: '' }, 'taken');
++    return store(current, 'taken');
+   });
+   if (!consumed.ok || !subject) return reply({ error: consumed.ok ? 'rejected' : consumed.reason === 'expired' ? 'expired' : 'rejected' }, 401);
+   return createAccount(env, 'google', issuer, subject, displayName, verifiers, proof.publicKey, Date.now(), null, { accountId: boundAccount, generation }, null);
+failing assertion: test/device-auth.test.ts:395 expect(second.status).toBe(401);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 59 skipped (60)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 59 skipped (60)
+

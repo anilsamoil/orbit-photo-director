@@ -10,6 +10,6 @@ export default {
   },
   test: {
     environment: 'node',
-    include: ['access-gate.test.ts'],
+    include: ['access-gate.test.ts', 'device-access.test.ts'],
   },
 };

@@ -12,7 +12,6 @@ import {
 } from '../../map-core/catalog';
 import type { BBox, LngLat, Point } from '../../map-core/geometry';
 import type { LayerSpec, SourceSpec, StyleSpec, Visibility } from '../../map-core/layer-spec';
-import { assertCatalogueTiles } from '../../../host/tiles';
 import type {
   CameraMove,
   Cursor,
@@ -26,8 +25,10 @@ import type {
   VendorMap,
   VendorMapOptions,
 } from '../../map-core/vendor-map';
+import { GIBS_GEO_IR_MAX_ZOOM } from '../../../tile-precache';
 import { getMapLaunchMode, launchCardBuried } from '../../../map-launch-mode';
 import { gestureBlocksFollow, type GestureReading } from './gesture';
+import { assertRasterTiles, registerGeoIRTileProtocol } from './geo-ir-tiles';
 import { collapseAttribution } from './attribution';
 import { layerListener, mapListener, toHit, toLngLat } from './events';
 
@@ -88,8 +89,8 @@ export function maplibreMapOptions(camera: InitialCamera): {
 /** The style as MapLibre receives it. Domain layer specs are a structural
  *  subset of the vendor's, differing only in how expressions are typed. */
 export function maplibreStyle(style: StyleSpec): StyleSpecification {
-  for (const source of Object.values(style.sources)) {
-    if (source?.type === 'raster') assertCatalogueTiles(source.tiles);
+  for (const [id, source] of Object.entries(style.sources)) {
+    if (source?.type === 'raster') assertRasterTiles(id, source.tiles);
   }
   return {
     version: 8,
@@ -102,8 +103,8 @@ function toVendorLayer(spec: LayerSpec): LayerSpecification {
   return spec as unknown as LayerSpecification;
 }
 
-function toVendorSource(spec: SourceSpec): SourceSpecification {
-  if ('tiles' in spec && Array.isArray(spec.tiles)) assertCatalogueTiles(spec.tiles);
+function toVendorSource(id: SourceId, spec: SourceSpec): SourceSpecification {
+  if (spec.type === 'raster') assertRasterTiles(id, spec.tiles);
   return spec;
 }
 
@@ -452,6 +453,7 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
     style: maplibreStyle(options.style),
     ...maplibreMapOptions(options.camera),
   });
+  registerGeoIRTileProtocol((id) => map.getSource<maplibregl.RasterTileSource>(id)?.tiles?.[0]);
   map.addControl(new maplibregl.NavigationControl(), 'top-left');
   collapseAttribution(options.container);
   exposeForEndToEnd(map);
@@ -500,20 +502,34 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
     visibilityOf: (id: LayerId) => map.getLayoutProperty(id, 'visibility') as Visibility | undefined,
 
     hasSource: (id: SourceId) => map.getSource(id) !== undefined,
-    addSource: (id: SourceId, spec: SourceSpec) => map.addSource(id, toVendorSource(spec)),
+    addSource: (id: SourceId, spec: SourceSpec) => map.addSource(id, toVendorSource(id, spec)),
     removeSource: (id: SourceId) => map.removeSource(id),
     setGeoJson: (id: GeoJsonSourceId, data: GeoJSON.FeatureCollection) => {
       const source = map.getSource(id);
       if (source && 'setData' in source) (source as maplibregl.GeoJSONSource).setData(data);
     },
     setRasterTiles: (id: RasterSourceId, tiles: string[]) => {
-      assertCatalogueTiles(tiles);
+      assertRasterTiles(id, tiles);
       const source = map.getSource(id);
       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
     },
 
+    bounds: () => {
+      const box = map.getBounds();
+      return { west: box.getWest(), south: box.getSouth(), east: box.getEast(), north: box.getNorth() };
+    },
     center: () => toLngLat(map.getCenter()),
     zoom: () => map.getZoom(),
+    rasterCoveringTiles: () => map.coveringTiles({
+      tileSize: 256,
+      maxzoom: GIBS_GEO_IR_MAX_ZOOM,
+      roundZoom: true,
+    }).map((id) => ({
+      z: id.canonical.z,
+      x: id.canonical.x,
+      y: id.canonical.y,
+      wrap: id.wrap,
+    })),
     bearing: () => map.getBearing(),
     moving: () => map.isMoving(),
     userGesture: () => gestureBlocksFollow(reading()),

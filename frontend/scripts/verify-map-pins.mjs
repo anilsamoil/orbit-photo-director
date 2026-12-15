@@ -135,8 +135,8 @@ const MUTATIONS = [
   {
     contract: 'the cloud raster paints at 55% opacity',
     file: MAP,
-    find: "        id: 'gibs-clouds-layer',\n        type: 'raster',\n        source: 'gibs-clouds',\n        paint: { 'raster-opacity': 0.55 },",
-    replace: "        id: 'gibs-clouds-layer',\n        type: 'raster',\n        source: 'gibs-clouds',\n        paint: { 'raster-opacity': 0.7 },",
+    find: "      id: 'gibs-clouds-layer',\n      type: 'raster',\n      source: 'gibs-clouds',\n      paint: { 'raster-opacity': 0.55 },",
+    replace: "      id: 'gibs-clouds-layer',\n      type: 'raster',\n      source: 'gibs-clouds',\n      paint: { 'raster-opacity': 0.7 },",
   },
   {
     contract: 'labels default on when the operator has never chosen',
@@ -165,8 +165,8 @@ const MUTATIONS = [
   {
     contract: 'the IR raster ships hidden so no tile is fetched until the operator asks',
     file: MAP,
-    find: "        source: 'geo-ir',\n        layout: { visibility: 'none' },\n        paint: { 'raster-opacity': 0.82 },",
-    replace: "        source: 'geo-ir',\n        layout: { visibility: 'visible' },\n        paint: { 'raster-opacity': 0.82 },",
+    find: "      layout: { visibility: 'none' as const },\n      paint: { 'raster-opacity': 0.82 },",
+    replace: "      layout: { visibility: 'visible' as const },\n      paint: { 'raster-opacity': 0.82 },",
   },
   {
     contract: 'the catalog order is the order renderMap paints',

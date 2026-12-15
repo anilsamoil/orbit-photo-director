@@ -27,10 +27,6 @@ function sourceIdOf(event: unknown): string | undefined {
   return (event as { sourceId?: string } | undefined)?.sourceId;
 }
 
-function tileLoaded(event: unknown): boolean {
-  return (event as { tile?: { state?: string } } | undefined)?.tile?.state === 'loaded';
-}
-
 /** Wrap a domain handler as the MapLibre listener for `event`. The return
  *  value is what to pass to `map.on` and, later, `map.off`. */
 export function mapListener<K extends keyof VendorEvents>(
@@ -56,7 +52,7 @@ export function mapListener<K extends keyof VendorEvents>(
     case 'error':
       return ((e: unknown) => deliver({ sourceId: sourceIdOf(e) })) as maplibregl.Listener;
     case 'data':
-      return ((e: unknown) => deliver({ sourceId: sourceIdOf(e), tileLoaded: tileLoaded(e) })) as maplibregl.Listener;
+      return ((e: unknown) => deliver({ sourceId: sourceIdOf(e) })) as maplibregl.Listener;
     default:
       return () => deliver(undefined);
   }

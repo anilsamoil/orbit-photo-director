@@ -1,0 +1,195 @@
+platform: Linux
+source SHA: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+
+===== p0-stale-temp =====
+edit: a stale attempt also deletes the next attempt's temp file
+hunk:
+-     guard admit(account, attempt, activation) else {
+-       try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
+-       return .staleActivation
+-     }
++     guard admit(account, attempt, activation) else {
++       try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw))
++       try? files.remove(AccountLayout.planTemp(account, attempt: attempt.raw + 1))
++       return .staleActivation
++     }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a stale attempt cannot remove the new attempt's temp file" recorded an issue at OneFileTests.swift:5:2: Caught error: io("missing accounts/61636374/plan.2.tmp")
+✘ Test "a stale attempt cannot remove the new attempt's temp file" failed after 0.006 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.007 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.004 seconds.
+
+===== p0-dir-fsync =====
+edit: directory sync is reported before the plan file is renamed
+hunk:
+-     try probe.emit(.beforeRename(to))
+-     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
+-       throw StoreFailure.io("rename")
+-     }
+-     try probe.emit(.beforeDirectorySync(to))
++     try probe.emit(.beforeDirectorySync(to))
++     try probe.emit(.beforeRename(to))
++     guard renameat(sourceParent, sourceParts.last ?? "", destParent, destParts.last ?? "") == 0 else {
++       throw StoreFailure.io("rename")
++     }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a crash at each plan write step leaves one verified plan file" recorded an issue at OrderingTests.swift:138:5: Expectation failed: try await reopened.installedPlan(for: account)?.version == expected
+✘ Test "a crash at each plan write step leaves one verified plan file" failed after 0.037 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.037 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.036 seconds.
+
+===== p0-straddle =====
+edit: a read ignores the verified snapshot and opens the file again
+hunk:
+-     if let cached = cache[account.rawValue] { return cached }
+-     let path = AccountLayout.planFile(account)
++     let path = AccountLayout.planFile(account)
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a live snapshot is stable while a reopened store rejects a damaged plan file" recorded an issue at CacheTests.swift:90:2: Caught error: noPlan
+✘ Test "a live snapshot is stable while a reopened store rejects a damaged plan file" failed after 0.021 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.021 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.016 seconds.
+
+===== p0-stale-401 =====
+edit: a 401 pauses the account even after its revision moved
+hunk:
+-     guard admit(account, attempt, activation) else { return .superseded }
+-     guard liveRevision[account.rawValue] == state.revision else { return .superseded }
+-     try writeJSON(["reason": "unauthorized"], AccountLayout.pause(account))
++     guard admit(account, attempt, activation) else { return .superseded }
++     try writeJSON(["reason": "unauthorized"], AccountLayout.pause(account))
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a 401 from a stale revision does not pause the newer revision" recorded an issue at OneFileTests.swift:51:3: Expectation failed: try await opened.store.pauseAttempt(attempt, token, account) == .superseded
+✘ Test "a 401 from a stale revision does not pause the newer revision" recorded an issue at OneFileTests.swift:52:3: Expectation failed: try opened.root.exists(AccountLayout.pause(account)) == false
+✘ Test "a 401 from a stale revision does not pause the newer revision" failed after 0.005 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.005 seconds with 2 issues.
+✔ Test run with 1 test in 0 suites passed after 0.001 seconds.
+
+===== p0-nil-revision =====
+edit: an empty revision is stored as an empty string
+hunk:
+-     if revision.isEmpty || AccountLayout.containsNUL(revision) { throw StoreFailure.io("revision") }
++     if AccountLayout.containsNUL(revision) { throw StoreFailure.io("revision") }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a nil revision is rejected and is not stored as empty" recorded an issue at OneFileTests.swift:61:9: Expectation failed: an error was expected but none was thrown and "Activation(token: 1, accountID: Optional(OPDKit.AccountID(rawValue: "acct")), profileID: Optional(OPDKit.ProfileID(rawValue: "alpha")))" was returned
+✘ Test "a nil revision is rejected and is not stored as empty" recorded an issue at OneFileTests.swift:67:3: Expectation failed: try await opened.store.activation().accountID == nil
+✘ Test "a nil revision is rejected and is not stored as empty" recorded an issue at OneFileTests.swift:69:9: Expectation failed: an error was expected but none was thrown
+✘ Test "a nil revision is rejected and is not stored as empty" failed after 0.001 seconds with 3 issues.
+✘ Test run with 1 test in 0 suites failed after 0.001 seconds with 3 issues.
+✔ Test run with 1 test in 0 suites passed after 0.001 seconds.
+
+===== p0-fresh-signout =====
+edit: sign-out of a store with no account still creates trash
+hunk:
+-     guard let account = state.accountID else {
+-       return Activation(token: state.token, accountID: nil, profileID: nil)
+-     }
++     guard let account = state.accountID else {
++       try? files.write(Data(), to: AccountLayout.trashEntry("fresh"))
++       return Activation(token: state.token, accountID: nil, profileID: nil)
++     }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "sign-out of a fresh store does nothing" recorded an issue at OneFileTests.swift:80:3: Expectation failed: !((FileManager.default → FoundationEssentials.FileManager).fileExists(atPath: opened.url.appendingPathComponent(AccountLayout.trashDirectory).path → "/tmp/opd-3454D0EC-7E5A-4927-AC6D-3EA923A2A9A7/trash") → true)
+✘ Test "sign-out of a fresh store does nothing" failed after 0.005 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.005 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.001 seconds.
+
+===== p0-outbox =====
+edit: the outbox lives inside the account directory
+hunk:
+-     "outbox/\(encode(account.rawValue))"
++     "accounts/\(encode(account.rawValue))/outbox"
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "sign-out leaves the outbox and removes the account plan folder" recorded an issue at OneFileTests.swift:84:2: Caught error: io("path")
+✘ Test "sign-out leaves the outbox and removes the account plan folder" failed after 0.009 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.009 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.015 seconds.
+
+===== p0-quarantine =====
+edit: a non-file plan path is left in place
+hunk:
+-       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
+-         quarantine(path)
+-       }
++       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
++         _ = path
++       }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a non-file at the plan path is quarantined" recorded an issue at OneFileTests.swift:113:3: Expectation failed: !((FileManager.default → FoundationEssentials.FileManager).fileExists(atPath: plan.path → "/tmp/opd-DD7E0E99-DCE0-4B82-A9BE-5430C60F9B97/accounts/61636374/plan.bin") → true)
+✘ Test "a non-file at the plan path is quarantined" recorded an issue at OneFileTests.swift:104:2: Caught error: Error Domain=NSCocoaErrorDomain Code=260 "The file doesn’t exist."UserInfo={NSFilePath=/tmp/opd-DD7E0E99-DCE0-4B82-A9BE-5430C60F9B97/trash, NSURL=file:///tmp/opd-DD7E0E99-DCE0-4B82-A9BE-5430C60F9B97/trash, NSUnderlyingError=Error Domain=NSPOSIXErrorDomain Code=2 "No such file or directory", NSUserStringVariant=["Folder"]}
+✘ Test "a non-file at the plan path is quarantined" failed after 0.002 seconds with 2 issues.
+✘ Test run with 1 test in 0 suites failed after 0.003 seconds with 2 issues.
+✔ Test run with 1 test in 0 suites passed after 0.002 seconds.
+
+===== p0-floor =====
+edit: a damaged file has no floor, so an older version can install
+hunk:
+-   public func versionFloor(for account: AccountID) throws -> PlanVersion? {
+-     if let snapshot = try verified(account) { return snapshot.floor }
+-     let path = AccountLayout.planFile(account)
+-     do {
+-       guard try files.exists(path) else { return nil }
+-       let data = try files.read(path, maximumBytes: PlanLimits.maxFileBytes * PlanLimits.maxArtifacts)
+-       return PlanCodec.declaredFloor(data, account: account)
+-     } catch let error as StoreFailure {
+-       if case .io(let reason) = error, reason == "access" { throw error }
+-       return nil
+-     }
+-   }
++   public func versionFloor(for account: AccountID) throws -> PlanVersion? {
++     try verified(account)?.floor
++   }
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "a corrupt current generation does not lower the version floor" recorded an issue at PremiseTests.swift:191:3: Expectation failed: try await reopened.versionFloor(for: account) == second.version
+✘ Test "a corrupt current generation does not lower the version floor" recorded an issue at PremiseTests.swift:195:3: Expectation failed: try await retry.sync(.timer) == .rejected(reason: "older-version", updateNeeded: false, activation: 1)
+✘ Test "a corrupt current generation does not lower the version floor" recorded an issue at PremiseTests.swift:196:3: Expectation failed: try await reopened.versionFloor(for: account) == second.version
+✘ Test "a corrupt current generation does not lower the version floor" failed after 0.022 seconds with 3 issues.
+✘ Test run with 1 test in 0 suites failed after 0.022 seconds with 3 issues.
+✔ Test run with 1 test in 0 suites passed after 0.021 seconds.
+
+===== p0-bookkeeping =====
+edit: removing the diagnostic after the rename can fail the publish
+hunk:
+-     try? files.remove(AccountLayout.diagnostic(account))
+-     try? files.remove(AccountLayout.backoff(account))
+-     try? files.remove(AccountLayout.pause(account))
+-     return .installed(manifest.version)
++     try files.remove(AccountLayout.diagnostic(account))
++     try? files.remove(AccountLayout.backoff(account))
++     try? files.remove(AccountLayout.pause(account))
++     return .installed(manifest.version)
+sha: f0299a69ec8305db05eeeba8ce3d6b346b232aa6
+platform: Linux
+red: exit 1
+green: exit 0
+✘ Test "post-commit bookkeeping cannot fail a renamed plan" recorded an issue at OneFileTests.swift:119:2: Caught error: io("bookkeeping")
+✘ Test "post-commit bookkeeping cannot fail a renamed plan" failed after 0.015 seconds with 1 issue.
+✘ Test run with 1 test in 0 suites failed after 0.015 seconds with 1 issue.
+✔ Test run with 1 test in 0 suites passed after 0.010 seconds.

@@ -116,9 +116,11 @@ import { parseProfileFromURL } from '../profile';
 import {
   GIBS_GEO_IR_MAX_ZOOM,
   GIBS_MAX_ZOOM,
+  GEO_IR_SOURCES,
   VIIRS_BLACK_MARBLE_MAX_ZOOM,
+  geoIROwnedTileUrl,
   geoIRTimeForNow,
-  gibsGeoIRUrl,
+  geoIRWinBounds,
   gibsTrueColorUrl,
   yesterdayIso,
 } from '../tile-precache';
@@ -206,7 +208,6 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
   const imagery = admittedTile('esri-imagery', tileTemplate('esri-imagery'));
   const labels = admittedTile('esri-labels', tileTemplate('esri-labels'));
   const coast = admittedTile('natural-earth-coastline', tileTemplate('natural-earth-coastline'));
-  const goes = gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow());
   const clouds = gibsTrueColorUrl(dateIso);
   const night = viirsAlphaUrl('2016-01-01', clock.viewMs());
   const sources: StyleSpec['sources'] = {};
@@ -243,13 +244,21 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
     maxzoom: VIIRS_BLACK_MARBLE_MAX_ZOOM,
     attribution: 'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)',
   };
-  if (goes) sources['geo-ir'] = {
-    type: 'raster',
-    tiles: [goes],
-    tileSize: 256,
-    maxzoom: GIBS_GEO_IR_MAX_ZOOM,
-    attribution: 'Live IR: <a href="https://earthdata.nasa.gov">NASA GIBS</a> (GOES/Himawari) + <a href="https://realearth.ssec.wisc.edu">SSEC RealEarth</a> (Meteosat)',
-  };
+  const frame = geoIRTimeForNow();
+  for (const source of GEO_IR_SOURCES) {
+    const tile = geoIROwnedTileUrl(source, frame);
+    if (!tile) continue;
+    const [west, south, east, north] = geoIRWinBounds(source);
+    sources[source.sourceId] = {
+      type: 'raster',
+      tiles: [tile],
+      tileSize: 256,
+      minzoom: 0,
+      maxzoom: GIBS_GEO_IR_MAX_ZOOM,
+      bounds: [west, south, east, north],
+      attribution: tileLayer(source.feed === 'realearth' ? 'realearth-geo-ir' : 'gibs-geo-ir').attribution,
+    };
+  }
   if (labels) sources['esri-labels-reference'] = {
     type: 'raster',
     tiles: [labels],
@@ -272,18 +281,18 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       paint: { 'raster-opacity': 1.0 },
     },
     {
-        id: 'gibs-clouds-layer',
-        type: 'raster',
-        source: 'gibs-clouds',
-        paint: { 'raster-opacity': 0.55 },
-    },
-    {
-      id: 'geo-ir-layer',
+      id: 'gibs-clouds-layer',
       type: 'raster',
-        source: 'geo-ir',
-        layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 0.82 },
+      source: 'gibs-clouds',
+      paint: { 'raster-opacity': 0.55 },
     },
+    ...GEO_IR_SOURCES.map((source) => ({
+      id: source.layerId,
+      type: 'raster' as const,
+      source: source.sourceId,
+      layout: { visibility: 'none' as const },
+      paint: { 'raster-opacity': 0.82 },
+    })),
     {
       id: 'ne-coastline-layer',
       type: 'line' as const,

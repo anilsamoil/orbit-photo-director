@@ -1,0 +1,57 @@
+W-20 part (b) r6 mutant run at the head that contains this log. Each patch was applied to that source, the command went red, the source was restored, and the same command went green.
+
+device-auth.ts clean blob: 4b34c7b0017fcf96071a61fb730ef520d785f494
+device-account.ts clean blob: 2b4f98f46e62da5846c1005a61843399926d9fdd
+
+## 1 Google redemption order is not an Apple nonce check
+file: worker/src/device-auth.ts
+clean: 4b34c7b0017fcf96071a61fb730ef520d785f494
+mutated: c9a6de0dfa7d77698dc568fbfb47484da197de7b
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'accepts an earlier Google redemption' --reporter=verbose
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -498,7 +498,7 @@
+     issued = await accountOp<{ ok: boolean; reason?: string }>(env, account.account_id, {
+       op: 'issue', phase: 'commit', realm: realmOf(env), installation, limit: MAX_INSTALLATIONS, deviceId,
+       primary: verifiers.primary, spare: verifiers.spare, issuedAt, attempt: tokenHash,
+-      consentCutoff: subject?.consent_cutoff ?? null, authorizedAt: account.provider === 'apple' ? authorizedAt : null,
++      consentCutoff: subject?.consent_cutoff ?? null, authorizedAt: installation.issued_at,
+     });
+   } catch {
+     return storageFailed();
+failing assertion: test/device-auth.test.ts:2252 expect(earlier.response.status).toBe(200);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 63 skipped (64)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 63 skipped (64)
+
+## 2 an empty deletion digest does not match the provisional verifier
+file: worker/src/device-account.ts
+clean: 2b4f98f46e62da5846c1005a61843399926d9fdd
+mutated: dc8500b24e746ae36c5892cd6f81a41f453f27bf
+command: ./node_modules/.bin/vitest run test/device-auth.test.ts -t 'rejects an empty deletion digest' --reporter=verbose
+patch:
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -363,8 +363,7 @@ export class AccountGate {
+     return this.transition(() => {
+       const state = this.state();
+       if (!state) return { ok: false as const };
+-      const digest = body.digest;
+-      if (!digest64(digest) || !digest64(state.view.deletion_verifier)) return { ok: false as const };
++      const digest = typeof body.digest === 'string' ? body.digest : '';
+       if (!constantTimeEqual(digest, state.view.deletion_verifier) || Number(body.generation) !== state.view.generation) return { ok: false as const };
+       const stored = this.deletionBinding();
+       const binding = typeof body.receiptHash === 'string' && typeof body.attemptDigest === 'string'
+failing assertion: test/device-auth.test.ts:2219 expect(((await (await retire()).json()) as { ok: boolean }).ok).toBe(false);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 63 skipped (64)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 63 skipped (64)
