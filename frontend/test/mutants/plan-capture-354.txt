@@ -1,0 +1,28 @@
+Run from the repository root. Apply the patch from the first --- a/ line to EOF.
+Command node --test --test-name-pattern='paints dirty overlays' .cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs
+
+Source .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob 7f2e6e0f06c4dd8d38c40546d9c31074ba150579
+Mutated blob ca12cd15f36081b3153ae30c4538367924122dc0
+Test blob 87238e820132314efcbed0c127733f8e5088a023
+not ok 1 - a full capture paints dirty overlays when a queued repaint never runs
+.cursor/skills/verify-opd/scripts/plan-label-proof.test.mjs:230:10
+assert.equal(waited.tilesOk, true, JSON.stringify(waited.detail));
+Red exit 1, 1 failed of 1
+Green exit 0, 1 passed of 1
+Patch follows
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -7207,11 +7207,7 @@
+   if (tilesOk) {
+     const idleStarted = performance.now();
+     painted = await settleIdle(map, PLAN_REPAINT_IDLE_MS, () => {
+-      // Hiding the track and night layers dirties the style after the tiles load.
+-      // A queued frame can absorb triggerRepaint. Flush it before the full capture.
+-      if (full && typeof map.redraw === 'function' && map.loaded?.() === false && map.areTilesLoaded?.() === true) {
+-        map.redraw();
+-      } else if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
++      if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
+     }, full);
+     repaintMs = Math.round(performance.now() - idleStarted);
+     labels = planVisibleTiles(map, 'inset-labels');
