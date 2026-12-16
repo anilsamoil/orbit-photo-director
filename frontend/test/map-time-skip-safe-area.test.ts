@@ -285,7 +285,10 @@ for (const engine of [
           };
         });
         expect(measurements.footer.bottom).toBe(measurements.shots.top);
-        const firstHeight = await page.locator('.map-control-dock').getAttribute('data-first-height');
+        // The observer can publish after the layout snapshot. Its first sample is
+        // immutable, and even a zero-height sample must match this selector.
+        const firstHeight = await page.locator('.map-control-dock[data-first-height]').getAttribute('data-first-height');
+        expect(firstHeight).not.toBeNull();
         expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
         expect(measurements.dock.height).toBeGreaterThanOrEqual(44);
         expect(measurements.time.top).toBeGreaterThanOrEqual(insets.top);
