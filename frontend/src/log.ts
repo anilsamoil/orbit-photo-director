@@ -8,6 +8,7 @@
 
 import { buildPayload, getToken, postCalib } from './calib';
 import { hostKind } from './host/catalogue';
+import { hostRequest } from './host/facade';
 import { formatUtcLabel } from './countdown';
 import type { CalibPayload } from './types';
 import { getAccountProfile } from './profile-session';
@@ -102,7 +103,7 @@ export async function fetchLogResult(
     ? `&profile=${encodeURIComponent(profileName)}`
     : '';
   try {
-    const resp = await fetch(`${baseUrl}/api/log?limit=${limit}${profileQuery}`, {
+    const resp = await hostRequest(`${baseUrl}/api/log?limit=${limit}${profileQuery}`, {
       headers: token ? { 'x-calib-token': token } : {},
       credentials: 'same-origin',
       redirect: 'manual',

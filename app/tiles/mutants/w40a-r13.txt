@@ -1,0 +1,317 @@
+w40a-r13. Apply each patch separately at the repository root. Each patch starts at diff --git and ends immediately before the next ## heading or EOF. Retain blank context lines containing a single space. Source and test hashes are Git blobs. Use the project Python environment with pytest. Machine-specific temporary paths are redacted.
+
+## 1 Limit the candidate pool before accounting for low scores
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 0f90ff17024f673ec07a328600d635e536352a6d
+test blob: 5bda2cdfcfe09db3e6c627ae722dab1a3bf2f2b1 (tests/test_ios_tick.py)
+command: python -m pytest -q --tb=line tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+red test: tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+assertion: tests/test_ios_tick.py:73 assert [row["score"] for row in shared] == list(range(1, 31))
+failure: assert [6, 7, 8, 9, 10, 11, ...] == [1, 2, 3, 4, 5, 6, ...]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..0f90ff17024f673ec07a328600d635e536352a6d 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -106,3 +106,3 @@
+         candidates = ios_candidate_passes(
+-            view["all_passes"], provenance="account" if name is not None else "public-catalog",
++            view["all_passes"][:25], provenance="account" if name is not None else "public-catalog",
+         )
+## 2 Label a private override as a catalogue entry
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: c679cb65d823f46adc4c7d9d68f5bad9d81df05f
+test blob: 5bda2cdfcfe09db3e6c627ae722dab1a3bf2f2b1 (tests/test_ios_tick.py)
+command: python -m pytest -q --tb=line tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+red test: tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+assertion: tests/test_ios_tick.py:78 assert {row["provenance"] for row in private} == {"account"}
+failure: assert {'public-catalog'} == {'account'}
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..c679cb65d823f46adc4c7d9d68f5bad9d81df05f 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -106,3 +106,3 @@
+         candidates = ios_candidate_passes(
+-            view["all_passes"], provenance="account" if name is not None else "public-catalog",
++            view["all_passes"], provenance="public-catalog",
+         )
+## 3 Accept a launch identified only by its target
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 1bff9ac922d1d9bf0e6d0cab88e0ff0f3f28ca34
+test blob: 70003cdd0f32cf52f3c126879fd1479752aab531 (tests/test_ios_candidates.py)
+command: python -m pytest -q --tb=line tests/test_ios_candidates.py::test_both_launch_encodings_stay_out_of_the_ground_pool
+red test: tests/test_ios_candidates.py::test_both_launch_encodings_stay_out_of_the_ground_pool
+assertion: tests/test_ios_candidates.py:31 assert candidates == []
+failure: assert [{'target_id'...lic-catalog'}] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..1bff9ac922d1d9bf0e6d0cab88e0ff0f3f28ca34 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -36,3 +36,3 @@
+         p for p in passes
+-        if not p.get("launch") and not str(p.get("target_id", "")).startswith("launch:")
++        if not p.get("launch")
+     ]
+## 4 Publish account descriptors to the website
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: dec59a672258c68ead5658906e777e7f6d98de2b
+test blob: 5bda2cdfcfe09db3e6c627ae722dab1a3bf2f2b1 (tests/test_ios_tick.py)
+command: python -m pytest -q --tb=line tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+red test: tests/test_ios_tick.py::test_ios_tick_preserves_the_website_and_captures_both_complete_inputs
+assertion: tests/test_ios_tick.py:58 assert "/private/" not in json.dumps(wrapped)
+failure: assert '/private/' not in '{"artifacts...17T120000Z"}'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..dec59a672258c68ead5658906e777e7f6d98de2b 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -85,2 +85,3 @@
+         profiles.setdefault(name, {})["ios_passes"] = entry
++    public.write_text(json.dumps(protected))
+     pointer = out_dir / "protected/manifest.json"
+## 5 Retain the previous account pointer on a tick without profiles
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 416e3d3ecc820541a7f0d85b0a8dd8825c9ac574
+test blob: 70003cdd0f32cf52f3c126879fd1479752aab531 (tests/test_ios_candidates.py)
+command: python -m pytest -q --tb=line tests/test_ios_candidates.py::test_a_tick_without_a_private_profile_replaces_the_protected_pointer
+red test: tests/test_ios_candidates.py::test_a_tick_without_a_private_profile_replaces_the_protected_pointer
+assertion: tests/test_ios_candidates.py:91 assert protected["version"] == website["version"] == "20241017T130000Z"
+failure: assert '20241017T120000Z' == '20241017T130000Z'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..416e3d3ecc820541a7f0d85b0a8dd8825c9ac574 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -89,3 +89,4 @@
+     temporary.write_text(json.dumps(protected, indent=2, sort_keys=True))
+-    temporary.replace(pointer)
++    if personal:
++        temporary.replace(pointer)
+     return public
+## 6 Accept an unsafe projection flag from a protected source
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: 2ab3c0066b9ef85bffdf245a30093cf6aa7ae5c5
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_unsafe_projection_flag_cannot_hide_a_protected_tick[deploy.sh]'
+red test: tests/test_publish_order.py::test_unsafe_projection_flag_cannot_hide_a_protected_tick[deploy.sh]
+assertion: tests/test_publish_order.py:298 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..2ab3c0066b9ef85bffdf245a30093cf6aa7ae5c5 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -17,3 +17,3 @@
+         raise ValueError("invalid plan version")
+-    if "protected_plan" in public:
++    if public.get("protected_plan"):
+         raise ValueError("only the publisher can declare a website-only plan")
+## 7 Look up an old private object on a website tick
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: dafea079a5adeab496963a9d260a0c50f5c1a25d
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_website_tick_only_activates_public_files[deploy_wrangler.sh]'
+red test: tests/test_publish_order.py::test_website_tick_only_activates_public_files[deploy_wrangler.sh]
+assertion: tests/test_publish_order.py:261 assert sent == {**original, "protected_plan": False}
+failure: assert {'artifacts':...s': 0.0}, ...} == {'artifacts':...s': 0.0}, ...}
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..dafea079a5adeab496963a9d260a0c50f5c1a25d 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -39,3 +39,3 @@
+     if not guarded:
+-        public["protected_plan"] = False
++        public["protected_plan"] = True
+         protected = deepcopy(public)
+## 8 Downgrade a view with only a declared iOS candidate
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: e8ba531fc26e3e1b442a573c7b117d4a9fc0c71f
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_website_tick_cannot_bypass_plan_validation[descriptor]'
+red test: tests/test_publish_order.py::test_website_tick_cannot_bypass_plan_validation[descriptor]
+assertion: tests/test_publish_order.py:286 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..e8ba531fc26e3e1b442a573c7b117d4a9fc0c71f 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -24,3 +24,3 @@
+     protected_path = out / "protected/manifest.json"
+-    has_candidates = "ios_passes" in public["artifacts"] or any(
++    has_candidates = any(
+         os.path.lexists(path) for path in (folder / "private", folder / "ios_passes.json")
+## 9 Downgrade a view with private files and a missing projection
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: f2a105e25de07798e81a37ea04f1bfedf5375c93
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[missing]'
+red test: tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[missing]
+assertion: tests/test_publish_order.py:318 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..f2a105e25de07798e81a37ea04f1bfedf5375c93 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -25,3 +25,3 @@
+     has_candidates = "ios_passes" in public["artifacts"] or any(
+-        os.path.lexists(path) for path in (folder / "private", folder / "ios_passes.json")
++        os.path.lexists(path) for path in (folder / "ios_passes.json",)
+     )
+## 10 Permit an older pointer despite current iOS input
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: 365d12ab760bcc84d3872c5ecf876ffac37b2f07
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[stale]'
+red test: tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[stale]
+assertion: tests/test_publish_order.py:318 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..365d12ab760bcc84d3872c5ecf876ffac37b2f07 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -35,3 +35,3 @@
+         if not guarded and (
+-            has_candidates or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", prior) or prior > version
++            not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", prior) or prior > version
+         ):
+## 11 Send old account data on a later ordinary tick
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: 0557a93164fc65d082b86a490596c7550fe29755
+test blob: 5bda2cdfcfe09db3e6c627ae722dab1a3bf2f2b1 (tests/test_ios_tick.py)
+command: python -m pytest -q --tb=line tests/test_ios_tick.py::test_website_after_ios_only_stages_its_own_files
+red test: tests/test_ios_tick.py::test_website_after_ios_only_stages_its_own_files
+assertion: tests/test_ios_tick.py:120 assert json.loads((dest / "manifest.json").read_bytes()) == {**stock, "protected_plan": False}
+failure: assert {'artifacts':...6666667}, ...} == {'artifacts':...6666667}, ...}
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..0557a93164fc65d082b86a490596c7550fe29755 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -39,3 +39,3 @@
+     if not guarded:
+-        public["protected_plan"] = False
++        public["protected_plan"] = os.path.lexists(protected_path)
+         protected = deepcopy(public)
+## 12 Follow a protected pointer outside the run
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: d4bc7512417cae616214a9073def374dc4553ad3
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[symlink]'
+red test: tests/test_publish_order.py::test_incomplete_projection_stops_before_staging_uploads[symlink]
+assertion: tests/test_publish_order.py:318 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..d4bc7512417cae616214a9073def374dc4553ad3 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -29,3 +29,3 @@
+     if has_candidates or os.path.lexists(protected_path.parent):
+-        if protected_path.resolve() != protected_path.absolute():
++        if protected_path.absolute() != protected_path.absolute():
+             raise ValueError("protected manifest symlink")
+## 13 Trust a website artifact of the expected length despite a bad digest
+file: scripts/stage_plan.py
+clean blob: ebe03d0b731b49f18b66bdb2af6b4273f156d8de
+mutated blob: 2e14714991df0219b70568fe11d2071012a43cb6
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_website_tick_cannot_bypass_plan_validation[corrupt]'
+red test: tests/test_publish_order.py::test_website_tick_cannot_bypass_plan_validation[corrupt]
+assertion: tests/test_publish_order.py:286 assert result.returncode != 0
+failure: assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+index ebe03d0b731b49f18b66bdb2af6b4273f156d8de..2e14714991df0219b70568fe11d2071012a43cb6 100644
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -76,3 +76,3 @@
+             dest.stat().st_size != entry["bytes"]
+-            or hashlib.sha256(dest.read_bytes()).hexdigest() != entry["sha256"]
++            and hashlib.sha256(dest.read_bytes()).hexdigest() != entry["sha256"]
+         ):
+## 14 Skip the protected no-profile pointer with deploy.sh
+file: scripts/deploy.sh
+clean blob: c1c74ab1ebc7d74c21756ca6fdb951bd4ab15c32
+mutated blob: 85510e5af30db4b33b6e5e70aa13719521e83cbb
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_rclone_publishes_a_no_profile_pointer_without_old_bodies[deploy.sh]'
+red test: tests/test_publish_order.py::test_rclone_publishes_a_no_profile_pointer_without_old_bodies[deploy.sh]
+assertion: tests/test_publish_order.py:122 assert "test-bucket/protected/v/20261211T000000Z/manifest.json" in log
+failure: assert 'test-bucket/protected/v/20261211T000000Z/manifest.json' in 'copy [temporary path] r2:test-bucket/v/20261211T00...[temporary path]/manifest.json r2:test-bucket/manifest.json --header-upload Cache-Control: public, max-age=10\n'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+index c1c74ab1ebc7d74c21756ca6fdb951bd4ab15c32..85510e5af30db4b33b6e5e70aa13719521e83cbb 100755
+--- a/scripts/deploy.sh
++++ b/scripts/deploy.sh
+@@ -66,3 +66,3 @@
+ # Website-only ticks skip it and disable protected lookup in the public pointer.
+-if [ ! -f "$STAGE/website_only" ]; then
++if [ -f "$STAGE/website_only" ]; then
+   rclone copyto "$STAGE/protected/manifest.json" "$REMOTE/protected/v/$VERSION/manifest.json" \
+## 15 Skip the protected no-profile pointer with deploy_wrangler.sh
+file: scripts/deploy_wrangler.sh
+clean blob: fddef4749827549dde85f703b9fc4615e9c5d79d
+mutated blob: eb59b2a55f0ff601642e2224ccdbe7b8b098b4e8
+test blob: 312fdebe3ba74e39dcdc6a7a2fbe73fe743bab9e (tests/test_publish_order.py)
+command: python -m pytest -q --tb=line 'tests/test_publish_order.py::test_rclone_publishes_a_no_profile_pointer_without_old_bodies[deploy_wrangler.sh]'
+red test: tests/test_publish_order.py::test_rclone_publishes_a_no_profile_pointer_without_old_bodies[deploy_wrangler.sh]
+assertion: tests/test_publish_order.py:122 assert "test-bucket/protected/v/20261211T000000Z/manifest.json" in log
+failure: assert 'test-bucket/protected/v/20261211T000000Z/manifest.json' in 'r2 object put test-bucket/v/20261211T000000Z/passes.json --file [temporary path] --content-type application/json --cache-control public, max-age=10 --remote\n'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/deploy_wrangler.sh b/scripts/deploy_wrangler.sh
+index fddef4749827549dde85f703b9fc4615e9c5d79d..eb59b2a55f0ff601642e2224ccdbe7b8b098b4e8 100755
+--- a/scripts/deploy_wrangler.sh
++++ b/scripts/deploy_wrangler.sh
+@@ -48,3 +48,3 @@
+ # Only an iOS tick owns the versioned protected pointer.
+-if [ ! -f "$STAGE/website_only" ]; then
++if [ -f "$STAGE/website_only" ]; then
+   wrangler r2 object put "$BUCKET/protected/v/$VERSION/manifest.json" \

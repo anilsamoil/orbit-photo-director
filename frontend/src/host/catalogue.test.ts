@@ -24,6 +24,7 @@ import {
   sessionOnly,
   surfaceCredit,
 } from './catalogue';
+import { tileTemplate } from './tiles';
 
 const sources = readFileSync(resolve(__dirname, '../../../app/tiles/SOURCES.md'), 'utf8');
 
@@ -128,6 +129,69 @@ describe('tile catalogue flags', () => {
 describe('resolved iOS tile products', () => {
   const at = (id: string, z: number) =>
     fillCatalogueTile(id, z, 0, 0).replace('{time}', '2026-12-01T12:00:00Z').replace('{date}', '2026-12-01');
+
+  const stamped = tileTemplate('realearth-geo-ir')
+    .replace('{product}', 'Met11-SEVIRI-FD-BAND09-enh').replace('{stamp}', '20240229_235959')
+    .replace('{x}', '63').replace('{y}', '63').replace('{z}', '6');
+
+  it('describes stamped Met11 only on the reviewed row and grid', () => {
+    const row = layerById('realearth-meteosat-ir')!;
+    expect(layerForUrl(stamped)).toBe(row);
+    expect(layerForUrl(stamped.replace('x=63&y=63&z=6', 'x=0&y=0&z=0'))).toBe(row);
+    expect(layerForUrl(stamped, [row, { ...row }])).toBeUndefined();
+    expect(layerForUrl(stamped, [{ ...row, id: 'unrelated' }])).toBeUndefined();
+    expect(layerForUrl(stamped, [{ ...row, url: row.url!.replace('Met11', 'Met8') }])).toBeUndefined();
+    expect(layerForUrl(stamped.replace('z=6', 'z=7'))).toBeUndefined();
+  });
+
+  it('rejects invalid Met11 timestamps and noncanonical image coordinates', () => {
+    for (const stamp of ['20260229_235959', '20240229_240000', '20240229_235960', '20240229.235959', '00000000_000000']) {
+      expect(layerForUrl(stamped.replace('20240229_235959', stamp)), stamp).toBeUndefined();
+    }
+    for (const invalid of [
+      stamped.replace('Met11', 'Met8'), stamped.replace('Met11', 'Met12'), stamped + '&_v=1',
+      stamped.replace('https:', 'http:'), stamped.replace('ssec.', 'test.'),
+      stamped.replace('x=63', 'x=64'), stamped.replace('y=63', 'y=64'), stamped.replace('z=6', 'z=06'),
+      stamped.replace('x=63', 'x=-1'), stamped.replace('x=63&y=63', 'y=63&x=63'), stamped + '#frame',
+    ]) {
+      expect(layerForUrl(invalid), invalid).toBeUndefined();
+    }
+  });
+
+  it('keeps both Met11 formats blocked on iOS and passes browser URLs through unchanged', async () => {
+    const fetcher = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>();
+    for (const url of [stamped, at('realearth-meteosat-ir', 4)]) {
+      expect(iosTileRequest(url, 'ios')).toBeNull();
+      expect(iosMayRequest(url, 'ios')).toBe(false);
+      expect(tileMayPersist(url, 'ios')).toBe(false);
+      expect(retainPrecacheUrl(url, 'ios')).toBe(false);
+      await expect(iosMapRequest(url, 'Tile', 'ios')).rejects.toThrow('tile not admitted');
+      expect(await loadIosTile(url, 'ios', fetcher)).toBeNull();
+      expect(iosTileRequest(url, 'browser')).toEqual({ url });
+      expect(await iosMapRequest(url, 'Tile', 'browser')).toEqual({ url });
+      expect(iosMayRequest(url, 'browser')).toBe(true);
+      expect(tileMayPersist(url, 'browser')).toBe(true);
+      expect(retainPrecacheUrl(url, 'browser')).toBe(true);
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('does not inherit legacy rights for stamped Met11 after a flag change', () => {
+    const row = layerById('realearth-meteosat-ir')!;
+    const original = { ...row };
+    try {
+      row.enabled_on_ios = true;
+      row.storage_policy = 'durable';
+      expect(iosTileRequest(at(row.id, 4), 'ios')).toBeTruthy();
+      expect(layerForUrl(stamped)).toBeUndefined();
+      expect(iosTileRequest(stamped, 'ios')).toBeNull();
+      expect(tileMayPersist(stamped, 'ios')).toBe(false);
+      expect(retainPrecacheUrl(stamped, 'ios')).toBe(false);
+      expect(iosMayRequest(stamped, 'ios')).toBe(false);
+    } finally {
+      Object.assign(row, original);
+    }
+  });
 
   it('chooses the complete infrared product from the grouped browser layer', () => {
     expect(productEnabled('GOES-West_ABI_Band13_Clean_Infrared', 'ios')).toBe(true);

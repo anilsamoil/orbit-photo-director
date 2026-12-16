@@ -1,0 +1,97 @@
+W-40(a) website-only publication and W-20 deletion replay after integration. Apply each patch separately at the repository root, from diff --git or --- a/ through the line before the next ## heading or EOF. Preserve blank context spaces. Reverse before the green command.
+
+## 1. Probe stale private data after a plain tick
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts c115c3ff4fe21afd04878d1644c2218f8c868d7c
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'ignores stale protected objects when a website-only tick reuses the version' --reporter=verbose
+Red test test/device-auth.test.ts > device access > ignores stale protected objects when a website-only tick reuses the version
+Assertion worker/test/device-auth.test.ts:972 expect(await response.json()).toEqual(website);
+Observed stale private profile instead of website-only manifest
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -602,10 +602,6 @@
+       const version = manifestVersion(publicPlan);
+       if (!version || !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(version)) return 'unavailable';
+       if (!this.matches(admitted)) return 'missing';
+-      // A website-only publication can reuse a version with older private objects.
+-      if (publicPlan && typeof publicPlan === 'object' && 'protected_plan' in publicPlan) {
+-        return publicPlan.protected_plan === false ? publicPlan : 'unavailable';
+-      }
+       // One committed pointer selects both projections. An interrupted upload
+       // of a future version cannot replace the active private descriptor.
+       const key = `protected/v/${version}/manifest.json`;
+
+## 2. Accept a malformed projection marker
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts bba1bc5532fe2bb73b97d3dc5100554000bf63de
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'refuses a malformed website-only marker before looking up private data' --reporter=verbose
+Red test test/device-auth.test.ts > device access > refuses a malformed website-only marker before looking up private data
+Assertion worker/test/device-auth.test.ts:988 expect(response.status).toBe(503);
+Observed 200 instead of 503
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -604,7 +604,7 @@
+       if (!this.matches(admitted)) return 'missing';
+       // A website-only publication can reuse a version with older private objects.
+       if (publicPlan && typeof publicPlan === 'object' && 'protected_plan' in publicPlan) {
+-        return publicPlan.protected_plan === false ? publicPlan : 'unavailable';
++        return publicPlan;
+       }
+       // One committed pointer selects both projections. An interrupted upload
+       // of a future version cannot replace the active private descriptor.
+
+## 3. Ignore prior use on delete
+Clean blob worker/src/device-auth.ts 30c3ce48e3605577b67d18fecd563fe9351a61ec
+Mutated blob worker/src/device-auth.ts f9580bd59d5501f49b3b2b4d2e7bd51316f07356
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects reuse of a consumed delete challenge with a fresh signed counter' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects reuse of a consumed delete challenge with a fresh signed counter
+Assertion worker/test/device-auth.test.ts:2605 expect(replay.status).toBe(401);
+Observed 202 instead of 401
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 30c3ce48e3605577b67d18fecd563fe9351a61ec
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -830,7 +830,7 @@
+   if (!await verifyP256(device.installation.public_key, message, parsed.signature)) return empty(401);
+   const challengeKey = `${prefix(env)}/challenge/${await sha256Hex(parsed.challenge_id)}`;
+   const consumed = await mutate<ChallengeRow, 'ok' | 'reject'>(env.CALIB, challengeKey, (current) => {
+-    if (!current || current.used || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
++    if (!current || (current.used && purpose !== 'delete') || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
+     if (purpose === 'delete' && current.generation !== device.account.generation) return stop('reject');
+     if (current.device_id !== device.installation.device_id || !constantTimeEqual(current.token_hash, device.tokenHash)) return stop('reject');
+     return store({ ...current, used: true }, 'ok');
+
+## 4. Leave the delete challenge unused
+Clean blob worker/src/device-auth.ts 30c3ce48e3605577b67d18fecd563fe9351a61ec
+Mutated blob worker/src/device-auth.ts 5512602e815af516ae74945536e917a96cb3005a
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects reuse of a consumed delete challenge with a fresh signed counter' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects reuse of a consumed delete challenge with a fresh signed counter
+Assertion worker/test/device-auth.test.ts:2605 expect(replay.status).toBe(401);
+Observed 202 instead of 401
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 30c3ce48e3605577b67d18fecd563fe9351a61ec
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -833,7 +833,7 @@
+     if (!current || current.used || Date.now() >= current.exp || current.purpose !== purpose) return stop('reject');
+     if (purpose === 'delete' && current.generation !== device.account.generation) return stop('reject');
+     if (current.device_id !== device.installation.device_id || !constantTimeEqual(current.token_hash, device.tokenHash)) return stop('reject');
+-    return store({ ...current, used: true }, 'ok');
++    return store({ ...current, used: purpose !== 'delete' }, 'ok');
+   });
+   if (!consumed.ok) return empty(401);
+   const build = request.headers.get('x-opd-build');

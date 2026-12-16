@@ -1,0 +1,132 @@
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob b2fdfafe49fc346cba2d411b4fbe333e3929d7b8
+Test blob frontend/test/webkit-floor.test.ts 6f19cf7f0adc40f421b7a9600b6b70e4027ced6f
+Command cd frontend && bun run test test/webkit-floor.test.ts -t 'requires the corner-lift WebKit case names' --reporter=verbose
+Red test test/webkit-floor.test.ts > webkit floor > requires the corner-lift WebKit case names, not only the count
+Assertion frontend/test/webkit-floor.test.ts:374 expect(titles).toEqual(CORNER_LIFT_WEBKIT_CASES.map((name) => name.replace(/^map corner lift WebKit /, '')));
+AssertionError: expected [ …(17) ] to deeply equal [ …(17) ]
+red exit 1, Tests  1 failed | 20 skipped (21)
+After reversal, green exit 0, Tests  1 passed | 20 skipped (21)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -23,5 +23,5 @@
+   'map corner lift WebKit schedules no sync for a text change on a footer that is not the watched one',
+   'map corner lift WebKit keeps T+90 inside the 390x520 viewport when the time strip is visible',
+-  'map corner lift WebKit tracks the shot-list border box only while the page is active',
++  'map corner lift WebKit tracks the shot-list border box on every page',
+ ] as const;
+ 
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob dc47e7031d5d30228ca3b813479a71b19b31417c
+Test blob frontend/test/webkit-floor.test.ts 6f19cf7f0adc40f421b7a9600b6b70e4027ced6f
+Command cd frontend && bun run test test/webkit-floor.test.ts -t 'rejects a WebKit describe removed by an engine filter' --reporter=verbose
+Red test test/webkit-floor.test.ts > webkit floor > rejects a WebKit describe removed by an engine filter
+Assertion frontend/test/webkit-floor.test.ts:262 expect(verdict.reasons).toContain('test/map-time-skip-safe-area.test.ts passed 0 below minimum 69');
+AssertionError: expected [ …(3) ] to include 'test/map-time-skip-safe-area.test.ts …'
+red exit 1, Tests  1 failed | 20 skipped (21)
+After reversal, green exit 0, Tests  1 passed | 20 skipped (21)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -27,5 +27,5 @@
+ 
+ export const BROWSER_FILE_MINIMUMS: Readonly<Record<string, number>> = {
+-  'test/map-time-skip-safe-area.test.ts': 69,
++  'test/map-time-skip-safe-area.test.ts': 68,
+   'test/pass-row-fit.test.ts': 56,
+   'test/map-review-targets.test.ts': 28,
+File frontend/scripts/frontend-shards.ts
+Clean blob 588e029dc96f780c259262da636a78ffa6a85d61
+Mutated blob e08bb69b39260d1d7800d8df863499edb2ae0318
+Test blob frontend/test/frontend-shards.test.ts d3cd84e4c8cfea294e5e142ea2876b303ec7cfca
+Command cd frontend && bun run test test/frontend-shards.test.ts -t 'keeps the WebKit floor at the current per-file sum' --reporter=verbose
+Red test test/frontend-shards.test.ts > frontend shards > keeps the WebKit floor at the current per-file sum
+Assertion frontend/test/frontend-shards.test.ts:97 expect(UNSHARDED_WEBKIT_CASES).toBe(WEBKIT_PASSED_FLOOR);
+AssertionError: expected 267 to be 268 // Object.is equality
+red exit 1, Tests  1 failed | 6 skipped (7)
+After reversal, green exit 0, Tests  1 passed | 6 skipped (7)
+--- a/frontend/scripts/frontend-shards.ts
++++ b/frontend/scripts/frontend-shards.ts
+@@ -8,5 +8,5 @@
+ 
+ export const SHARD_COUNT = 2;
+-export const UNSHARDED_WEBKIT_CASES = 268;
++export const UNSHARDED_WEBKIT_CASES = 267;
+ const DEFAULT_WEIGHT_SECONDS = 60;
+ 
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob 2d837486ee07a45ec607461a61367f7794ae8a9e
+Test blob frontend/test/webkit-floor.test.ts 6f19cf7f0adc40f421b7a9600b6b70e4027ced6f
+Command cd frontend && bun run test test/webkit-floor.test.ts -t 'accepts the full browser set' --reporter=verbose
+Red test test/webkit-floor.test.ts > webkit floor > accepts the full browser set
+Assertion frontend/test/webkit-floor.test.ts:270 expect(verdict.reasons).toEqual([]);
+AssertionError: expected [ 'webkit passed 267 below floor 268' ] to deeply equal []
+red exit 1, Tests  1 failed | 20 skipped (21)
+After reversal, green exit 0, Tests  1 passed | 20 skipped (21)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -30,5 +30,5 @@
+   'test/pass-row-fit.test.ts': 56,
+   'test/map-review-targets.test.ts': 28,
+-  'test/safe-area-layout.test.ts': 23,
++  'test/safe-area-layout.test.ts': 22,
+   'test/map-corner-lift.test.ts': CORNER_LIFT_WEBKIT_CASES.length,
+   'test/map-gesture-hold.test.ts': 15,
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob cdaee4258d3f573229ffc81c665168ab2a3742fd
+Test blob frontend/test/webkit-floor.test.ts 6f19cf7f0adc40f421b7a9600b6b70e4027ced6f
+Command cd frontend && bun run test test/webkit-floor.test.ts -t 'accepts the full browser set' --reporter=verbose
+Red test test/webkit-floor.test.ts > webkit floor > accepts the full browser set
+Assertion frontend/test/webkit-floor.test.ts:270 expect(verdict.reasons).toEqual([]);
+AssertionError: expected [ 'webkit passed 267 below floor 268' ] to deeply equal []
+red exit 1, Tests  1 failed | 20 skipped (21)
+After reversal, green exit 0, Tests  1 passed | 20 skipped (21)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -28,5 +28,5 @@
+ export const BROWSER_FILE_MINIMUMS: Readonly<Record<string, number>> = {
+   'test/map-time-skip-safe-area.test.ts': 69,
+-  'test/pass-row-fit.test.ts': 56,
++  'test/pass-row-fit.test.ts': 55,
+   'test/map-review-targets.test.ts': 28,
+   'test/safe-area-layout.test.ts': 23,
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob c7c6670411593318825b23e345a844b8444edee4
+Test blob frontend/test/webkit-floor.test.ts 6f19cf7f0adc40f421b7a9600b6b70e4027ced6f
+Command cd frontend && bun run test test/webkit-floor.test.ts -t 'accepts the full browser set' --reporter=verbose
+Red test test/webkit-floor.test.ts > webkit floor > accepts the full browser set
+Assertion frontend/test/webkit-floor.test.ts:270 expect(verdict.reasons).toEqual([]);
+AssertionError: expected [ 'webkit passed 267 below floor 268' ] to deeply equal []
+red exit 1, Tests  1 failed | 20 skipped (21)
+After reversal, green exit 0, Tests  1 passed | 20 skipped (21)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -36,5 +36,5 @@
+   'test/map-chrome-startup.test.ts': 6,
+   'test/map-north-follow.test.ts': 7,
+-  'test/map-repin-safe-area.test.ts': 6,
++  'test/map-repin-safe-area.test.ts': 5,
+   'test/map-chrome-idle.test.ts': 4,
+   'test/map-import-layout.test.ts': 3,
+File frontend/scripts/webkit-floor.ts
+Clean blob 4ab4f936c7ede0a39602389f622b4efbd35b390f
+Mutated blob 4f0e37de8811a400ce46814dc142a40dfdf99117
+Test blob frontend/test/frontend-shards.test.ts d3cd84e4c8cfea294e5e142ea2876b303ec7cfca
+Command cd frontend && bun run test test/frontend-shards.test.ts -t 'requires a minimum for every WebKit browser file' --reporter=verbose
+Red test test/frontend-shards.test.ts > frontend shards > requires a minimum for every WebKit browser file
+Assertion frontend/test/frontend-shards.test.ts:106 expect(Object.keys(BROWSER_FILE_MINIMUMS).sort()).toEqual(files.sort());
+AssertionError: expected [ 'test/close-browser.test.ts', …(16) ] to deeply equal [ 'test/close-browser.test.ts', …(17) ]
+red exit 1, Tests  1 failed | 6 skipped (7)
+After reversal, green exit 0, Tests  1 passed | 6 skipped (7)
+--- a/frontend/scripts/webkit-floor.ts
++++ b/frontend/scripts/webkit-floor.ts
+@@ -38,5 +38,4 @@
+   'test/map-repin-safe-area.test.ts': 6,
+   'test/map-chrome-idle.test.ts': 4,
+-  'test/map-import-layout.test.ts': 3,
+   'test/map-picker-inspector-safe-area.test.ts': 4,
+   'test/map-satellite-picker-safe-area.test.ts': 3,

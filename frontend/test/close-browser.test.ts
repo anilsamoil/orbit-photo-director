@@ -454,6 +454,31 @@ async function stoppedEngine(name: string, type: typeof chromium, executablePath
   }
 }
 
+it('keeps the browser command pipes open until close is requested', async () => {
+  const child = track(detached('sleep', ['30']));
+  const piped = track(spawn('sleep', ['30'], { detached: true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] }));
+  let pipesOpen = false;
+  try {
+    await closeBrowser({
+      browser: { close: async () => {} },
+      server: {
+        process: () => piped,
+        close: () => {
+          pipesOpen = [3, 4].every((fd) => piped.stdio[fd] != null && piped.stdio[fd]?.destroyed === false);
+          try { process.kill(piped.pid!, 'SIGTERM'); } catch { /* already exited */ }
+          return Promise.resolve();
+        },
+      },
+    }, 'protocol');
+    expect(pipesOpen).toBe(true);
+    expect(child.exitCode).toBeNull();
+    expect(child.signalCode).toBeNull();
+  } finally {
+    killGroup(piped.pid);
+    killGroup(child.pid);
+  }
+});
+
 describe('launched browsers', () => {
   it('closes a running chrome process when it exits', async () => {
     await runningEngine('chrome', chromium, chromiumExecutablePath());

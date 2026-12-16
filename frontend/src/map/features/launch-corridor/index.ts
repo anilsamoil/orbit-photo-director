@@ -1,5 +1,6 @@
 import { wrapLon } from '../../../geo';
 import { ingestPasses } from '../../../host/catalogue';
+import { sameOriginFetch, type StringFetch } from '../../../host/facade';
 import { openLaunchDetails, renderLegacyLaunchCard } from '../../../launch-card';
 import { launchCatalog, subscribeLaunchSlots } from '../../../launch-catalog';
 import {
@@ -141,7 +142,7 @@ function applyHazardLoad(result: HazardLoad): void {
 }
 
 /** Fetch the hazard file again. A newer catalog refresh supersedes an older reply. */
-export function reloadLaunchHazards(fetcher: typeof fetch = fetch): Promise<void> {
+export function reloadLaunchHazards(fetcher: StringFetch = sameOriginFetch): Promise<void> {
   const epoch = state.hazardEpoch + 1;
   state.hazardEpoch = epoch;
   state.hazardStarted = true;
@@ -272,7 +273,7 @@ export function syncLaunchHazards(now: number): void {
   const core = state.core;
   if (!core) return;
   if (!state.hazardStarted && import.meta.env.MODE !== 'test') {
-    void reloadLaunchHazards(fetch);
+    void reloadLaunchHazards(sameOriginFetch);
   }
   paintHazards(core, now);
   settlePendingFocus(core);
@@ -377,7 +378,7 @@ export function syncMapLaunchMode(): void {
 export { syncMapLaunchMode as _syncMapLaunchModeForTest };
 
 /** Fetch hazards again after a catalog refresh, including one that keeps the same pins. */
-export function onHazardCatalogRefresh(fetcher: typeof fetch = fetch): Promise<void> {
+export function onHazardCatalogRefresh(fetcher: StringFetch = sameOriginFetch): Promise<void> {
   if (!state.core) return Promise.resolve();
   return reloadLaunchHazards(fetcher);
 }

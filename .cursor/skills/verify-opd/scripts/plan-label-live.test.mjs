@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPlanLabelChecks, compareLockedPair, PLAN_TILE_HELPERS } from './drive.mjs';
@@ -13,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const frontend = resolve(root, 'frontend');
 const require = createRequire(resolve(frontend, 'package.json'));
 const { chromium, webkit } = require('playwright');
-const { createServer } = require('vite');
+const { createServer, resolveConfig } = require('vite');
 const chromePath = ['/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].find((path) => existsSync(path));
 const engines = [
   { name: 'chromium', type: chromium, executablePath: chromePath },
@@ -45,32 +46,68 @@ function placedNames(placement) {
   return [...new Set((placement.labels || []).filter((label) => label.box).map((label) => label.name))].sort();
 }
 
-async function openMap(engine) {
-  const server = await createServer({
-    configFile: resolve(frontend, 'vite.config.ts'),
-    root: frontend,
-    optimizeDeps: { exclude: ['maplibre-gl'] },
-    server: { host: '127.0.0.1', port: 0 },
-  });
-  await server.listen();
-  const browser = await engine.type.launch({ headless: true, executablePath: engine.executablePath });
-  const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
-  const page = await context.newPage();
-  const address = server.httpServer?.address();
-  const port = typeof address === 'object' && address ? address.port : 5173;
-  page.on('pageerror', (error) => console.log('pageerror', engine.name, error.message));
-  await page.goto(`http://127.0.0.1:${port}/test/plan-label-live.html`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => !!window.__planMap, undefined, { timeout: 20000 });
-  await waitSettled(page);
-  return {
-    page,
-    context,
-    close: async () => {
-      await browser.close();
-      await server.close();
-    },
-  };
+async function openMap(engine, startServer = createServer) {
+  const cacheDir = mkdtempSync(resolve(tmpdir(), 'opd-plan-label-vite-'));
+  let server;
+  let browser;
+  async function close() {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await server?.close();
+      } finally {
+        rmSync(cacheDir, { recursive: true, force: true });
+      }
+    }
+  }
+  try {
+    server = await startServer({
+      cacheDir,
+      configFile: resolve(frontend, 'vite.config.ts'),
+      root: frontend,
+      optimizeDeps: { exclude: ['maplibre-gl'] },
+      server: { host: '127.0.0.1', port: 0 },
+    });
+    await server.listen();
+    browser = await engine.type.launch({ headless: true, executablePath: engine.executablePath });
+    const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
+    const page = await context.newPage();
+    const address = server.httpServer?.address();
+    const port = typeof address === 'object' && address ? address.port : 5173;
+    page.on('pageerror', (error) => console.log('pageerror', engine.name, error.message));
+    await page.goto(`http://127.0.0.1:${port}/test/plan-label-live.html`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!window.__planMap, undefined, { timeout: 20000 });
+    await waitSettled(page);
+    return { page, context, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
 }
+
+test('plan label maps isolate Vite caches and remove them on setup failure', async () => {
+  const ordinary = await resolveConfig({ root: frontend }, 'serve');
+  const caches = [];
+  const failure = new Error('setup interrupted');
+  const engine = { type: { launch() { throw failure; } } };
+  for (const stage of ['create', 'launch']) {
+    let created = false;
+    let closed = false;
+    await assert.rejects(openMap(engine, async (options) => {
+      const { cacheDir } = await resolveConfig(options, 'serve');
+      caches.push(cacheDir);
+      created = existsSync(cacheDir);
+      if (stage === 'create') throw failure;
+      return { listen() {}, close() { closed = existsSync(cacheDir); } };
+    }), (error) => error === failure);
+    assert.ok(caches.at(-1) !== ordinary.cacheDir, 'plan labels must have their own Vite cache');
+    assert.ok(created);
+    assert.equal(closed, stage === 'launch');
+    assert.equal(existsSync(caches.at(-1)), false);
+  }
+  assert.notEqual(caches[0], caches[1]);
+});
 
 function loadPng(dir, name) {
   return readFileSync(new URL(`./fixtures/${dir}/${name}.png`, import.meta.url)).toString('base64');
@@ -401,8 +438,8 @@ async function renameFrance(page) {
 
 test('the paired capture rejects Egypt that arrives on main after the early row', { timeout: 180000 }, async () => {
   const session = await openMap(engines[0]);
-  const main = await session.context.newPage();
   try {
+    const main = await session.context.newPage();
     await main.goto(session.page.url(), { waitUntil: 'domcontentloaded' });
     await main.waitForFunction(() => !!window.__planMap, undefined, { timeout: 20000 });
     await waitSettled(main);
@@ -427,16 +464,16 @@ test('the paired capture rejects Egypt that arrives on main after the early row'
     assert.ok(failed, 'paired caller accepted the early France placement');
     assert.match(failed.message, /plan label place/);
     assert.match(failed.message, /"reason":"parity"/);
-  } finally {
     await main.close();
+  } finally {
     await session.close();
   }
 });
 
 test('a delayed Canada paint is read from the captured placement', { timeout: 180000 }, async () => {
   const session = await openMap(engines[0]);
-  const main = await session.context.newPage();
   try {
+    const main = await session.context.newPage();
     await main.goto(session.page.url(), { waitUntil: 'domcontentloaded' });
     await main.waitForFunction(() => !!window.__planMap, undefined, { timeout: 20000 });
     await waitSettled(main);
@@ -453,8 +490,8 @@ test('a delayed Canada paint is read from the captured placement', { timeout: 18
     assert.ok(failed, 'paired caller accepted the early Canada opacity');
     assert.match(failed.message, /plan label raster-name/);
     assert.match(failed.message, /"reason":"opacity"/);
-  } finally {
     await main.close();
+  } finally {
     await session.close();
   }
 });

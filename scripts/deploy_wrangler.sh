@@ -45,9 +45,12 @@ while IFS= read -r FILE; do
     --cache-control "private, no-store" --remote >/dev/null
 done < "$STAGE/private.list"
 
-wrangler r2 object put "$BUCKET/protected/v/$VERSION/manifest.json" \
-  --file "$STAGE/protected/manifest.json" --content-type "application/json" \
-  --cache-control "private, no-store" --remote >/dev/null
+# Only an iOS tick owns the versioned protected pointer.
+if [ ! -f "$STAGE/website_only" ]; then
+  wrangler r2 object put "$BUCKET/protected/v/$VERSION/manifest.json" \
+    --file "$STAGE/protected/manifest.json" --content-type "application/json" \
+    --cache-control "private, no-store" --remote >/dev/null
+fi
 wrangler r2 object put "$BUCKET/manifest.json" \
   --file "$STAGE/manifest.json" --content-type "application/json" \
   --cache-control "public, max-age=10" --remote >/dev/null

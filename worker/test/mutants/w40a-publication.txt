@@ -1,0 +1,385 @@
+W-40(a) private publication. Apply one patch at a time from the repository root. Keep the single-space context lines. A patch starts after Patch follows and ends before the next heading or at EOF. Reverse before the green command.
+
+## 1. Trust a public list for private access
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts de1150bdafda3b8aad7ffea1933cba430e27edc1
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects a private descriptor embedded' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects a private descriptor embedded in a website-only plan
+Assertion worker/test/device-auth.test.ts:1002 expect((await protectedCall(body!.token, 'GET', `/d/${path}`)).status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -505,7 +505,7 @@
+     const personal = key.includes('/private/');
+     const raw = await this.planManifest(admitted, personal);
+     if (raw === 'unavailable') return 'unavailable';
+-    if (raw === 'missing' || (personal && !admitted.publication)) return 'missing';
++    if (raw === 'missing') return 'missing';
+     const projected = projectManifest(raw, [admitted.name]);
+     if (!projected || projected.version !== version || !allowedPaths(projected).has(key)) return 'missing';
+     return this.matches(admitted) ? 'ok' : 'missing';
+
+## 2. Expose a private descriptor in a website-only manifest
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts 91920c00d835a4d003c1127ce064cb69cc6f0f6d
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'rejects a private descriptor embedded' --reporter=verbose
+Red test test/device-auth.test.ts > device access > rejects a private descriptor embedded in a website-only plan
+Assertion worker/test/device-auth.test.ts:1003 expect((await protectedCall(body!.token, 'GET', '/d/manifest.json')).status).toBe(503);
+Observed expected 200 to be 503 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -538,7 +538,7 @@
+     if (raw === 'unavailable') return this.denial(503);
+     if (raw === 'missing' || (admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
+     const projected = projectManifest(raw, [admitted.name]);
+-    if (projected && !admitted.publication && [...allowedPaths(projected)].some((path) => path.includes('/private/'))) {
++    if (projected && admitted.publication && [...allowedPaths(projected)].some((path) => path.includes('/private/'))) {
+       return this.denial(503);
+     }
+     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
+
+## 3. Skip the publication check for manifest
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts aa0f15ea784c47d9e7b99ed0296f34c621ebbc8a
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private manifest when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private manifest when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1055 expect(result.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -536,7 +536,7 @@
+     if (!admitted) return this.denial(404);
+     const raw = await this.planManifest(admitted, true);
+     if (raw === 'unavailable') return this.denial(503);
+-    if (raw === 'missing' || (admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
++    if (raw === 'missing' || (false) || !this.matches(admitted)) return this.denial(404);
+     const projected = projectManifest(raw, [admitted.name]);
+     if (projected && !admitted.publication && [...allowedPaths(projected)].some((path) => path.includes('/private/'))) {
+       return this.denial(503);
+
+## 4. Skip the publication check for GET
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts 6f755c89b156eafe361ce92675b71ac2e06f646a
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private GET when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private GET when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1055 expect(result.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -649,7 +649,7 @@
+       await reader.cancel().catch(() => {});
+       return this.denial(503);
+     }
+-    if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) {
++    if ((false) || !this.matches(admitted)) {
+       await reader.cancel().catch(() => {});
+       return this.denial(404);
+     }
+
+## 5. Skip the publication check for HEAD
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts ce55b7f60e3da0f84e9aa7b0bf7313f675805036
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private HEAD when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private HEAD when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1055 expect(result.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -638,7 +638,7 @@
+       : notModifiedSince(inbound.get('if-modified-since'), described.uploaded);
+     if (unchanged || !object) {
+       await cancelBody(object);
+-      if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
++      if ((false) || !this.matches(admitted)) return this.denial(404);
+       return new Response(null, { status: unchanged ? 304 : 200, headers });
+     }
+     const reader = readerFrom(object).getReader();
+
+## 6. Skip the publication check for conditional
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts ce55b7f60e3da0f84e9aa7b0bf7313f675805036
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private conditional when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private conditional when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1055 expect(result.status).toBe(404);
+Observed expected 304 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -638,7 +638,7 @@
+       : notModifiedSince(inbound.get('if-modified-since'), described.uploaded);
+     if (unchanged || !object) {
+       await cancelBody(object);
+-      if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
++      if ((false) || !this.matches(admitted)) return this.denial(404);
+       return new Response(null, { status: unchanged ? 304 : 200, headers });
+     }
+     const reader = readerFrom(object).getReader();
+
+## 7. Skip the publication check for first chunk
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts 6f755c89b156eafe361ce92675b71ac2e06f646a
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private first chunk when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private first chunk when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1055 expect(result.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -649,7 +649,7 @@
+       await reader.cancel().catch(() => {});
+       return this.denial(503);
+     }
+-    if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) {
++    if ((false) || !this.matches(admitted)) {
+       await reader.cancel().catch(() => {});
+       return this.denial(404);
+     }
+
+## 8. Skip the publication check for next chunk
+Clean blob worker/src/device-account.ts 802a56fed454b8ffaf910ea742241c45d6891b46
+Mutated blob worker/src/device-account.ts d868be5908e5a416fe21832213cbd7ab1e517ac0
+Test blob worker/test/device-auth.test.ts faaf0209bfc9c260d9f3a3db319e65a03285cfc3
+Command cd worker && npx vitest run test/device-auth.test.ts -t 'stops a private next chunk when a website-only' --reporter=verbose
+Red test test/device-auth.test.ts > device access > stops a private next chunk when a website-only tick replaces the pointer
+Assertion worker/test/device-auth.test.ts:1053 await expect(reader.read()).rejects.toThrow('authorization_closed');
+Observed promise resolved "{ …(2) }" instead of rejecting
+Red exit 1, 1 failed, 78 skipped by the name filter (79 total)
+Restored clean blob 802a56fed454b8ffaf910ea742241c45d6891b46
+Green exit 0, 1 passed, 78 skipped by the name filter (79 total)
+Patch follows
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -677,7 +677,7 @@
+         const next = staged ?? await takeChunk(reader, carry);
+         staged = undefined;
+         carry = next.rest;
+-        if ((next.chunk && admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || closed()) {
++        if ((next.chunk && false) || closed()) {
+           controller.error(new Error('authorization_closed'));
+           await reader.cancel();
+           return;
+
+## 9. Read from the unstaged object key
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 9222ace269d4f85a2f79a0d26e19f26691781252
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'serves GET and bodyless HEAD only' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > serves GET and bodyless HEAD only for a granted profile
+Assertion worker/test/index.test.ts:776 expect(jack.status).toBe(200);
+Observed expected 404 to be 200 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -37,7 +37,7 @@
+   const entry = plan.artifacts?.profiles?.[name]?.ios_passes;
+   const path = `v/${version}/private/${name}/ios_passes.json`;
+   if (entry?.path !== path) return null;
+-  const object = await site.get(`protected/${path}`);
++  const object = await site.get(path);
+   if (!object) return null;
+   const text = await object.text();
+   const bytes = new TextEncoder().encode(text);
+
+## 10. Allow a stale projection on a website-only tick
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 5b4c4b3c5063bf5a7ac4a8c662bbe1b8d6f56e46
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'refuses uncommitted and website-only' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > refuses uncommitted and website-only plans even with leftover private files
+Assertion worker/test/index.test.ts:727 expect(denied.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -26,7 +26,7 @@
+ ): Promise<string | null> {
+   const pointer = await site.get('manifest.json');
+   const website = await pointer?.json<{ version?: unknown; protected_plan?: unknown }>();
+-  if (!pointer?.httpEtag || !website || typeof website !== 'object' || 'protected_plan' in website) return null;
++  if (!pointer?.httpEtag || !website || typeof website !== 'object') return null;
+   const version = website.version;
+   if (typeof version !== 'string' || !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(version)) return null;
+   if (requestedVersion !== null && requestedVersion !== version) return null;
+
+## 11. Skip checking the private digest
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 1e5448daa59bb6993d8574335c0b3bfdd2de65d7
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'requires the exact protected descriptor' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > requires the exact protected descriptor and matching private bytes
+Assertion worker/test/index.test.ts:738 expect((await fetchWorker(env, route)).status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -44,7 +44,7 @@
+   if (entry.bytes !== bytes.length) return null;
+   const digest = await crypto.subtle.digest('SHA-256', bytes);
+   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+-  if (entry.sha256 !== sha256) return null;
++
+   const publication = { key, pointer: pointer.httpEtag, projection: manifest.httpEtag };
+   return await stillPublished(site, publication) ? text : null;
+ }
+
+## 12. Skip checking the private byte length
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 4a9f2d9c315934a79ac8c9192ec97889d4d0bc8a
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'requires the exact protected descriptor' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > requires the exact protected descriptor and matching private bytes
+Assertion worker/test/index.test.ts:750 expect((await fetchWorker(env, route)).status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -41,7 +41,7 @@
+   if (!object) return null;
+   const text = await object.text();
+   const bytes = new TextEncoder().encode(text);
+-  if (entry.bytes !== bytes.length) return null;
++
+   const digest = await crypto.subtle.digest('SHA-256', bytes);
+   const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+   if (entry.sha256 !== sha256) return null;
+
+## 13. Skip checking the private profile path
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts c9be2afd798ca42bcc54fc853be7eaa0cdcd83b9
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'requires the exact protected descriptor' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > requires the exact protected descriptor and matching private bytes
+Assertion worker/test/index.test.ts:750 expect((await fetchWorker(env, route)).status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -36,7 +36,7 @@
+   if (!manifest?.httpEtag || plan?.version !== version) return null;
+   const entry = plan.artifacts?.profiles?.[name]?.ios_passes;
+   const path = `v/${version}/private/${name}/ios_passes.json`;
+-  if (entry?.path !== path) return null;
++  if (!entry) return null;
+   const object = await site.get(`protected/${path}`);
+   if (!object) return null;
+   const text = await object.text();
+
+## 14. Skip checking the private version
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 693def6e617f63bde73b03239ff400fd6b8bf2ad
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'requires the exact protected descriptor' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > requires the exact protected descriptor and matching private bytes
+Assertion worker/test/index.test.ts:750 expect((await fetchWorker(env, route)).status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -33,7 +33,7 @@
+   const key = `protected/v/${version}/manifest.json`;
+   const manifest = await site.get(key);
+   const plan = await manifest?.json<ProtectedManifest>();
+-  if (!manifest?.httpEtag || plan?.version !== version) return null;
++  if (!manifest?.httpEtag || !plan) return null;
+   const entry = plan.artifacts?.profiles?.[name]?.ios_passes;
+   const path = `v/${version}/private/${name}/ios_passes.json`;
+   if (entry?.path !== path) return null;
+
+## 15. Ignore a replaced projection
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts 1f8d5eb897afe15ff0ea4e0815d316ec97185117
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'denies bytes if the projection changes' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > denies bytes if the projection changes during the read
+Assertion worker/test/index.test.ts:769 expect(response.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -14,7 +14,7 @@
+ export async function stillPublished(site: R2Bucket, publication: Publication): Promise<boolean> {
+   try {
+     const projection = await site.head(publication.key);
+-    if (projection?.httpEtag !== publication.projection) return false;
++
+     return (await site.head('manifest.json'))?.httpEtag === publication.pointer;
+   } catch {
+     return false;
+
+## 16. Ignore a replaced website pointer
+Clean blob worker/src/private-plan.ts 9874d2d27283afb2754537dea07dc68fb621c35b
+Mutated blob worker/src/private-plan.ts d9b50b2287e66109751035529fc180135c9bb536
+Test blob worker/test/index.test.ts aac1ee0976e4ee833c597aa2bd6c6190a7c20cb6
+Command cd worker && npx vitest run test/index.test.ts -t 'denies bytes if the pointer changes' --reporter=verbose
+Red test test/index.test.ts > private ios plan route > denies bytes if the pointer changes during the read
+Assertion worker/test/index.test.ts:769 expect(response.status).toBe(404);
+Observed expected 200 to be 404 // Object.is equality
+Red exit 1, 1 failed, 72 skipped by the name filter (73 total)
+Restored clean blob 9874d2d27283afb2754537dea07dc68fb621c35b
+Green exit 0, 1 passed, 72 skipped by the name filter (73 total)
+Patch follows
+--- a/worker/src/private-plan.ts
++++ b/worker/src/private-plan.ts
+@@ -15,7 +15,7 @@
+   try {
+     const projection = await site.head(publication.key);
+     if (projection?.httpEtag !== publication.projection) return false;
+-    return (await site.head('manifest.json'))?.httpEtag === publication.pointer;
++    return true;
+   } catch {
+     return false;
+   }

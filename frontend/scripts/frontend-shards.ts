@@ -7,7 +7,7 @@ const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const includeRoots = ['test', join('src', 'map'), join('src', 'host')];
 
 export const SHARD_COUNT = 2;
-export const UNSHARDED_WEBKIT_CASES = 251;
+export const UNSHARDED_WEBKIT_CASES = 268;
 const DEFAULT_WEIGHT_SECONDS = 60;
 
 export type ShardPlan = {

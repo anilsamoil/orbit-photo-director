@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Map as MapLibreMap } from 'maplibre-gl';
@@ -738,7 +739,7 @@ describe('plan inset labels', () => {
   it('marks the frame when the glyph file is large enough to draw names', async () => {
     const bytes = new Uint8Array(10001);
     const fetchGlyphs = vi.fn(async () => ({ ok: true, arrayBuffer: async () => bytes.buffer }));
-    vi.stubGlobal('fetch', fetchGlyphs);
+    installAdapterTransport(fetchGlyphs);
     const frame = document.createElement('div');
     Object.defineProperty(frame, 'clientWidth', { configurable: true, value: 274 });
     Object.defineProperty(frame, 'clientHeight', { configurable: true, value: 900 });

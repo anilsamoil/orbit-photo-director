@@ -1,9 +1,10 @@
+import { installAdapterTransport } from '../../test/adapter-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { renderCard } from '../card';
 import { buildTargetPopupContent } from '../map/features/targets/popup';
 import { resolveAccountProfile } from '../profile-session';
-import { readSnapshot } from '../snapshot';
+import { applicableIosPool, clearSnapshot, readIosPool, readSnapshot, saveIosPool } from '../snapshot';
 import { buildPrecacheUrls, publicPrefetchPasses } from '../tile-precache';
 import type { Manifest, PassEntry } from '../types';
 import {
@@ -172,22 +173,31 @@ describe('account plan bytes', () => {
       artifacts: { profiles: { 'g1-fixture': { ios_passes: entry } } },
     } as unknown as Manifest;
     const fetches: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const transport = vi.fn(async (url: string, _init?: RequestInit) => {
       fetches.push(url);
       return new Response(body, { status: 200 });
-    }));
+    });
+    installAdapterTransport(transport);
     const rows = await fetchIosPasses(manifest, '', 'g1-fixture');
     expect(rows?.map((row) => row.target_id)).toEqual(['g1-synthetic', 'g1-later']);
     expect(fetches).toEqual(['/v/g1/ios_passes.json']);
     await expect(fetchIosPasses(manifest, '', 'other-account')).resolves.toBeNull();
     expect(fetches).toEqual(['/v/g1/ios_passes.json']);
+    expect(transport.mock.calls[0]?.[1]?.cache).toBe('force-cache');
+    ios();
+    await expect(fetchIosPasses(manifest, '', 'g1-fixture')).resolves.toHaveLength(2);
+    expect(transport.mock.calls[1]?.[1]?.cache).toBe('no-store');
+    entry.sha256 = '0'.repeat(64);
+    await expect(fetchIosPasses(manifest, '', 'g1-fixture')).rejects.toThrow(/sha256 mismatch/);
+    await expect(fetchIosPasses(manifest, '', 'other-account')).resolves.toBeNull();
+    expect(transport).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('snapshot account migration', () => {
   it('moves a verified account off the legacy key and drops the source when the rewrite fails', async () => {
     ios();
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify({
       ok: true,
       profile: { name: 'anil', displayName: 'Anil' },
       profiles: [{ name: 'anil', displayName: 'Anil' }],
@@ -245,6 +255,16 @@ describe('snapshot account migration', () => {
     writes.length = 0;
     readSnapshot();
     expect(writes).toEqual([]);
+    memoryStore.set('opd-snapshot', dirty);
+    const pool = { version: '20241017T120000Z', account: 'anil', profile: 'fixture', state: 'empty' as const };
+    expect(saveIosPool(pool)).toBe(true);
+    expect(applicableIosPool(pool.version, pool.account, pool.profile)).toEqual(pool);
+    expect(applicableIosPool(pool.version, pool.account, 'other')).toBeNull();
+    expect(applicableIosPool(pool.version, 'other', pool.profile)).toBeNull();
+    expect(applicableIosPool('20241017T130000Z', pool.account, pool.profile)).toBeNull();
+    clearSnapshot();
+    expect(readIosPool()).toBeNull();
+    expect(readSnapshot()).toBeNull();
   });
 });
 

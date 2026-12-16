@@ -1,0 +1,55 @@
+W-10 r12. Run Vitest commands in frontend/. Apply each patch independently from the repository root. Extract from diff --git through the newline immediately before the next ## heading or EOF. Keep single-space context lines.
+
+## 1 an existing warning must update on the second imagery change
+file: frontend/src/map-legend.ts
+clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
+mutated: 7b87584fd7845730b7a980281daf154dae70e2a7
+command: bun run test test/map-legend.test.ts -t 'marks the Legend button' --reporter=verbose
+failing test: map legend disclosure > Chromium > marks the Legend button while an IR warning is the imagery line
+failing assertion: frontend/test/map-legend.test.ts:153 expect(updated, JSON.stringify(current)).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-legend.ts b/frontend/src/map-legend.ts
+index fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99..7b87584fd7845730b7a980281daf154dae70e2a7 100644
+--- a/frontend/src/map-legend.ts
++++ b/frontend/src/map-legend.ts
+@@ -49,6 +49,7 @@
+     button.removeAttribute('aria-describedby');
+     return;
+   }
++  if (note.textContent) return;
+   note.textContent = text;
+   note.hidden = false;
+   dot.hidden = false;
+## 2 the description must identify the warning for assistive technology
+file: frontend/src/map-legend.ts
+clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
+mutated: 0c2f29386d8c0585d56aeec35f49be2866d5ac66
+command: bun run test test/map-legend.test.ts -t 'marks the Legend button' --reporter=verbose
+failing test: map legend disclosure > Chromium > marks the Legend button while an IR warning is the imagery line
+failing assertion: frontend/test/map-legend.test.ts:162 expect(await change(unavailable, true)).toEqual({ ...shown, text: unavailable });
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-legend.ts b/frontend/src/map-legend.ts
+index fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99..0c2f29386d8c0585d56aeec35f49be2866d5ac66 100644
+--- a/frontend/src/map-legend.ts
++++ b/frontend/src/map-legend.ts
+@@ -52,7 +52,7 @@
+   note.textContent = text;
+   note.hidden = false;
+   dot.hidden = false;
+-  button.setAttribute('aria-describedby', 'map-legend-warning');
++  button.setAttribute('aria-describedby', 'map-legend-toggle');
+ }
+ 
+ export function bindLegendDisclosure(root?: ParentNode | null): void {

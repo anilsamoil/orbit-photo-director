@@ -24,6 +24,10 @@ Astra round 3 raised these findings during W-02.
 
 **Ground proof loses earlier evidence on exit or retry.** Exit SNAP during checks 1–7 and reopen it, or retry a blocked recovery or stress check. The ground controller loses the completed rows on exit and clears earlier evidence on retry. Persist each completed row and allow the tester to retry the blocked stage directly. [`HostProofGround.swift:132`](../../app/ios/App/App/HostProofGround.swift#L132)
 
+## W-30 plan sync
+
+**W-32 needs the complete target document from the approved device transport.** With a synthetic account and no targets, feed the JSON from `AccountGate.emitTargets` at `/d/profiles/<profile>/targets` to `ProfileDocumentParser.parse`. The device response has `targets` and `revision`. Parsing fails at `profile.removedCurated` because the response omits `removedCuratedIds` and `removedCuratedUpdatedAt`. The architecture specifies a revision-bound read at `/d/api/browser/profiles/<profile>/targets`. Verify both fields, full target records, and revision changes end to end when connecting that route. Only an authoritative response can say that no curated targets were removed. Keep missing fields invalid.
+
 ## W-40 baseline map pack
 
 **Real Blue Marble, Black Marble 2016, and Natural Earth image bytes are still not in git.** W-40(a) does not contain the pack builder. W-40(b) owns `app/tiles/build.py`, the latitude and TMS tests, and the workflow lock check. The design estimate for the real imagery remains 68,250,000 payload bytes (1,365 tiles per raster, two rasters, 25,000 bytes each).

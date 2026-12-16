@@ -224,3 +224,115 @@ def test_forecast_upload_precedes_both_manifests_and_failure_stops_commit(tmp_pa
     assert prefix in lines[-3]
     assert "test-bucket/protected/v/20261211T000000Z/manifest.json" in lines[-2]
     assert "test-bucket/manifest.json" in lines[-1]
+
+
+def _website_tree(tmp_path: Path, *, hour: int = 0) -> Path:
+    from datetime import UTC, datetime
+
+    from generator.manifest import version_id, write_manifest
+
+    out = tmp_path / "out"
+    now = datetime(2026, 12, 11, hour, tzinfo=UTC)
+    version = version_id(now)
+    path = out / "v" / version / "passes.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("[]")
+    profile = path.with_name("passes_sample.json")
+    profile.write_text("[]")
+    write_manifest(
+        out, version, now, now, now, "fixture", "test", {"passes": path},
+        profile_artifacts={"sample": {"passes": profile}},
+    )
+    return out
+
+
+@pytest.mark.parametrize("script", ["deploy.sh", "deploy_wrangler.sh"])
+def test_website_tick_only_activates_public_files(tmp_path: Path, script: str) -> None:
+    out = _website_tree(tmp_path)
+    result = _run(tmp_path, script, out)
+    assert result.returncode == 0, result.stderr
+    log = _log(tmp_path)
+    assert "/protected/" not in log
+    assert "test-bucket/manifest.json" in log.splitlines()[-1]
+    if script == "deploy_wrangler.sh":
+        uploaded = tmp_path / "uploads" / "test-bucket"
+        original = json.loads((out / "manifest.json").read_bytes())
+        sent = json.loads((uploaded / "manifest.json").read_bytes())
+        assert sent == {**original, "protected_plan": False}
+        assert (uploaded / "v/20261211T000000Z/passes_sample.json").is_file()
+
+
+@pytest.mark.parametrize("issue", ["corrupt", "symlink", "private", "canonical", "descriptor", "partial"])
+def test_website_tick_cannot_bypass_plan_validation(tmp_path: Path, issue: str) -> None:
+    out = _website_tree(tmp_path)
+    folder = out / "v/20261211T000000Z"
+    if issue == "corrupt":
+        (folder / "passes.json").write_text("{}")
+    elif issue == "symlink":
+        (folder / "passes.json").unlink()
+        (folder / "passes.json").symlink_to("passes_sample.json")
+    elif issue == "private":
+        (folder / "private").mkdir()
+    elif issue == "canonical":
+        (folder / "ios_passes.json").write_text("[]")
+    elif issue == "descriptor":
+        manifest = out / "manifest.json"
+        doc = json.loads(manifest.read_bytes())
+        doc["artifacts"]["ios_passes"] = doc["artifacts"]["passes"]
+        manifest.write_text(json.dumps(doc))
+    else:
+        (out / "protected").mkdir()
+    result = _run(tmp_path, "deploy.sh", out)
+    assert result.returncode != 0
+    assert not _log(tmp_path)
+
+
+@pytest.mark.parametrize("script", ["deploy.sh", "deploy_wrangler.sh"])
+def test_unsafe_projection_flag_cannot_hide_a_protected_tick(tmp_path: Path, script: str) -> None:
+    out = _tree(tmp_path)
+    for path in (out / "manifest.json", out / "protected/manifest.json"):
+        doc = json.loads(path.read_bytes())
+        doc["protected_plan"] = False
+        path.write_text(json.dumps(doc))
+    result = _run(tmp_path, script, out)
+    assert result.returncode != 0
+    assert not _log(tmp_path)
+
+
+@pytest.mark.parametrize("issue", ["stale", "missing", "symlink"])
+def test_incomplete_projection_stops_before_staging_uploads(tmp_path: Path, issue: str) -> None:
+    out = _tree(tmp_path)
+    source = out / "protected/manifest.json"
+    if issue == "stale":
+        doc = json.loads(source.read_bytes())
+        doc["version"] = "20261210T000000Z"
+        source.write_text(json.dumps(doc))
+    elif issue == "missing":
+        source.unlink()
+        source.parent.rmdir()
+    else:
+        alternate = tmp_path / "other.json"
+        source.rename(alternate)
+        source.symlink_to(alternate)
+    result = _run(tmp_path, "deploy_wrangler.sh", out)
+    assert result.returncode != 0
+    assert not _log(tmp_path)
+
+
+@pytest.mark.parametrize("script", ["deploy.sh", "deploy_wrangler.sh"])
+def test_website_publication_ignores_a_previous_private_run(tmp_path: Path, script: str) -> None:
+    out = _tree(tmp_path)
+    previous = (out / "protected/manifest.json").read_bytes()
+    _website_tree(tmp_path, hour=1)
+    result = _run(tmp_path, script, out)
+    assert result.returncode == 0, result.stderr
+    log = _log(tmp_path)
+    assert "20261211T010000Z" in log
+    assert "20261211T000000Z" not in log
+    assert "/protected/" not in log
+    assert "/private/" not in log
+    assert (out / "protected/manifest.json").read_bytes() == previous
+    if script == "deploy_wrangler.sh":
+        uploaded = tmp_path / "uploads" / "test-bucket"
+        assert json.loads((uploaded / "manifest.json").read_bytes())["protected_plan"] is False
+        assert not (uploaded / "protected").exists()

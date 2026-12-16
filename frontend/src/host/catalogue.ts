@@ -60,11 +60,27 @@ export function layerById(id: string): TileLayer | undefined {
   return layers.find((layer) => layer.id === id);
 }
 
+// Only for describing the disabled row. The browser pins a UTC frame in the
+// product name, while the reviewed image template has a separate _v field.
+const MET11_IMAGE = 'https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh';
+
+function stampedMet11Lookup(url: string): string | undefined {
+  if (!url.startsWith(MET11_IMAGE + '_')) return undefined;
+  const match = /^_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(&x=\d+&y=\d+&z=\d+)$/.exec(url.slice(MET11_IMAGE.length));
+  if (!match || /=0\d/.test(match[7]!)) return undefined;
+  const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.000Z`;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms) || new Date(ms).toISOString() !== iso) return undefined;
+  return MET11_IMAGE + match[7] + '&_v=' + iso;
+}
+
 export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
   if (url.includes('{') || url.includes('}')) return undefined;
+  const stamped = stampedMet11Lookup(url);
   const filled = rows.filter((layer) => {
     if (!layer.url) return false;
-    const tile = filledTile(url, layer.url);
+    const descriptive = stamped && layer.id === 'realearth-meteosat-ir' && !layer.enabled_on_ios;
+    const tile = filledTile(descriptive ? stamped : url, layer.url);
     return tile !== undefined && zoomFits(layer, tile.z);
   });
   if (filled.length) return filled.length === 1 ? filled[0] : undefined;
@@ -130,6 +146,7 @@ export async function loadIosTile(
   const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers, signal });
   if (!response.ok) return null;
   const blob = await response.blob();
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
   if (session) {
     SESSION_TILES.set(url, { blob, at: nowMs });
     while (SESSION_TILES.size > SESSION_TILE_LIMIT) {
@@ -227,7 +244,9 @@ export async function readSessionTile(
   const url = decodeURIComponent(protocolUrl.replace(/^opdtile:\/\//, ''));
   const blob = await loadIosTile(url, 'ios', fetchImpl, nowMs, signal);
   if (!blob) throw new Error('tile not admitted');
-  return blob.arrayBuffer();
+  const bytes = await blob.arrayBuffer();
+  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+  return bytes;
 }
 
 export function appendPointCredit(parent: HTMLElement, credit: PointCredit): void {
@@ -600,6 +619,7 @@ export function retainPrecacheUrl(url: string, host: HostKind): boolean {
 
 export function iosMayRequest(url: string, host: HostKind = hostKind()): boolean {
   if (host !== 'ios') return true;
+  if (stampedMet11Lookup(url)) return false;
   const layer = layerForUrl(url);
   if (layer && !layer.enabled_on_ios) return false;
   for (const row of layers) {

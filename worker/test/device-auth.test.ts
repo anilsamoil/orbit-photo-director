@@ -952,6 +952,113 @@ describe('device access', () => {
     expect((await protectedCall(alice.body!.token, 'GET', `/d/${alicePath}`)).status).toBe(404);
   });
 
+  it('ignores stale protected objects when a website-only tick reuses the version', async () => {
+    const { body } = await googleEnroll();
+    const version = '20261211T000000Z';
+    const name = body!.profile.name;
+    const path = `v/${version}/private/${name}/ios_passes.json`;
+    const descriptor = { path, bytes: 2, sha256: await sha256Hex('[]') };
+    const stale = { version, artifacts: { profiles: { [name]: { ios_passes: descriptor } } } };
+    records.set(`protected/v/${version}/manifest.json`, { body: JSON.stringify(stale), etag: 'prior' });
+    records.set(`protected/${path}`, { body: '[]', etag: 'prior-body' });
+    records.set('manifest.json', { body: JSON.stringify({ version, artifacts: {} }), etag: 'first' });
+    expect((await protectedCall(body!.token, 'GET', `/d/${path}`)).status).toBe(200);
+
+    const website = { version, protected_plan: false, artifacts: {} };
+    records.set('manifest.json', { body: JSON.stringify(website), etag: 'website' });
+    gets.length = 0;
+    const response = await protectedCall(body!.token, 'GET', '/d/manifest.json');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(website);
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await protectedCall(body!.token, method, `/d/${path}`);
+      expect(denied.status).toBe(404);
+      expect(denied.headers.get('etag')).toBeNull();
+      expect(await denied.text()).toBe('');
+    }
+    expect(gets.filter((key) => key.startsWith('protected/'))).toEqual([]);
+  });
+
+  it('refuses a malformed website-only marker before looking up private data', async () => {
+    const { body } = await googleEnroll();
+    const invalid = { version: '20261211T000000Z', protected_plan: 'false', artifacts: {} };
+    records.set('manifest.json', { body: JSON.stringify(invalid), etag: 'malformed' });
+    gets.length = 0;
+    const response = await protectedCall(body!.token, 'GET', '/d/manifest.json');
+    expect(response.status).toBe(503);
+    expect(gets.filter((key) => key.startsWith('protected/'))).toEqual([]);
+  });
+
+  it('rejects a private descriptor embedded in a website-only plan', async () => {
+    const { body } = await googleEnroll();
+    const name = body!.profile.name;
+    const version = '20261211T000000Z';
+    const path = `v/${version}/private/${name}/ios_passes.json`;
+    const descriptor = { path, sha256: await sha256Hex('[]'), bytes: 2 };
+    const artifacts = { profiles: { [name]: { ios_passes: descriptor } } };
+    records.set('manifest.json', { body: JSON.stringify({ version, protected_plan: false, artifacts }), etag: 'invalid' });
+    records.set(`protected/${path}`, { body: '[]', etag: 'stale' });
+    gets.length = 0;
+    expect((await protectedCall(body!.token, 'GET', `/d/${path}`)).status).toBe(404);
+    expect((await protectedCall(body!.token, 'GET', '/d/manifest.json')).status).toBe(503);
+    expect(gets.filter((key) => key.startsWith('protected/'))).toEqual([]);
+  });
+
+  it.each(['manifest', 'GET', 'HEAD', 'conditional', 'first chunk', 'next chunk'])(
+    'stops a private %s when a website-only tick replaces the pointer',
+    async (phase) => {
+      const { body } = await googleEnroll();
+      const version = '20261211T000000Z';
+      const name = body!.profile.name;
+      const path = `v/${version}/private/${name}/ios_passes.json`;
+      const content = JSON.stringify(['x'.repeat(70000)]);
+      const descriptor = { path, sha256: await sha256Hex(content), bytes: content.length };
+      const projection = { version, artifacts: { profiles: { [name]: { ios_passes: descriptor } } } };
+      const manifest = `protected/v/${version}/manifest.json`;
+      records.set('manifest.json', { body: JSON.stringify({ version, artifacts: {} }), etag: 'public' });
+      records.set(manifest, { body: JSON.stringify(projection), etag: 'projection' });
+      records.set(`protected/${path}`, { body: content, etag: 'prior' });
+      const replace = () => records.set('manifest.json', {
+        body: JSON.stringify({ version, protected_plan: false, artifacts: {} }), etag: 'website',
+      });
+      const method = phase === 'HEAD' ? 'head' : 'get';
+      const bucket = env.SITE as unknown as Record<'get' | 'head', (key: string) => Promise<unknown>>;
+      const original = bucket[method].bind(bucket);
+      bucket[method] = async (key) => {
+        const object = await original(key);
+        if (key !== (phase === 'manifest' ? manifest : `protected/${path}`)) return object;
+        if (phase === 'first chunk') {
+          return {
+            httpEtag: '"prior"', size: content.length,
+            body: new ReadableStream<Uint8Array>({
+              pull(controller) {
+                replace();
+                controller.enqueue(new TextEncoder().encode(content));
+                controller.close();
+              },
+            }, { highWaterMark: 0 }),
+          };
+        }
+        if (phase !== 'next chunk') replace();
+        return object;
+      };
+      const route = phase === 'manifest' ? '/d/manifest.json' : `/d/${path}`;
+      const headers: Record<string, string> = phase === 'conditional' ? { 'if-none-match': '"prior"' } : {};
+      const result = await protectedCall(body!.token, method.toUpperCase(), route, undefined, headers);
+      if (phase === 'next chunk') {
+        expect(result.status).toBe(200);
+        const reader = result.body!.getReader();
+        expect((await reader.read()).value?.length).toBe(65536);
+        replace();
+        await expect(reader.read()).rejects.toThrow('authorization_closed');
+      } else {
+        expect(result.status).toBe(404);
+        expect(result.headers.get('etag')).toBeNull();
+        expect(await result.text()).toBe('');
+      }
+    },
+  );
+
   it('rechecks admission before protected GET, HEAD, and conditional headers', async () => {
     const denyDuring = async (method: 'get' | 'head', extra: Record<string, string> = {}) => {
       const ownerJwt = await accessJwt(mapAudience, 'alice@example.com', 'alice');
@@ -2463,5 +2570,46 @@ describe('device access', () => {
     expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.installation_count).toBe(0);
     expect((accounts.dumps()[0]?.get('account') as typeof provisional).view.deletion_verifier).toBe('');
     vi.useRealTimers();
+  });
+
+  it('rejects reuse of a consumed delete challenge with a fresh signed counter', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const enrolled = await googleEnroll();
+    const token = enrolled.body!.token;
+    const authorization = `Bearer ${token}`;
+    const path = '/d/account/delete';
+    const challenge = async () => {
+      const opened = await call(`${path}/challenge`, { authorization }, '', 'POST');
+      expect(opened.status).toBe(200);
+      return (await opened.json() as { challenge_id: string }).challenge_id;
+    };
+    const submit = async (challenge_id: string, counter: number, body: string) => {
+      const message = [challenge_id, await sha256Hex(token), 'POST', path, await sha256Hex(body), String(counter), 'delete'].join('\n');
+      return call(path, {
+        authorization, 'content-type': 'application/json',
+        'x-opd-assertion': JSON.stringify({ challenge_id, signature: await sign(message), counter, purpose: 'delete' }),
+      }, body, 'POST');
+    };
+
+    const used = await challenge();
+    const malformed = await submit(used, 1, '{}');
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: 'malformed' });
+
+    const valid = JSON.stringify({
+      key: enrolled.keys.primary,
+      receipt: b64url(crypto.getRandomValues(new Uint8Array(32))),
+      attempt_id: b64url(crypto.getRandomValues(new Uint8Array(16))),
+    });
+    const replay = await submit(used, 2, valid);
+    expect(replay.status).toBe(401);
+    expect(await replay.text()).toBe('');
+    expect([...records.keys()].some((key) => key.includes('/job/'))).toBe(false);
+
+    const fresh = await challenge();
+    expect(fresh === used).toBe(false);
+    const accepted = await submit(fresh, 2, valid);
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toEqual({ ok: true, status: 'retired' });
   });
 });

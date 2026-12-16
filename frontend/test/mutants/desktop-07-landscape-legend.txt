@@ -1,0 +1,77 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/chrome-slots.ts
+Clean blob 1fdad585fdbb15d74842391cb6978a1e7c6c7bb3
+Mutated blob f1eafa7874c8dcaed45699613c2c9abb829872e3
+Test blob d15ade20dc87bb1c9d9b9a433e27bb8f26b2ef39
+Command cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t 'trusted time controls WebKit.*568x320 recovery after resize long' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-time-skip-safe-area.test.ts > trusted time controls WebKit > keeps every time step onscreen and out of the banner at '568x320 recovery after resize long' [legend=true]
+❯ test/map-time-skip-safe-area.test.ts:256:26
+Assertion frontend/test/map-time-skip-safe-area.test.ts:256:26 expect(readable).toEqual([true, true, true, true]);
+AssertionError: expected [ false, false, false, false ] to deeply equal [ true, true, true, true ]
+Red exit 1 Tests  1 failed | 137 skipped (138)
+Green exit 0 Tests  1 passed | 137 skipped (138)
+Patch follows
+--- a/frontend/src/chrome-slots.ts
++++ b/frontend/src/chrome-slots.ts
+@@ -601,7 +601,7 @@
+   if (!time) return withPanels(measure, lane, { time: null, dock: null, legend: null });
+   let dock = placeNarrowDock(measure, lane, time);
+   let legend = placeNarrowLegend(measure, lane, time, dock);
+-  if (measure.legendOpen && dock.axis === 'row' && (!legend || legend.h < MIN_LEGEND)) {
++  if (!legend && measure.legendOpen && dock.axis === 'row') {
+     const dockWidth = cross(measure.scrollbar);
+     const panel = slot(dock.x + dockWidth + GAP, dock.y, dock.w - dockWidth - GAP, dock.h);
+     const obstacles = [measure.show, ...measure.showButtons, measure.zoom, measure.compass, time, measure.hide, measure.legendButton, measure.footer, measure.shotList].filter(present);
+
+Entry 2
+Source frontend/src/style.css
+Clean blob bded45b7f32e17e96379187b951c10e6503f1d3c
+Mutated blob f5812de26f2d1ed696031245c000a189763c76bc
+Test blob d15ade20dc87bb1c9d9b9a433e27bb8f26b2ef39
+Command cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t 'trusted time controls Chrome.*568x320 recovery after resize long' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-time-skip-safe-area.test.ts > trusted time controls Chrome > keeps every time step onscreen and out of the banner at '568x320 recovery after resize long' [legend=true]
+❯ test/map-time-skip-safe-area.test.ts:274:25
+Assertion frontend/test/map-time-skip-safe-area.test.ts:274:25 expect(covered).toEqual([]);
+AssertionError: expected [ 'bearing-iss', 'toggle-follow-iss' ] to deeply equal []
+Red exit 1 Tests  1 failed | 137 skipped (138)
+Green exit 0 Tests  1 passed | 137 skipped (138)
+Patch follows
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -5296,7 +5296,6 @@
+ 
+ body.map-slot-dock-row .view-map .map-control-dock > .map-controls {
+   flex-direction: row;
+-  max-width: none;
+   flex-wrap: nowrap;
+   flex-shrink: 0;
+   width: max-content;
+
+Entry 3
+Source frontend/src/style.css
+Clean blob bded45b7f32e17e96379187b951c10e6503f1d3c
+Mutated blob 130234cc8f9a2f2d0091e239e33d637d69d801de
+Test blob d15ade20dc87bb1c9d9b9a433e27bb8f26b2ef39
+Command cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t 'trusted time controls WebKit.*568x320 recovery after resize long' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/map-time-skip-safe-area.test.ts > trusted time controls WebKit > keeps every time step onscreen and out of the banner at '568x320 recovery after resize long' [legend=true]
+❯ test/map-time-skip-safe-area.test.ts:258:82
+Assertion frontend/test/map-time-skip-safe-area.test.ts:258:82 expect(await page.locator(`.map-control-dock #${id}`).isVisible(), id).toBe(true);
+AssertionError: bearing-north: expected false to be true // Object.is equality
+Red exit 1 Tests  1 failed | 137 skipped (138)
+Green exit 0 Tests  1 passed | 137 skipped (138)
+Patch follows
+--- a/frontend/src/style.css
++++ b/frontend/src/style.css
+@@ -5294,6 +5294,10 @@
+   flex-direction: row;
+ }
+ 
++body.map-slot-dock-row .view-map .map-control-dock > .map-controls-bearing {
++  display: none;
++}
++
+ body.map-slot-dock-row .view-map .map-control-dock > .map-controls {
+   flex-direction: row;
+   max-width: none;

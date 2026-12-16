@@ -16,6 +16,7 @@
  *  - Honest-quiet: a station >150km, an empty box, offline, or an error all
  *    collapse the column to nothing (no clutter for ocean/remote targets).
  */
+import { sameOriginFetch, type StringFetch } from './host/facade';
 import type { PassEntry } from './types';
 
 import { hostKind, surfaceCredit } from './host/catalogue';
@@ -79,7 +80,7 @@ function key(lat: number, lon: number): string {
 export async function fetchWx(
   lat: number,
   lon: number,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: StringFetch = sameOriginFetch,
   nowMs: number = Date.now(),
 ): Promise<WxData | null> {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
@@ -199,7 +200,7 @@ function renderWxInto(col: HTMLElement, data: WxData): void {
  */
 export function renderWxColumn(
   pass: PassEntry,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: StringFetch = sameOriginFetch,
 ): HTMLElement {
   const col = document.createElement('div');
   col.className = 'pass-thumbnail-wx';

@@ -178,6 +178,7 @@ function placeNarrowTime(measure: ChromeMeasure, lane: Box | null): Slot | null 
       { x: afterShow, y: measure.map?.y ?? measure.show.y, w: rightEdge - afterShow, h: TARGET },
       { x: measure.insets.left + EDGE, y: Math.max(raisedY, lane ? bottomOf(lane) + GAP : raisedY), w: rightEdge - measure.insets.left - EDGE, h: TARGET },
       { x: measure.insets.left + EDGE, y: Math.max(raisedY, ...side.filter((box) => box !== measure.footer && box !== measure.shotList).map(bottomOf)) + SEPARATION, w: rightEdge - measure.insets.left - EDGE, h: TARGET },
+      { x: measure.insets.left + EDGE, y: Math.max(raisedY, lane ? bottomOf(lane) + SEPARATION : raisedY), w: rightEdge - measure.insets.left - EDGE, h: TARGET },
     ];
     for (const option of options) {
       const clear = shrinkClear(option, obstacles);
@@ -237,8 +238,15 @@ function placeNarrowLegend(measure: ChromeMeasure, lane: Box | null, time: Slot,
   const clearOfDock = (y: number, h: number, panelRight: number) => (
     y < bottomOf(dock) - 0.5 && y + h > dock.y + 0.5 ? Math.min(panelRight, dock.x - GAP) : panelRight
   );
+  let aboveDock: Slot | null = null;
   if (bandH >= minimum) {
     const above = legendSlot(measure, lane, bandTop, bandH, clearOfDock(bandTop, bandH, buttonRight));
+    if (!above || above.w < LEGEND_W) {
+      const edge = measure.viewport.w - measure.insets.right - EDGE;
+      const wider = legendSlot(measure, lane, bandTop, bandH, clearOfDock(bandTop, bandH, edge));
+      if (above && wider && wider.w > above.w) return wider;
+      aboveDock = wider;
+    }
     if (above) return above;
   }
   const afterCorners = Math.max(naturalTop, ...[measure.hide, measure.legendButton].filter(present).map((box) => bottomOf(box) + GAP));
@@ -257,8 +265,14 @@ function placeNarrowLegend(measure: ChromeMeasure, lane: Box | null, time: Slot,
   const belowCorners = [measure.hide, measure.legendButton].filter(present).every((box) => belowTop >= bottomOf(box) + GAP);
   let panelRight = !belowCorners && present(measure.legendButton) ? measure.legendButton.x - GAP : buttonRight;
   if (!belowCorners && present(measure.hide)) panelRight = Math.min(panelRight, measure.hide.x - GAP);
-  const room = Math.max(0, floorY(measure) - GAP - belowTop);
-  return legendSlot(measure, lane, belowTop, room, clearOfDock(belowTop, room, panelRight));
+  const floor = floorY(measure) - GAP;
+  const top = floor - belowTop < (measure.legendRowHeight ?? 0) && !belowCorners
+    ? Math.max(bottomOf(time), bottomOf(dock)) + SEPARATION
+    : belowTop;
+  const room = Math.max(0, floor - top);
+  const beside = legendSlot(measure, lane, top, room, clearOfDock(top, room, panelRight));
+  if (aboveDock && (!beside || (beside.w < LEGEND_W && aboveDock.h > beside.h))) return aboveDock;
+  return beside;
 }
 
 function placeWideDock(measure: ChromeMeasure, lane: Box | null, legend: Slot | null): DockSlot | null {
@@ -587,7 +601,7 @@ export function solveChromeSlots(measure: ChromeMeasure): ChromeSlots {
   if (!time) return withPanels(measure, lane, { time: null, dock: null, legend: null });
   let dock = placeNarrowDock(measure, lane, time);
   let legend = placeNarrowLegend(measure, lane, time, dock);
-  if (!legend && measure.legendOpen && dock.axis === 'row') {
+  if (measure.legendOpen && dock.axis === 'row' && (!legend || legend.h < MIN_LEGEND)) {
     const dockWidth = cross(measure.scrollbar);
     const panel = slot(dock.x + dockWidth + GAP, dock.y, dock.w - dockWidth - GAP, dock.h);
     const obstacles = [measure.show, ...measure.showButtons, measure.zoom, measure.compass, time, measure.hide, measure.legendButton, measure.footer, measure.shotList].filter(present);

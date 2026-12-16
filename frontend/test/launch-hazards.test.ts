@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -1142,7 +1143,7 @@ describe('hazard file freshness', () => {
     const vendor = createVendorDouble();
     noteLaunchCore(createMapCore(vendor, createClock(() => Date.parse('2026-11-13T22:50:00Z'))));
     setMapLaunchMode(true);
-    vi.stubGlobal('fetch', (input: RequestInfo) => (
+    installAdapterTransport((input: RequestInfo) => (
       String(input).includes('/hazards/')
         ? jsonResponse(hazardFile())
         : Promise.reject(new Error('catalog miss'))

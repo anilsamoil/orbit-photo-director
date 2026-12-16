@@ -1,5 +1,8 @@
 import type { InsetHandle } from '../insets/host';
-import { catalogueTileTemplate, hostKind, ingestPasses, layerById, selectIosPool, shownAttribution } from '../host/catalogue';
+import { hostKind, ingestPasses, layerById, selectIosPool, shownAttribution } from '../host/catalogue';
+import { hostTileUrl } from '../host/facade';
+import { tileLayer, tileTemplate } from '../host/tiles';
+import type { TileLayerId } from '../host/types';
 import type { Manifest, PassEntry, Track } from '../types';
 import { fetchArtifact, fetchIosPasses } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
@@ -12,7 +15,7 @@ import { viirsAlphaUrl } from '../night-lights';
 import { initialCamera } from './map-core/camera';
 import { createClock } from './map-core/clock';
 import { createMapCore, type MapCore } from './map-core/core';
-import type { StyleSpec } from './map-core/layer-spec';
+import type { LayerSpec, StyleSpec } from './map-core/layer-spec';
 import type { VendorMap } from './map-core/vendor-map';
 import { FEATURES } from './features';
 import {
@@ -114,9 +117,11 @@ import { parseProfileFromURL } from '../profile';
 import {
   GIBS_GEO_IR_MAX_ZOOM,
   GIBS_MAX_ZOOM,
+  GEO_IR_SOURCES,
   VIIRS_BLACK_MARBLE_MAX_ZOOM,
+  geoIROwnedTileUrl,
   geoIRTimeForNow,
-  gibsGeoIRUrl,
+  geoIRWinBounds,
   gibsTrueColorUrl,
   yesterdayIso,
 } from '../tile-precache';
@@ -195,188 +200,119 @@ bindFollowMarker({
   position: () => issMarkerPosition(),
 });
 
-export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
-  return {
-    sources: {
-      'carto-dark': {
-        type: 'raster',
-        tiles: [catalogueTileTemplate('esri-dark-gray')],
-        tileSize: 256,
-        
-        
-        
-        
-        
-        
-        
-        maxzoom: 16,
-        attribution: shownAttribution(
-          'esri-dark-gray',
-          'Tiles © <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community',
-        ),
-      },
-      'gibs-clouds': {
-        type: 'raster',
-        tiles: [gibsTrueColorUrl(dateIso)],
-        tileSize: 256,
-        
-        
-        
-        
-        
-        maxzoom: GIBS_MAX_ZOOM,
-        attribution: shownAttribution(
-          'gibs-viirs-true-color',
-          'Imagery from <a href="https://earthdata.nasa.gov">NASA GIBS</a>',
-        ),
-      },
-      
-      
-      
-      
-      
-      
-      'esri-imagery': {
-        type: 'raster',
-        tiles: [catalogueTileTemplate('esri-world-imagery')],
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: layerById('esri-world-imagery')!.attribution,
-      },
-      'ne-coastline': {
-        
-        
-        
-        
-        
-        
-        
-        
-        type: 'geojson',
-        data: catalogueTileTemplate('natural-earth-lines-labels'),
-        attribution: shownAttribution(
-          'natural-earth-lines-labels',
-          'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
-        ),
-      },
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      'viirs-night-lights': {
-        type: 'raster',
-        tiles: [viirsAlphaUrl('2016-01-01', clock.viewMs())],
-        tileSize: 256,
-        maxzoom: VIIRS_BLACK_MARBLE_MAX_ZOOM,
-        attribution: shownAttribution(
-          'black-marble-2016-baseline',
-          'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)',
-        ),
-      },
-      
-      
-      
-      
-      
-      'geo-ir': {
-        type: 'raster',
-        tiles: [gibsGeoIRUrl('GOES-East_ABI_Band13_Clean_Infrared', geoIRTimeForNow())],
-        tileSize: 256,
-        maxzoom: GIBS_GEO_IR_MAX_ZOOM,
-        attribution: shownAttribution(
-          'gibs-goes-east-ir',
-          'Live IR: <a href="https://earthdata.nasa.gov">NASA GIBS</a> (GOES/Himawari) + <a href="https://realearth.ssec.wisc.edu">SSEC RealEarth</a> (Meteosat)',
-        ),
-      },
-      
-      
-      
-      
-      'esri-labels-reference': {
-        type: 'raster',
-        tiles: [catalogueTileTemplate('esri-reference-labels')],
-        tileSize: 256,
-        maxzoom: 19,
-        attribution: shownAttribution(
-          'esri-reference-labels',
-          'Labels © <a href="https://www.esri.com">Esri</a> &mdash; Source: Esri, HERE, Garmin, FAO, NOAA, USGS, OpenStreetMap contributors',
-        ),
-      },
-    },
-    layers: [
-      {
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        id: 'esri-imagery-layer',
-        type: 'raster',
-        source: 'esri-imagery',
-        layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 1.0 },
-      },
-      {
-        id: 'carto-dark-layer',
-        type: 'raster',
-        source: 'carto-dark',
-        paint: { 'raster-opacity': 1.0 },
-      },
-      {
-        id: 'gibs-clouds-layer',
-        type: 'raster',
-        source: 'gibs-clouds',
-        paint: { 'raster-opacity': 0.55 }, 
-      },
-      {
-        
-        
-        
-        
-        
-        id: 'geo-ir-layer',
-        type: 'raster',
-        source: 'geo-ir',
-        layout: { visibility: 'none' },
-        paint: { 'raster-opacity': 0.82 },
-      },
-      {
-        
-        
-        
-        
-        id: 'ne-coastline-layer',
-        type: 'line',
-        source: 'ne-coastline',
-        paint: {
-          'line-color': '#f4d27a',
-          'line-width': 0.6,
-          'line-opacity': 0.75,
-        },
-      },
-    ],
-  };
+function admittedTile(id: TileLayerId, upstream: string): string {
+  return hostTileUrl(id, upstream);
 }
 
+export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
+  const dark = admittedTile('esri-dark', tileTemplate('esri-dark'));
+  const imagery = admittedTile('esri-imagery', tileTemplate('esri-imagery'));
+  const labels = admittedTile('esri-labels', tileTemplate('esri-labels'));
+  const coast = admittedTile('natural-earth-coastline', tileTemplate('natural-earth-coastline'));
+  const clouds = gibsTrueColorUrl(dateIso);
+  const night = viirsAlphaUrl('2016-01-01', clock.viewMs());
+  const sources: StyleSpec['sources'] = {};
+  if (dark) sources['carto-dark'] = {
+    type: 'raster',
+    tiles: [dark],
+    tileSize: 256,
+    maxzoom: 16,
+    attribution: shownAttribution('esri-dark-gray', tileLayer('esri-dark').attribution),
+  };
+  if (clouds) sources['gibs-clouds'] = {
+    type: 'raster',
+    tiles: [clouds],
+    tileSize: 256,
+    maxzoom: GIBS_MAX_ZOOM,
+    attribution: shownAttribution('gibs-viirs-true-color', 'Imagery from <a href="https://earthdata.nasa.gov">NASA GIBS</a>'),
+  };
+  if (imagery) sources['esri-imagery'] = {
+    type: 'raster',
+    tiles: [imagery],
+    tileSize: 256,
+    maxzoom: 19,
+    attribution: layerById('esri-world-imagery')!.attribution,
+  };
+  if (coast) sources['ne-coastline'] = {
+    type: 'geojson',
+    data: coast,
+    attribution: shownAttribution('natural-earth-lines-labels', 'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>'),
+  };
+  if (night) sources['viirs-night-lights'] = {
+    type: 'raster',
+    tiles: [night],
+    tileSize: 256,
+    maxzoom: VIIRS_BLACK_MARBLE_MAX_ZOOM,
+    attribution: shownAttribution('black-marble-2016-baseline', 'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)'),
+  };
+  const frame = geoIRTimeForNow();
+  for (const source of GEO_IR_SOURCES) {
+    const tile = geoIROwnedTileUrl(source, frame);
+    if (!tile) continue;
+    const [west, south, east, north] = geoIRWinBounds(source);
+    sources[source.sourceId] = {
+      type: 'raster',
+      tiles: [tile],
+      tileSize: 256,
+      minzoom: 0,
+      maxzoom: GIBS_GEO_IR_MAX_ZOOM,
+      bounds: [west, south, east, north],
+      attribution: shownAttribution(
+        'gibs-' + source.id + '-ir',
+        tileLayer(source.feed === 'realearth' ? 'realearth-geo-ir' : 'gibs-geo-ir').attribution,
+      ),
+    };
+  }
+  if (labels) sources['esri-labels-reference'] = {
+    type: 'raster',
+    tiles: [labels],
+    tileSize: 256,
+    maxzoom: 19,
+    attribution: shownAttribution('esri-reference-labels', tileLayer('esri-labels').attribution),
+  };
+  const layers: LayerSpec[] = [
+    {
+      id: 'esri-imagery-layer',
+      type: 'raster' as const,
+      source: 'esri-imagery',
+      layout: { visibility: 'none' as const },
+      paint: { 'raster-opacity': 1.0 },
+    },
+    {
+      id: 'carto-dark-layer',
+      type: 'raster' as const,
+      source: 'carto-dark',
+      paint: { 'raster-opacity': 1.0 },
+    },
+    {
+      id: 'gibs-clouds-layer',
+      type: 'raster',
+      source: 'gibs-clouds',
+      paint: { 'raster-opacity': 0.55 },
+    },
+    ...GEO_IR_SOURCES.map((source) => ({
+      id: source.layerId,
+      type: 'raster' as const,
+      source: source.sourceId,
+      layout: { visibility: 'none' as const },
+      paint: { 'raster-opacity': 0.82 },
+    })),
+    {
+      id: 'ne-coastline-layer',
+      type: 'line' as const,
+      source: 'ne-coastline',
+      paint: {
+        'line-color': '#f4d27a',
+        'line-width': 0.6,
+        'line-opacity': 0.75,
+      },
+    },
+  ];
+  return {
+    sources,
+    layers: layers.filter((layer) => 'source' in layer && Object.prototype.hasOwnProperty.call(sources, layer.source)),
+  };
+}
 
 const mapRender: { generation: number; loading: Promise<void> | null; mounted: boolean } = {
   generation: 0, loading: null, mounted: false,

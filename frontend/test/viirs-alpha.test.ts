@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { layerById } from '../src/host/catalogue';
@@ -94,7 +95,7 @@ describe('view-time tile URLs', () => {
 describe('tile lifecycle', () => {
   it('reuses upstream bytes across mask times while transforming each requested instant', async () => {
     const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     let viewMs = noon;
     const transform = vi.fn(async (bytes: ArrayBuffer, tile: { atMs: number }) => { void tile; return bytes; });
     const handler = createViirsAlphaHandler(() => viewMs, transform);
@@ -110,7 +111,7 @@ describe('tile lifecycle', () => {
   });
 
   it.each([60_000, -60_000])('late completion uses the authoritative view after a %i ms scrub', async delta => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array([1]))));
+    installAdapterTransport(vi.fn(async () => new Response(new Uint8Array([1]))));
     let viewMs = noon;
     let resume: (() => void) | undefined;
     let started: (() => void) | undefined;
@@ -136,7 +137,7 @@ describe('tile lifecycle', () => {
 
   it('bounds the raw tile count and evicts least recently used entries', async () => {
     const fetchMock = vi.fn(async () => new Response(new Uint8Array([1])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const handler = createViirsAlphaHandler(() => noon, async bytes => bytes);
     for (let x = 0; x <= VIIRS_CACHE_MAX_TILES; x += 1) await handler({ url: tileUrl(x) }, new AbortController());
     await handler({ url: tileUrl(VIIRS_CACHE_MAX_TILES) }, new AbortController());
@@ -147,7 +148,7 @@ describe('tile lifecycle', () => {
 
   it('also bounds bytes when tiles are unusually large', async () => {
     const fetchMock = vi.fn(async () => new Response(new Uint8Array(3 * 1024 * 1024)));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const handler = createViirsAlphaHandler(() => noon, async bytes => bytes);
     for (const x of [0, 1, 2, 0]) await handler({ url: tileUrl(x) }, new AbortController());
     expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -162,7 +163,7 @@ describe('tile lifecycle', () => {
       .mockResolvedValueOnce(new Response(good.slice(), { status: 200 }))
       .mockResolvedValueOnce(new Response(bad.slice(), { status: 200 }))
       .mockResolvedValueOnce(new Response(good.slice(), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const transform = vi.fn(async (bytes: ArrayBuffer) => {
       if (new Uint8Array(bytes)[0] === 9) throw new Error('decode failed');
       return rendered.buffer;
@@ -184,7 +185,7 @@ describe('tile lifecycle', () => {
   it('does not cache an upstream failure', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response('', { status: 503 }))
       .mockResolvedValueOnce(new Response(new Uint8Array([1])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const handler = createViirsAlphaHandler(() => noon, async bytes => bytes);
     await expect(handler({ url: tileUrl() }, new AbortController())).rejects.toThrow('503');
     await expect(handler({ url: tileUrl() }, new AbortController())).resolves.toHaveProperty('data');
@@ -193,7 +194,7 @@ describe('tile lifecycle', () => {
 
   it('honors cancellation before a cached transform and after decode work', async () => {
     const fetchMock = vi.fn(async () => new Response(new Uint8Array([1])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const controller = new AbortController();
     const transform = vi.fn(async (bytes: ArrayBuffer) => { controller.abort(); return bytes; });
     const handler = createViirsAlphaHandler(() => noon, transform);
@@ -209,7 +210,7 @@ describe('tile lifecycle', () => {
       controller.abort();
       return new Response(new Uint8Array([1]));
     }).mockResolvedValue(new Response(new Uint8Array([1])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const transform = vi.fn(async (bytes: ArrayBuffer) => bytes);
     const handler = createViirsAlphaHandler(() => noon, transform);
     await expect(handler({ url: tileUrl() }, controller)).rejects.toMatchObject({ name: 'AbortError' });

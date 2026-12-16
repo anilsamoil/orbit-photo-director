@@ -4,8 +4,12 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from generator.main import authorize_profile_plan, ios_candidate_passes, profile_plan_path
-from generator.manifest import write_manifest
+from scripts.ios_plan import (
+    authorize_profile_plan,
+    ios_candidate_passes,
+    profile_plan_path,
+    write_manifest,
+)
 
 
 def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
@@ -17,6 +21,14 @@ def test_ios_candidates_keep_a_low_score_pass_and_drop_launches() -> None:
     assert [row["target_id"] for row in ios_candidate_passes(passes)] == ["early", "late"]
     assert ios_candidate_passes(passes)[0]["provenance"] == "public-catalog"
     assert ios_candidate_passes(passes, provenance="account")[0]["provenance"] == "account"
+
+
+def test_both_launch_encodings_stay_out_of_the_ground_pool() -> None:
+    candidates = ios_candidate_passes([
+        {"target_id": "launch:site"},
+        {"target_id": "site", "launch": {"name": "Demo"}},
+    ])
+    assert candidates == []
 
 
 def test_profile_plans_stay_off_the_public_artifact_path() -> None:

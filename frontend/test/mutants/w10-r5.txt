@@ -1,0 +1,244 @@
+W-10 r5 mutant run. Each patch is git-apply-able on the head that contains this log. The command went red, the patch was reversed, and the same command went green. Clean blob hashes are git hash-object of those files at that head.
+
+## 1 planted boundary violations
+Removes the adapter unclassified-path throw, the seam kind throw, and the catalogue check on a map style, addSource, and setRasterTiles.
+files:
+  frontend/src/host/browser.ts clean b47fd853336f62a0148e8257f7f4965383324144 mutated 6fb55c5b8e39e679a84951d4c587d7738dd53374
+  frontend/src/host/facade.ts clean 0aa17004bc5122b71dd56caa3093e20413d577d9 mutated 6d2fc3197711b991660f686c5281e4dc44455d43
+  frontend/src/map/adapters/maplibre/index.ts clean 477e6e6c154936ca7a3a16839fbe61c4a9bd0a7f mutated 6a6516c3e834a0b33eee0466887c4c1167020821
+command: bun run test test/host-boundary.test.ts -t "unclassified|raw tile|kind read" --reporter=verbose
+failing assertions:
+  test/host-boundary.test.ts:169 await expect((async () => installedHost().request('/api/not-listed'))()).rejects.toThrow(/unclassified path/)
+  test/host-boundary.test.ts:181 expect(() => vendor.addSource('carto-dark', { type: 'raster', tiles: foreign, tileSize: 256 })).toThrow(/outside the catalogue/)
+  test/host-boundary.test.ts:199 expect(() => host.kind).toThrow(/outside the seam/)
+red: exit 1
+Tests  3 failed | 7 skipped (10)
+green: exit 0
+Tests  3 passed | 7 skipped (10)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index ed101c5..f36c0e9 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -170,7 +170,6 @@ function createBrowserHost(native: Transport): Host {
+   capabilities: new Set(['plans.v1', 'tiles.v1']),
+   request(path, init) {
+     const route = classifyRequest(path, init?.method ?? 'GET');
+-    if (!route && !path.startsWith('file:')) throw new Error(`unclassified path ${path}`);
+     return transport(path, init) as Promise<Response>;
+   },
+   online(): boolean {
+diff --git a/frontend/src/host/facade.ts b/frontend/src/host/facade.ts
+index 0aa1700..6d2fc31 100644
+--- a/frontend/src/host/facade.ts
++++ b/frontend/src/host/facade.ts
+@@ -37,7 +37,6 @@ export function installHost(next: Host): void {
+ function seamHost(host: Host | HostPort): HostPort {
+   return new Proxy(host, {
+     get(target, prop, receiver) {
+-      if (prop === 'kind') throw new Error('host.kind is read outside the seam');
+       return Reflect.get(target, prop, receiver);
+     },
+   }) as HostPort;
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index 477e6e6..6a6516c 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -88,9 +88,6 @@ export function maplibreMapOptions(camera: InitialCamera): {
+ /** The style as MapLibre receives it. Domain layer specs are a structural
+  *  subset of the vendor's, differing only in how expressions are typed. */
+ export function maplibreStyle(style: StyleSpec): StyleSpecification {
+-  for (const source of Object.values(style.sources)) {
+-    if (source?.type === 'raster') assertCatalogueTiles(source.tiles);
+-  }
+   return {
+     version: 8,
+     sources: style.sources as StyleSpecification['sources'],
+@@ -103,7 +100,6 @@ function toVendorLayer(spec: LayerSpec): LayerSpecification {
+ }
+ 
+ function toVendorSource(spec: SourceSpec): SourceSpecification {
+-  if ('tiles' in spec && Array.isArray(spec.tiles)) assertCatalogueTiles(spec.tiles);
+   return spec;
+ }
+ 
+@@ -507,7 +503,6 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
+       if (source && 'setData' in source) (source as maplibregl.GeoJSONSource).setData(data);
+     },
+     setRasterTiles: (id: RasterSourceId, tiles: string[]) => {
+-      assertCatalogueTiles(tiles);
+       const source = map.getSource(id);
+       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
+     },
+## 2 native fetch leaves the adapter closure
+Stores the captured fetch on globalThis and exports currentAdapterTransport.
+file: frontend/src/host/browser.ts
+clean: b47fd853336f62a0148e8257f7f4965383324144
+mutated: e3997f534cd675aca1993599dcacff3a2b816350
+command: bun run test test/host-boundary.test.ts -t "native fetch" --reporter=verbose
+failing assertion: test/host-boundary.test.ts:191 expect('currentAdapterTransport' in browserModule).toBe(false)
+red: exit 1
+Tests  1 failed | 9 skipped (10)
+green: exit 0
+Tests  1 passed | 9 skipped (10)
+Assigning only __opdNativeFetch, with no export, fails the next assertion in that test: test/host-boundary.test.ts:193 expect(slots.__opdNativeFetch).toBeUndefined()
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -29,6 +29,11 @@
+ const READ_NATIVE = Symbol.for('opd.readNativeFetch');
+ 
+ const savedFetch = globalThis.fetch;
++(globalThis as { __opdNativeFetch?: typeof savedFetch; __opdAdapterTransport?: typeof savedFetch }).__opdNativeFetch = savedFetch;
++(globalThis as { __opdAdapterTransport?: typeof savedFetch }).__opdAdapterTransport = savedFetch;
++export function currentAdapterTransport(): Transport {
++  return savedFetch;
++}
+ 
+ function callNative(input: string, init?: RequestInit): Promise<unknown> {
+   const owner = typeof window !== 'undefined' ? window : globalThis;
+## 3 replacement host borrows the browser submit
+The replacement outbox spreads browserHost.outbox, so Shoot uses the browser submit.
+file: frontend/test/calib.test.ts
+clean: f9ee980275b19e8bf9f707c218876975cc226154
+mutated: 7ea96f03c73fe7b9f73fd64559afdd36e2b6b2bf
+command: bun run test test/calib.test.ts -t "replacement host" --reporter=verbose
+failing assertion: test/calib.test.ts:293 expect(result).toEqual({ ok: false, reason: 'queued' })
+red: exit 1
+received { ok: false, reason: 'server_503' }
+Tests  1 failed | 24 skipped (25)
+green: exit 0
+Tests  1 passed | 24 skipped (25)
+patch:
+diff --git a/frontend/test/calib.test.ts b/frontend/test/calib.test.ts
+--- a/frontend/test/calib.test.ts
++++ b/frontend/test/calib.test.ts
+@@ -278,13 +278,10 @@
+         return new Response('no', { status: 500 });
+       },
+       outbox: {
++        ...browserHost.outbox,
+         enqueue: async (payload) => {
+           enqueued.push(payload.action);
+         },
+-        submit: async (payload) => {
+-          await installedHost().outbox.enqueue(payload);
+-          return { ok: false, reason: 'queued' };
+-        },
+         count: () => enqueued.length,
+         drain: async () => 0,
+         list: () => [],
+## 4 dev catalog URLs rewritten to /assets
+The renderer fetches /assets/label-catalog*.json instead of the Vite dev URL.
+file: frontend/src/map/adapters/maplibre/iss-view.ts
+clean: 4d641fe2bf73bc6983fa41dd4118b2cbdaf3b864
+mutated: e22bc9ba59cd2610973ced647dc06e59c34cedb8
+command: bun run test test/host-request-contract.test.ts -t "ISS label" --reporter=verbose
+failing assertion: test/host-request-contract.test.ts:450 expect(catalogs).toEqual([
+red: exit 1
+received url /assets/label-catalog-towns.json, expected /src/iss-view/label-catalog-towns.json
+Tests  1 failed | 11 skipped (12)
+green: exit 0
+Tests  1 passed | 11 skipped (12)
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/iss-view.ts b/frontend/src/map/adapters/maplibre/iss-view.ts
+--- a/frontend/src/map/adapters/maplibre/iss-view.ts
++++ b/frontend/src/map/adapters/maplibre/iss-view.ts
+@@ -111,7 +111,7 @@
+   const requestNear = (): void => {
+     pullChunk(
+       nearLoad,
+-      () => fetchCatalog(nearCatalogUrl).then(readCatalog),
++      () => fetchCatalog(nearCatalogUrl.replace('/src/iss-view/', '/assets/')).then(readCatalog),
+       (points) => {
+         nearPoints = points;
+       },
+@@ -120,7 +120,7 @@
+   const requestTowns = (): void => {
+     pullChunk(
+       townLoad,
+-      () => fetchCatalog(townCatalogUrl).then(readCatalog),
++      () => fetchCatalog(townCatalogUrl.replace('/src/iss-view/', '/assets/')).then(readCatalog),
+       (points) => {
+         townPoints = points;
+       },
+## 5 route classification
+The classifier test stops at the first failing expect, so each clause of item 5 is its own patch. All three use:
+command: bun run test test/host-boundary.test.ts -t "classifies the website" --reporter=verbose
+green after each restore: exit 0
+Tests  1 passed | 9 skipped (10)
+
+### 5a recovery marker on a CSS asset
+file: frontend/src/host/routes.json
+clean: b65b7b33f502b9383de974988a32c23610be0a84
+mutated: e936d53cc74892d91bd6a61a7583ddb1df78ee43
+failing assertion: test/host-boundary.test.ts:109 expect(classifyRequest('/assets/map.css?map-retry=1', 'GET')).toBeNull()
+red: exit 1
+received bundled-asset
+Tests  1 failed | 9 skipped (10)
+patch:
+diff --git a/frontend/src/host/routes.json b/frontend/src/host/routes.json
+--- a/frontend/src/host/routes.json
++++ b/frontend/src/host/routes.json
+@@ -239,7 +239,7 @@
+       "class": "bundled",
+       "methods": ["GET"],
+       "path": "/assets/*",
+-      "query": [],
++      "query": ["map-probe", "map-retry"],
+       "headers": [],
+       "body": "none"
+     },
+### 5b bare origin drops its query
+file: frontend/src/host/routes.ts
+clean: b407b1b346dc46d3286560a22af89e78999782c7
+mutated: 37dcd332d166a93f55e7ee58152c9b6c3a674b90
+failing assertion: test/host-boundary.test.ts:112 expect(classifyRequest(`${location.origin}?map-retry=no`, 'GET')).toBeNull()
+red: exit 1
+received shell
+Tests  1 failed | 9 skipped (10)
+patch:
+diff --git a/frontend/src/host/routes.ts b/frontend/src/host/routes.ts
+index d6d6a52..6632e74 100644
+--- a/frontend/src/host/routes.ts
++++ b/frontend/src/host/routes.ts
+@@ -108,7 +108,7 @@ function rawRequest(input: string): { pathname: string; search: string } | null
+     const pathStarts = [slash, queryAt, hashAt].filter((index) => index >= 0).sort((left, right) => left - right)[0];
+     if (pathStarts === undefined) body = '/';
+     else if (rest[pathStarts] === '/') body = rest.slice(pathStarts);
+-    else body = `/${rest.slice(pathStarts)}`;
++    else body = '/';
+   }
+   const hash = body.indexOf('#');
+   if (hash !== -1) body = body.slice(0, hash);
+### 5c dot segments are decoded by the URL parser before the raw check
+file: frontend/src/host/routes.ts
+clean: b407b1b346dc46d3286560a22af89e78999782c7
+mutated: d87f5d4e3efa2aed4dc68958e07068dca9195a91
+failing assertion: test/host-boundary.test.ts:114 expect(classifyRequest('/assets/%2e%2e/secret.js', 'GET')).toBeNull()
+red: exit 1
+received bundled-script
+Tests  1 failed | 9 skipped (10)
+patch:
+diff --git a/frontend/src/host/routes.ts b/frontend/src/host/routes.ts
+index d6d6a52..07b6117 100644
+--- a/frontend/src/host/routes.ts
++++ b/frontend/src/host/routes.ts
+@@ -121,13 +121,9 @@ function rawRequest(input: string): { pathname: string; search: string } | null
+ 
+ function requestParts(input: string): { pathname: string; pairs: [string, string][] } | null {
+   try {
+-    const raw = rawRequest(input);
+-    if (!raw || !raw.pathname.startsWith('/')) return null;
+-    const segments = raw.pathname.split('/');
+-    if (segments.some((segment) => segment === '.' || segment === '..')) return null;
+-    const decoded = segments.map((segment) => decodeSegment(segment));
+-    if (decoded.some((segment) => segment === null || segment === '.' || segment === '..')) return null;
+-    return { pathname: raw.pathname, pairs: queryPairs(raw.search) };
++    const url = new URL(input, pageOrigin());
++    if (url.origin.toLowerCase() !== pageOrigin().toLowerCase()) return null;
++    return { pathname: url.pathname, pairs: queryPairs(url.search) };
+   } catch {
+     return null;
+   }

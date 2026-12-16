@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { _resetCloudCacheForTest } from '../src/cloud';
@@ -36,7 +37,7 @@ function installWorker({
   targets?: () => Response | Promise<Response>;
 } = {}) {
   const requests: { url: string; method: string }[] = [];
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+  installAdapterTransport(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     requests.push({ url, method });
     if (url === '/api/browser/session') return session();

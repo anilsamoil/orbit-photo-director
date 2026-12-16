@@ -1,4 +1,5 @@
 import { hostKind } from './host/catalogue';
+import { hostRequest } from './host/facade';
 import { NetworkTransportError } from './network-probe';
 import type {
   ArtifactEntry,
@@ -25,7 +26,7 @@ export async function fetchManifest(baseUrl = ''): Promise<Manifest> {
   // (Workbox does exact URL matching by default → cached entry never matches
   // a new ?cb= value, so the offline second-line-of-defense never fires).
   const url = `${baseUrl}/manifest.json`;
-  const resp = await withNetworkTransport(() => fetch(url, { cache: 'no-cache' }));
+  const resp = await withNetworkTransport(() => hostRequest(url, { cache: 'no-cache' }));
   if (!resp.ok) {
     throw new Error(`manifest fetch failed: ${resp.status}`);
   }
@@ -149,7 +150,7 @@ export async function readManifestEntry<T>(
   const url = `${baseUrl}/${entry.path}`;
   const mixed = name === 'passes' || name === 'top5' || name === 'top_24h' || name === 'status' || name === 'ios_passes';
   const cache = hostKind() === 'ios' && mixed ? 'no-store' : 'force-cache';
-  const resp = await withNetworkTransport(() => fetch(url, { cache })); // versioned path → safe to cache long
+  const resp = await withNetworkTransport(() => hostRequest(url, { cache }));
   if (!resp.ok) {
     throw new Error(`artifact ${name} fetch failed: ${resp.status}`);
   }

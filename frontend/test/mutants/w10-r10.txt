@@ -1,0 +1,172 @@
+W-10 r10 mutant run. Each patch applies with git apply on the head that contains this log. clean is the blob before the patch. mutated is the blob after the patch. The named assertion went red, the patch was reversed, and the same command went green. Commands run in frontend/.
+
+## 1 fresh host after reset still reaches the recorder
+file: frontend/src/host/browser.ts
+clean: 2a76c519e5865faceeb4917517626ebd980be24c
+mutated: 81552cee568f8cad923717a4426e91efcc072e75
+command: bun run test test/host-boundary.test.ts -t 'reinstalled' --reporter=verbose
+failing test: delivers a request to the recorder after the host is reinstalled
+failing assertion: frontend/test/host-boundary.test.ts:289 expect(port.request).not.toBe(before);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 16 skipped (17)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 2a76c519e5865faceeb4917517626ebd980be24c..81552cee568f8cad923717a4426e91efcc072e75 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -120,7 +120,9 @@ async function drainQueued(baseUrl: string, send: Transport): Promise<number> {
+   return sent;
+ }
+ 
++let sharedHost: Host | undefined;
+ export function createBrowserHost(fetchImpl?: typeof fetch): Host {
++  if (sharedHost) return sharedHost;
+   const owner = typeof window !== 'undefined' ? window : globalThis;
+   const saved = fetchImpl ?? globalThis.fetch;
+   const transport: Transport = (input, init) => Reflect.apply(saved, owner, [input, init]) as Promise<Response>;
+@@ -169,6 +171,7 @@ export function createBrowserHost(fetchImpl?: typeof fetch): Host {
+     return catalogueTileUrl(layer, upstream);
+   },
+   };
++  sharedHost = host;
+   return host;
+ }
+ 
+## 2 /orbit/ client build recovers through Retry
+file: frontend/src/host/routes.ts
+clean: 81689fe2b9165ec76fde1c7547cc1ef25cc4b1a8
+mutated: 8d1be27a8c71dcff76c5e7a8d769698faf0b9215
+command: bun run test test/map-retry-dev.test.ts -t 'runs the built loader' --reporter=verbose
+failing test: runs the built loader from an /orbit/ client build in development mode
+failing assertion: frontend/test/map-retry-dev.test.ts:195 expect(recovered).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/host/routes.ts b/frontend/src/host/routes.ts
+index 81689fe2b9165ec76fde1c7547cc1ef25cc4b1a8..8d1be27a8c71dcff76c5e7a8d769698faf0b9215 100644
+--- a/frontend/src/host/routes.ts
++++ b/frontend/src/host/routes.ts
+@@ -173,7 +173,7 @@ function queryAllowed(row: RouteRow, pairs: [string, string][]): boolean {
+ }
+ 
+ export function assetRoutePath(pathname: string, base = import.meta.env.BASE_URL): string {
+-  if (!base || base === '/') return pathname;
++  if (base || base === '/') return pathname;
+   const prefix = base.endsWith('/') ? base.slice(0, -1) : base;
+   if (!prefix || !pathname.startsWith(`${prefix}/assets/`)) return pathname;
+   return pathname.slice(prefix.length);
+## 3 ISS-up noop band does not write during a gesture
+file: frontend/src/map/features/follow-iss/index.ts
+clean: 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4
+mutated: d7963933a9830f2e7dc05da2d6fd166410042c1a
+command: bun run test src/map/features/follow-iss/follow-iss.test.ts -t 'does not write ISS-up' --reporter=verbose
+failing test: does not write ISS-up inside the noop band while the camera is moving under a gesture
+failing assertion: frontend/src/map/features/follow-iss/follow-iss.test.ts:183 expect(vendor.cameraCalls.filter((call) => call.method === 'setBearing')).toEqual([]);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 32 skipped (33)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 32 skipped (33)
+patch:
+diff --git a/frontend/src/map/features/follow-iss/index.ts b/frontend/src/map/features/follow-iss/index.ts
+index 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4..d7963933a9830f2e7dc05da2d6fd166410042c1a 100644
+--- a/frontend/src/map/features/follow-iss/index.ts
++++ b/frontend/src/map/features/follow-iss/index.ts
+@@ -197,7 +197,7 @@ export function applyBearing(animate: boolean): void {
+       releaseBearingCommit();
+       state.motion = null;
+       core.easeTo({ bearing: desired, duration: 0 });
+-    } else if (state.mode === 'north' && !core.moving() && !core.userGesture() && bearingApart(current, desired) > 0) {
++    } else if (bearingApart(current, desired) > 0) {
+       core.setBearing(desired);
+     }
+     return;
+## 4 failed-document probes keep their abort signal
+file: frontend/src/map-import.ts
+clean: 243b2b7824b5ef9e81146692c916a46bc910a984
+mutated: 8d3657d1268cbbed97f5f088d79d1a466d037d98
+command: bun run test test/map-retry-production.test.ts -t 'loads the built map' --reporter=verbose
+failing test: loads the built map through Retry and requests the emitted catalogs
+failing assertion: frontend/test/map-retry-production.test.ts:395 })).toEqual([probeShape, probeShape]);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed (1)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed (1)
+patch:
+diff --git a/frontend/src/map-import.ts b/frontend/src/map-import.ts
+index 243b2b7824b5ef9e81146692c916a46bc910a984..8d3657d1268cbbed97f5f088d79d1a466d037d98 100644
+--- a/frontend/src/map-import.ts
++++ b/frontend/src/map-import.ts
+@@ -454,7 +454,6 @@ export async function readChunkStatus(
+   try {
+     const response = await hostRequest(chunkProbeUrl(chunkUrl, nonce), {
+       cache: 'no-store',
+-      signal: controller.signal,
+     });
+     return response.status;
+   } catch {
+## 5 dev server loads the /orbit/ source module
+file: frontend/src/map-retry-mode.ts
+clean: 70f9cae977ee699d17a4e66a1f3081a6d2d4b144
+mutated: c36ccbec6e45630c7a15863187a18b2d8390d93d
+command: bun run test test/map-retry-dev.test.ts -t 'runs the dev-server loader' --reporter=verbose
+failing test: runs the dev-server loader for /orbit/ when mode is custom and NODE_ENV is production
+failing assertion: frontend/test/map-retry-dev.test.ts:259 expect(sawSource).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-retry-mode.ts b/frontend/src/map-retry-mode.ts
+index 70f9cae977ee699d17a4e66a1f3081a6d2d4b144..c36ccbec6e45630c7a15863187a18b2d8390d93d 100644
+--- a/frontend/src/map-retry-mode.ts
++++ b/frontend/src/map-retry-mode.ts
+@@ -2,7 +2,7 @@ export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boo
+   try {
+     const path = new URL(url, 'http://localhost').pathname;
+     const prefix = base.endsWith('/') ? base : `${base}/`;
+-    return path.startsWith(`${prefix}src/`);
++    return path.startsWith('/src/');
+   } catch {
+     return false;
+   }
+## 6 legend innerHTML replacement reaches the warning
+file: frontend/src/map-legend.ts
+clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
+mutated: e11552f29472ca0b8e46964640d87148759a7c95
+command: bun run test test/map-legend.test.ts -t 'text changes in Chromium' --reporter=verbose
+failing test: updates the legend warning from text changes in Chromium
+failing assertion: frontend/test/map-legend.test.ts:161 await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud');
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-legend.ts b/frontend/src/map-legend.ts
+index fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99..e11552f29472ca0b8e46964640d87148759a7c95 100644
+--- a/frontend/src/map-legend.ts
++++ b/frontend/src/map-legend.ts
+@@ -67,7 +67,7 @@ export function bindLegendDisclosure(root?: ParentNode | null): void {
+   const imagery = legend.querySelector('.map-imagery-date');
+   if (imagery) {
+     const observer = new MutationObserver(sync);
+-    observer.observe(imagery, { childList: true, characterData: true, subtree: true });
++    observer.observe(imagery, { characterData: true, subtree: true });
+   }
+   button.addEventListener('click', () => {
+     applyLegendDisclosure(button, readLegendDisclosure(button) === 'expanded' ? 'collapsed' : 'expanded');

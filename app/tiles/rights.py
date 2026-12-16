@@ -8,6 +8,8 @@ from app.tiles.errors import PackError
 POLICIES = frozenset({"baseline", "earth-pack", "detail", "durable", "session", "online"})
 PERSISTED = frozenset({"durable", "detail", "earth-pack"})
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_REALEARTH_API = "https://realearth.ssec.wisc.edu/api/"
+_REALEARTH_ENDPOINTS = (_REALEARTH_API + "image?", _REALEARTH_API + "latest?")
 _PROSE_BLOCKS = (
     ("celestrak.org", "no CelesTrak request"),
     ("himawari8-dl.nict.go.jp", "himawari8-dl.nict.go.jp"),
@@ -80,6 +82,10 @@ def is_raster(layer: LayerRecord) -> bool:
 
 
 def ios_request_allowed(url: str, layers: list[LayerRecord], sources_text: str) -> bool:
+    if url.startswith(_REALEARTH_ENDPOINTS) and not any(
+        layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
+    ):
+        return False
     for layer in layers:
         if layer.enabled_on_ios or not layer.url:
             continue

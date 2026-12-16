@@ -1,0 +1,337 @@
+{
+  "routes": [
+    {
+      "id": "manifest",
+      "class": "plan",
+      "methods": ["GET"],
+      "path": "/manifest.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "plan-artifact",
+      "class": "plan",
+      "methods": ["GET"],
+      "path": "/v/:version/*",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "launch-pointer",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/launch/latest.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "launch-artifact",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/launch/v/:revision",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "launch-catalog-pointer",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/launch/catalog/latest.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "launch-catalog-artifact",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/launch/catalog/v/:revision",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "hazards",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/hazards/v2/*",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "lightning",
+      "class": "live",
+      "methods": ["GET"],
+      "path": "/lightning/latest.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "session",
+      "class": "identity",
+      "methods": ["GET"],
+      "path": "/api/browser/session",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "log-read",
+      "class": "api",
+      "methods": ["GET"],
+      "path": "/api/log",
+      "query": ["limit", "profile"],
+      "headers": ["x-calib-token"],
+      "body": "none"
+    },
+    {
+      "id": "log-write",
+      "class": "outbox",
+      "methods": ["POST"],
+      "path": "/api/log",
+      "query": [],
+      "headers": ["content-type", "x-calib-token"],
+      "body": "json"
+    },
+    {
+      "id": "profile-targets",
+      "class": "api",
+      "methods": ["GET", "PUT", "POST"],
+      "path": "/api/browser/profiles/:profile/targets",
+      "query": [],
+      "headers": ["content-type"],
+      "body": "json"
+    },
+    {
+      "id": "profile-target",
+      "class": "api",
+      "methods": ["DELETE"],
+      "path": "/api/browser/profiles/:profile/targets/:id",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "kp",
+      "class": "api",
+      "methods": ["GET"],
+      "path": "/api/kp",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "aurora",
+      "class": "api",
+      "methods": ["GET"],
+      "path": "/api/aurora",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "wx",
+      "class": "api",
+      "methods": ["GET"],
+      "path": "/api/wx",
+      "query": ["lat", "lon"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "cloud",
+      "class": "api",
+      "methods": ["GET"],
+      "path": "/api/cloud",
+      "query": ["lat", "lon"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "calendar",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/api/cal",
+      "query": ["d", "h"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "calendar-handoff",
+      "class": "absent",
+      "methods": ["POST"],
+      "path": "/api/cal/handoff",
+      "query": [],
+      "headers": ["content-type"],
+      "body": "json"
+    },
+    {
+      "id": "access-recovery",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/api/app",
+      "query": ["u"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "probe",
+      "class": "probe",
+      "methods": ["GET"],
+      "path": "/__opd_probe",
+      "query": ["_probe"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "glyphs",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/glyphs/:fontstack/:range",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "label-catalog-towns",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "*/label-catalog-towns.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "label-catalog",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "*/label-catalog.json",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-asset-script",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/assets/*.js",
+      "query": ["map-probe", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-asset-module",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/assets/*.mjs",
+      "query": ["map-probe", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-asset",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/assets/*",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "service-worker-shell",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/sw-shell.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "service-worker",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/sw.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "service-worker-register",
+      "class": "absent",
+      "methods": ["GET"],
+      "path": "/registerSW.js",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-script",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/*.js",
+      "query": ["map-probe", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "bundled-style",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/*.css",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "maplibre-style",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/node_modules/maplibre-gl/dist/maplibre-gl.css",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "coastline",
+      "class": "bundled",
+      "methods": ["GET"],
+      "path": "/ne_110m_coastline.geojson",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "forecast-clouds",
+      "class": "published",
+      "methods": ["GET"],
+      "path": "/clouds-fcst/*",
+      "query": [],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "shell",
+      "class": "navigation",
+      "methods": ["GET"],
+      "path": "/",
+      "query": ["u", "map-chunk", "map-retry"],
+      "headers": [],
+      "body": "none"
+    },
+    {
+      "id": "profile-shell",
+      "class": "navigation",
+      "methods": ["GET"],
+      "path": "/:profile",
+      "query": ["map-chunk", "map-retry"],
+      "headers": [],
+      "body": "none"
+    }
+  ]
+}

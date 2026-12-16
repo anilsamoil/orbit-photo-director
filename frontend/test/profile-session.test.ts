@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
 import { deleteProfileTarget, getProfileTargets, postProfileTarget, putProfileTargets } from '../src/profile-api';
@@ -14,7 +15,7 @@ describe('profile sync using the signed-in session', () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => new Response(JSON.stringify(
       init.method === 'GET' ? { targets: [target] } : { ok: true, count: 1, removed: true },
     )));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     for (const result of [await getProfileTargets('jack'), await postProfileTarget('jack', target),
       await putProfileTargets('jack', [target]), await deleteProfileTarget('jack', target.id)]) {
       expect(result.ok).toBe(true);
@@ -28,18 +29,18 @@ describe('profile sync using the signed-in session', () => {
   it('treats Access redirects and expired sessions as sign-in failures', async () => {
     for (const response of [new Response(null, { status: 302 }), new Response('{}', { status: 401 }),
       { type: 'opaqueredirect', status: 0, ok: false }]) {
-      vi.stubGlobal('fetch', vi.fn(async () => response));
+      installAdapterTransport(vi.fn(async () => response));
       expect(await postProfileTarget('jack', target)).toMatchObject({ ok: false, reason: 'authentication' });
     }
   });
   it('does not acknowledge a login page or missing write receipt', async () => {
     for (const body of ['<html>Sign in</html>', '{}', 'null', '{"ok":false}']) {
-      vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+      installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
       expect(await postProfileTarget('jack', target)).toMatchObject({ ok: false });
     }
   });
   it('rejects malformed target lists instead of treating them as successful hydration', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}')));
+    installAdapterTransport(vi.fn(async () => new Response('{"ok":true}')));
     expect(await getProfileTargets('jack')).toMatchObject({ ok: false });
   });
 });

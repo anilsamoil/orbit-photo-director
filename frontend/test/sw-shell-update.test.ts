@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createAppShellHandler, createAppShellMatcher, NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
+import { APP_SHELL_HANDLER_SOURCE, createAppShellHandler, createAppShellMatcher, NAVIGATION_FALLBACK_DENYLIST } from '../src/sw-navigation';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -53,13 +53,10 @@ describe('app shell navigations', () => {
 });
 
 describe('app shell handler', () => {
-  const previousFetch = globalThis.fetch;
   const previousCaches = globalThis.caches;
   const previousRequest = globalThis.Request;
-  const handler = createAppShellHandler();
 
   afterEach(() => {
-    globalThis.fetch = previousFetch;
     globalThis.caches = previousCaches;
     globalThis.Request = previousRequest;
   });
@@ -75,10 +72,10 @@ describe('app shell handler', () => {
     };
     const bucket = memoryCaches();
     globalThis.caches = { open: bucket.open } as unknown as CacheStorage;
-    globalThis.fetch = (async () => new Response('<html>BUILD 2</html>', {
+    const handler = createAppShellHandler(async () => new Response('<html>BUILD 2</html>', {
       status: 200,
       headers: { 'content-type': 'text/html' },
-    })) as typeof fetch;
+    }));
     const navigation = new RealRequest('https://map.astroanil.dev/anil?tab=map');
     const response = await handler({ request: navigation });
     expect(await response.text()).toBe('<html>BUILD 2</html>');
@@ -92,15 +89,15 @@ describe('app shell handler', () => {
     const bucket = memoryCaches();
     bucket.entries.set('/', '<html>BUILD 1</html>');
     globalThis.caches = { open: bucket.open } as unknown as CacheStorage;
-    globalThis.fetch = (async () => {
+    const handler = createAppShellHandler(async () => {
       throw new Error('offline');
-    }) as typeof fetch;
+    });
     const response = await handler({ request: new Request('https://map.astroanil.dev/?u=anil') });
     expect(await response.text()).toBe('<html>BUILD 1</html>');
   });
 
   it('is the source the generated worker inlines', () => {
-    const source = handler.toString();
+    const source = APP_SHELL_HANDLER_SOURCE;
     expect(source).toContain('opd-shell');
     expect(source).toContain("cache: 'reload'");
     const shell = readFileSync(resolve(root, 'public/sw-shell.js'), 'utf8');

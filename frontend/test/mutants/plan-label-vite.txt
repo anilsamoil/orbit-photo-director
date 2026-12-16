@@ -1,0 +1,98 @@
+Each change affects the setup helper only. Each test shares that source file. The unchanged test block hash covers the focused test from test( through its following blank line. Apply each diff separately to the corrected file from the repo root.
+
+## 1 Share the application optimizer cache
+file: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+clean blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e
+mutated blob: a4a27e6b72ad7efbe220e7f4ab173699797e13ac
+test blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e (.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs)
+unchanged test block: 66fdaad92a442b9161d31ff3405716bddce1d6ac
+command: node --test --test-concurrency=1 '--test-name-pattern=^plan label maps isolate Vite caches' .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+red test: plan label maps isolate Vite caches and remove them on setup failure
+assertion: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs:103 assert.ok(caches.at(-1) !== ordinary.cacheDir, 'plan labels must have their own Vite cache');
+clean assertion line: 104
+failure: ERR_ASSERTION plan labels must have their own Vite cache
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+index 6899f87ddf3bede85e01e154eb2bcbcac6ea253e..a4a27e6b72ad7efbe220e7f4ab173699797e13ac 100644
+--- a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
++++ b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+@@ -64,5 +64,4 @@
+   try {
+     server = await startServer({
+-      cacheDir,
+       configFile: resolve(frontend, 'vite.config.ts'),
+       root: frontend,
+## 2 Keep the temporary cache after initialization fails
+file: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+clean blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e
+mutated blob: 0dce5c6dbf64b5f91480c952c50b3efe6fd46371
+test blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e (.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs)
+unchanged test block: 66fdaad92a442b9161d31ff3405716bddce1d6ac
+command: node --test --test-concurrency=1 '--test-name-pattern=^plan label maps isolate Vite caches' .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+red test: plan label maps isolate Vite caches and remove them on setup failure
+assertion: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs:106 assert.equal(existsSync(caches.at(-1)), false);
+clean assertion line: 107
+failure: ERR_ASSERTION true !== false
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+index 6899f87ddf3bede85e01e154eb2bcbcac6ea253e..0dce5c6dbf64b5f91480c952c50b3efe6fd46371 100644
+--- a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
++++ b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+@@ -58,5 +58,4 @@
+         await server?.close();
+       } finally {
+-        rmSync(cacheDir, { recursive: true, force: true });
+       }
+     }
+## 3 Skip closing a started server after browser launch fails
+file: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+clean blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e
+mutated blob: aef50d354dfff0a951a14e4e1359aa8c81b849b8
+test blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e (.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs)
+unchanged test block: 66fdaad92a442b9161d31ff3405716bddce1d6ac
+command: node --test --test-concurrency=1 '--test-name-pattern=^plan label maps isolate Vite caches' .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+red test: plan label maps isolate Vite caches and remove them on setup failure
+assertion: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs:105 assert.equal(closed, stage === 'launch');
+clean assertion line: 106
+failure: ERR_ASSERTION false !== true
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+index 6899f87ddf3bede85e01e154eb2bcbcac6ea253e..aef50d354dfff0a951a14e4e1359aa8c81b849b8 100644
+--- a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
++++ b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+@@ -56,5 +56,4 @@
+     } finally {
+       try {
+-        await server?.close();
+       } finally {
+         rmSync(cacheDir, { recursive: true, force: true });
+## 4 Remove the cache before closing the server
+file: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+clean blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e
+mutated blob: a815eda3036155a9a4ab3d77008d7e346c06c315
+test blob: 6899f87ddf3bede85e01e154eb2bcbcac6ea253e (.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs)
+unchanged test block: 66fdaad92a442b9161d31ff3405716bddce1d6ac
+command: node --test --test-concurrency=1 '--test-name-pattern=^plan label maps isolate Vite caches' .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+red test: plan label maps isolate Vite caches and remove them on setup failure
+assertion: .cursor/skills/verify-opd/scripts/plan-label-live.test.mjs:107 assert.equal(closed, stage === 'launch');
+clean assertion line: 106
+failure: ERR_ASSERTION false !== true
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+index 6899f87ddf3bede85e01e154eb2bcbcac6ea253e..a815eda3036155a9a4ab3d77008d7e346c06c315 100644
+--- a/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
++++ b/.cursor/skills/verify-opd/scripts/plan-label-live.test.mjs
+@@ -56,4 +56,5 @@
+     } finally {
+       try {
++        rmSync(cacheDir, { recursive: true, force: true });
+         await server?.close();
+       } finally {

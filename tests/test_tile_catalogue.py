@@ -1,7 +1,10 @@
 """Rights-record rules. Decisions come from tile-layers.json flags."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from app.tiles.rights import (
     baseline_members,
@@ -90,3 +93,33 @@ def test_flipping_a_flag_changes_the_decision(tmp_path: Path) -> None:
     assert may_bundle(imagery) is True
     assert may_prefetch(imagery) is False
     assert "esri-world-imagery" not in [layer.id for layer in baseline_members(layers)]
+
+
+@pytest.mark.parametrize("satellite", ["Met11", "Met8"])
+def test_realearth_browser_frames_and_probes_need_their_own_rights(satellite: str) -> None:
+    templates = CATALOGUE.with_name("browser-tile-templates.json")
+    rows = json.loads(templates.read_text(encoding="utf-8"))["layers"]
+    image = next(row["upstream"] for row in rows if row["id"] == "realearth-geo-ir")
+    product = f"{satellite}-SEVIRI-FD-BAND09-enh"
+    stamped = image.format(product=product, stamp="20261201_120000", x=1, y=2, z=4)
+    latest = f"https://realearth.ssec.wisc.edu/api/latest?products={product}&opdProbe=1"
+    sources = SOURCES.read_text(encoding="utf-8")
+    layers = _by_id()
+    legacy = layers["realearth-meteosat-ir"]
+    for row in (legacy, replace(legacy, enabled_on_ios=True)):
+        layers[row.id] = row
+        frame_allowed = ios_request_allowed(stamped, list(layers.values()), sources)
+        probe_allowed = ios_request_allowed(latest, list(layers.values()), sources)
+        assert frame_allowed is False
+        assert probe_allowed is False
+
+
+def test_realearth_legacy_template_needs_a_matching_enabled_row() -> None:
+    row = _by_id()["realearth-meteosat-ir"]
+    assert row.url
+    legacy = row.url.format(x=1, y=2, z=4, time="2026-12-01T12:00:00Z")
+    sources = SOURCES.read_text(encoding="utf-8")
+    assert ios_request_allowed(legacy, [row], sources) is False
+    assert ios_request_allowed(legacy, [], sources) is False
+    enabled = ios_request_allowed(legacy, [replace(row, enabled_on_ios=True)], sources)
+    assert enabled is True

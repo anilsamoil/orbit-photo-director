@@ -1,0 +1,48 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+Command node --test .cursor/skills/verify-opd/scripts/drive-chrome.test.mjs
+
+Entry 1
+Source .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob e4d23abfcd3e2e59994d3fbe0bd43d853d664a01
+Mutated blob 5b2026cd707865f91316e0c6b190bdbfcb63f472
+Test blob b192d01ae8de6fd9ce01e99372f07ea878267dff
+not ok 2 - narrow chrome cleanup restores the real Queue reminder and clears synthetic visibility
+.cursor/skills/verify-opd/scripts/drive-chrome.test.mjs:165:12
+assert.equal(classes.has('shotlist-bar-visible'), bar?.hidden === false);
+Red exit 1, 1 failed and 2 passed of 3
+Green exit 0, 3 passed of 3
+Patch follows
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -3644,7 +3644,7 @@
+ 
+ export async function restoreNarrowChrome(send, viewport, legendExpanded) {
+   await evaluate(send, `(() => {
+-    ${restoreShotlistExpression()};
++    document.body.classList.remove('shotlist-bar-visible');
+     const toggle = document.getElementById('map-legend-toggle');
+     if (toggle) toggle.setAttribute('aria-expanded', ${JSON.stringify(legendExpanded || 'false')});
+     ${bannerClearExpression()};
+
+Entry 2
+Source .cursor/skills/verify-opd/scripts/drive.mjs
+Clean blob e4d23abfcd3e2e59994d3fbe0bd43d853d664a01
+Mutated blob 8809213744f1e17a2ada18880f77d6b42204ae80
+Test blob b192d01ae8de6fd9ce01e99372f07ea878267dff
+not ok 3 - a failed slider probe restores the real Queue reminder
+.cursor/skills/verify-opd/scripts/drive-chrome.test.mjs:172:10
+assert.equal(classes.has('shotlist-bar-visible'), true);
+Red exit 1, 1 failed and 2 passed of 3
+Green exit 0, 3 passed of 3
+Patch follows
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -3465,7 +3465,7 @@
+     if (!compass?.ok) throw new Error(`compass under the time strip ${JSON.stringify(compass)}`);
+     await shot(send, evidenceDir, 'map-compass-430x400');
+   } finally {
+-    await evaluate(send, restoreShotlistExpression());
++    await evaluate(send, `document.body.classList.remove('shotlist-bar-visible')`);
+     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
+   }
+ }

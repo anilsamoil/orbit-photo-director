@@ -28,8 +28,11 @@
  *  of operator input.
  */
 
+import { hostTileUrl } from './host/facade';
+import { tileTemplate } from './host/tiles';
+import { fillTileUrl } from './tile-precache';
 import type { PassEntry, Track } from './types';
-import { fillCatalogueTile, hostKind, iosTileRequest, layerById, loadIosTile, surfaceCredit } from './host/catalogue';
+import { hostKind, iosTileRequest, layerById, loadIosTile, surfaceCredit } from './host/catalogue';
 import { buildConditionRows, renderConditionBlock } from './photo-conditions';
 import { renderWxColumn } from './wx';
 import { liveIssPosition } from './iss';
@@ -60,7 +63,7 @@ export const PASS_SAMPLE_STEP_SECONDS = 30;
 /** Build the Esri World Imagery tile URL for a (z, x, y) triple.
  *  Same source as the main Map tab's clouds-off basemap (visual consistency). */
 export function esriImageryTileUrl(z: number, x: number, y: number): string {
-  return fillCatalogueTile('esri-world-imagery', z, x, y);
+  return fillTileUrl(hostTileUrl('esri-imagery', tileTemplate('esri-imagery')), z, x, y);
 }
 
 /** Build the Esri reference-labels tile URL (place names + boundaries +
@@ -68,7 +71,7 @@ export function esriImageryTileUrl(z: number, x: number, y: number): string {
  *  🏷️ labels overlay. Composited as a transparent layer over the imagery
  *  tile so the operator can name what they're looking at. */
 export function esriReferenceTileUrl(z: number, x: number, y: number): string {
-  return fillCatalogueTile('esri-reference-labels', z, x, y);
+  return fillTileUrl(hostTileUrl('esri-labels', tileTemplate('esri-labels')), z, x, y);
 }
 
 /** Convert (lon, lat) → fractional (x, y) tile coordinates at zoom z.

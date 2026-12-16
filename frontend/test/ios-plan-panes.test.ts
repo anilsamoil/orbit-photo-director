@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as manifestModule from '../src/manifest';
@@ -90,6 +91,8 @@ function pass(id: string, minutes: number): PassEntry {
 
 const track = { tle_age_hours: 1, iss_polynomial: { start: new Date().toISOString(), duration_seconds: 3600, lat_coeffs: [0], lon_coeffs: [0], polynomial_order: 0 }, track_points: [], tle: { line1: '1', line2: '2' } } as unknown as Track;
 
+const transport = vi.fn(async (_url: string) => new Response(null, { status: 204 }));
+
 beforeEach(() => {
   document.body.innerHTML = DOM;
   localStorage.clear();
@@ -97,7 +100,7 @@ beforeEach(() => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   vi.mocked(manifestModule.fetchTrack).mockResolvedValue(track);
   vi.mocked(manifestModule.fetchStatus).mockResolvedValue(undefined as never);
-  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
+  installAdapterTransport(transport.mockClear());
 });
 
 describe('one iOS pool across the panes', () => {
@@ -346,7 +349,7 @@ describe('one iOS pool across the panes', () => {
     expect(ids).toEqual(['public-row', 'second', 'third']);
     expect(ids).not.toContain('fourth');
     expect(ids).not.toContain('unclassified');
-    const requested = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('earthdata.nasa.gov'));
+    const requested = transport.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('earthdata.nasa.gov'));
     const eligible = canonical.filter((row) => ['public-row', 'second', 'third'].includes(row.target_id));
     const expected = tiles.buildPrecacheUrls(eligible, tiles.gibsTrueColorUrl(tiles.yesterdayIso()));
     expect(requested.length).toBeGreaterThan(0);

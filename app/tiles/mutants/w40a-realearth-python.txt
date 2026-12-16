@@ -1,0 +1,128 @@
+W-40(a) RealEarth request decisions. Apply each patch separately from the repository root. Each patch starts at diff --git and ends before the next ## heading or EOF. Preserve context lines. The hashes identify Git blobs. Use the project Python environment with pytest and local catalogue fixtures.
+
+## 1 Leave stamped images outside the RealEarth check
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: 2e1c95a572c8a364c71845132c7621de2c95b64a
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line 'tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]'
+red test: tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]
+assertion: tests/test_tile_catalogue.py:113 assert frame_allowed is False
+failure: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..2e1c95a572c8a364c71845132c7621de2c95b64a 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -11,3 +11,3 @@
+ _REALEARTH_API = "https://realearth.ssec.wisc.edu/api/"
+-_REALEARTH_ENDPOINTS = (_REALEARTH_API + "image?", _REALEARTH_API + "latest?")
++_REALEARTH_ENDPOINTS = (_REALEARTH_API + "images?", _REALEARTH_API + "latest?")
+ _PROSE_BLOCKS = (
+## 2 Leave the latest frame probe outside the RealEarth check
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: c7771577570ac86aca17c0db3409cf43130e67ea
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line 'tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]'
+red test: tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]
+assertion: tests/test_tile_catalogue.py:114 assert probe_allowed is False
+failure: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..c7771577570ac86aca17c0db3409cf43130e67ea 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -11,3 +11,3 @@
+ _REALEARTH_API = "https://realearth.ssec.wisc.edu/api/"
+-_REALEARTH_ENDPOINTS = (_REALEARTH_API + "image?", _REALEARTH_API + "latest?")
++_REALEARTH_ENDPOINTS = (_REALEARTH_API + "image?", _REALEARTH_API + "latests?")
+ _PROSE_BLOCKS = (
+## 3 Protect the reviewed satellite alone
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: 877975a7ccc81ceed401a28d617d34709770fd6d
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line 'tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met8]'
+red test: tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met8]
+assertion: tests/test_tile_catalogue.py:113 assert frame_allowed is False
+failure: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..877975a7ccc81ceed401a28d617d34709770fd6d 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -84,3 +84,3 @@
+ def ios_request_allowed(url: str, layers: list[LayerRecord], sources_text: str) -> bool:
+-    if url.startswith(_REALEARTH_ENDPOINTS) and not any(
++    if url.startswith(_REALEARTH_ENDPOINTS) and "Met11-" in url and not any(
+         layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
+## 4 Grant an image by endpoint alone after enabling a different template
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: c2321a6a2ce837f8e92e32f5ac27be11c5a56688
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line 'tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]'
+red test: tests/test_tile_catalogue.py::test_realearth_browser_frames_and_probes_need_their_own_rights[Met11]
+assertion: tests/test_tile_catalogue.py:113 assert frame_allowed is False
+failure: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..c2321a6a2ce837f8e92e32f5ac27be11c5a56688 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -85,3 +85,3 @@
+     if url.startswith(_REALEARTH_ENDPOINTS) and not any(
+-        layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
++        layer.enabled_on_ios and layer.url and url.startswith(layer.url.partition("?")[0]) for layer in layers
+     ):
+## 5 Skip the decision when the catalogue is empty
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: c1906226d5ca7e4538ccea443ca06d27c7833560
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line tests/test_tile_catalogue.py::test_realearth_legacy_template_needs_a_matching_enabled_row
+red test: tests/test_tile_catalogue.py::test_realearth_legacy_template_needs_a_matching_enabled_row
+assertion: tests/test_tile_catalogue.py:123 assert ios_request_allowed(legacy, [], sources) is False
+failure: AssertionError: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..c1906226d5ca7e4538ccea443ca06d27c7833560 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -84,3 +84,3 @@
+ def ios_request_allowed(url: str, layers: list[LayerRecord], sources_text: str) -> bool:
+-    if url.startswith(_REALEARTH_ENDPOINTS) and not any(
++    if layers and url.startswith(_REALEARTH_ENDPOINTS) and not any(
+         layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
+## 6 Refuse the separately enabled legacy template
+file: app/tiles/rights.py
+clean blob: 6622489465ea0ff0180665a643a1befb8e433be4
+mutated blob: 9c1ddcb7b0097bae29a2f720353ab45ab1c44d03
+test blob: 3f456a04ae42d46aca3cd7b2d5a031f5c0e4045b (tests/test_tile_catalogue.py)
+command: python -m pytest -q --tb=line tests/test_tile_catalogue.py::test_realearth_legacy_template_needs_a_matching_enabled_row
+red test: tests/test_tile_catalogue.py::test_realearth_legacy_template_needs_a_matching_enabled_row
+assertion: tests/test_tile_catalogue.py:125 assert enabled is True
+failure: assert False is True
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/rights.py b/app/tiles/rights.py
+index 6622489465ea0ff0180665a643a1befb8e433be4..9c1ddcb7b0097bae29a2f720353ab45ab1c44d03 100644
+--- a/app/tiles/rights.py
++++ b/app/tiles/rights.py
+@@ -85,3 +85,3 @@
+     if url.startswith(_REALEARTH_ENDPOINTS) and not any(
+-        layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
++        not layer.enabled_on_ios and layer.url and _same_source(url, layer.url) for layer in layers
+     ):

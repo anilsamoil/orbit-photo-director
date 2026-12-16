@@ -2,25 +2,50 @@
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 
 def stage(out: Path, stage_dir: Path, *, forecast: bool) -> str:
     public = json.loads((out / "manifest.json").read_bytes())
-    protected = json.loads((out / "protected/manifest.json").read_bytes())
     version = public["version"]
-    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", version) or protected["version"] != version:
-        raise ValueError("inconsistent plan version")
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", version):
+        raise ValueError("invalid plan version")
+    if "protected_plan" in public:
+        raise ValueError("only the publisher can declare a website-only plan")
+
+    # A stock tick can follow a protected tick. An older pointer is inert
+    # only if this version has no candidate descriptors or private files.
+    folder = out / "v" / version
+    protected_path = out / "protected/manifest.json"
+    has_candidates = "ios_passes" in public["artifacts"] or any(
+        os.path.lexists(path) for path in (folder / "private", folder / "ios_passes.json")
+    )
+    guarded = False
+    if has_candidates or os.path.lexists(protected_path.parent):
+        if protected_path.resolve() != protected_path.absolute():
+            raise ValueError("protected manifest symlink")
+        protected = json.loads(protected_path.read_bytes())
+        prior = protected["version"]
+        guarded = prior == version
+        if not guarded and (
+            has_candidates or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", prior) or prior > version
+        ):
+            raise ValueError("inconsistent plan version")
+    if not guarded:
+        public["protected_plan"] = False
+        protected = deepcopy(public)
     if not forecast:
         for manifest in (public, protected):
             manifest.pop("forecast_clouds", None)
 
     shared = public["artifacts"]
     private = protected["artifacts"]
-    expected = json.loads(json.dumps(public))
+    expected = deepcopy(public)
     for name, block in private.get("profiles", {}).items():
         if "ios_passes" in block:
             entry = block["ios_passes"]
@@ -93,9 +118,12 @@ def stage(out: Path, stage_dir: Path, *, forecast: bool) -> str:
         (stage_dir / "forecast").write_text(prefix)
 
     (stage_dir / "protected").mkdir(exist_ok=True)
-    (stage_dir / "protected/manifest.json").write_text(
-        json.dumps(protected, sort_keys=True, indent=2)
-    )
+    if guarded:
+        (stage_dir / "protected/manifest.json").write_text(
+            json.dumps(protected, sort_keys=True, indent=2)
+        )
+    else:
+        (stage_dir / "website_only").touch()
     (stage_dir / "manifest.json").write_text(json.dumps(public, sort_keys=True, indent=2))
     return version
 

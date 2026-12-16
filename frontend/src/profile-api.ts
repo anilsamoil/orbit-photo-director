@@ -4,6 +4,7 @@
  */
 import type { PersonalTarget } from './profile';
 import { isRosterProfile } from './crew-roster';
+import { hostRequest } from './host/facade';
 import { getAccountProfile, getRosterReadScope } from './profile-session';
 
 const SESSION_REQUEST: RequestInit = {
@@ -49,7 +50,7 @@ export async function getProfileTargets(
   if (denied && (!activeName || !isRosterProfile(activeName)
     || getRosterReadScope(activeName)?.profileName !== profileName)) return denied;
   try {
-    const resp = await fetch(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
+    const resp = await hostRequest(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
       ...SESSION_REQUEST, method: 'GET', ...(signal && { signal }),
     });
     const parsed = await parseJsonResult<ProfileTargetsBody>(resp, false);
@@ -86,7 +87,7 @@ export async function putProfileTargets(
 ): Promise<ApiResult<{ count: number }>> {
   const denied = accountGuard(profileName); if (denied) return denied;
   try {
-    const resp = await fetch(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
+    const resp = await hostRequest(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
       ...SESSION_REQUEST, method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ targets }),
@@ -107,7 +108,7 @@ export async function putRemovedCuratedIds(
 ): Promise<ApiResult<{ count: number }>> {
   const denied = accountGuard(profileName); if (denied) return denied;
   try {
-    const resp = await fetch(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
+    const resp = await hostRequest(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
       ...SESSION_REQUEST, method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ removedCuratedIds, removedCuratedUpdatedAt }),
@@ -126,7 +127,7 @@ export async function postProfileTarget(
 ): Promise<ApiResult<{ count: number }>> {
   const denied = accountGuard(profileName); if (denied) return denied;
   try {
-    const resp = await fetch(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
+    const resp = await hostRequest(`${baseUrl}/api/browser/profiles/${profileName}/targets`, {
       ...SESSION_REQUEST, method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(target),
@@ -147,7 +148,7 @@ export async function deleteProfileTarget(
   const denied = accountGuard(profileName); if (denied) return denied;
   try {
     // Path-encode the id; the worker's DELETE decodes + re-validates shape.
-    const resp = await fetch(
+    const resp = await hostRequest(
       `${baseUrl}/api/browser/profiles/${profileName}/targets/${encodeURIComponent(targetId)}`,
       { ...SESSION_REQUEST, method: 'DELETE' },
     );

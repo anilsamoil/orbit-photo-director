@@ -1,0 +1,2522 @@
+W-30 r24 | macOS, Swift Testing | swift test --disable-xctest
+90 isolated runs. Red count is failing tests. Each red line identifies a failing assertion in the named test.
+Each patch starts after the patch marker and ends before the empty separator or at EOF. A single space is context.
+
+===== 01-before =====
+function: interruptedAuthorizationPreservesPredecessor
+case: 01-before
+mutated blob: dd221d21ff7c49f445119744042e37c7c7142a6b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter interruptedAuthorizationPreservesPredecessor
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:115 Expectation failed: #expect(result?.accountID == t.account)
+green exit: 0
+green count: 222
+green: interruptedAuthorizationPreservesPredecessor passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..dd221d21ff7c49f445119744042e37c7c7142a6b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1695,7 +1695,7 @@
+         auth.installation == pending.installation, try permittedAdvance(account, pending: pending) else { return false }
+       try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+     } else {
+-      guard digest == pending.predecessor,
++      guard digest != pending.predecessor,
+         case .value(let generation, let transition) = try evidenceMark(account),
+         auth.generation == generation, auth.transition == transition,
+         pending.transition == transition + 1, try permittedAdvance(account, pending: pending),
+
+===== 01-readback =====
+function: authorizationReadbackWithoutBytesResumes
+case: 01-readback
+mutated blob: 6eb858ffd644f3471bbd91119e1e5962563c0a5d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter authorizationReadbackWithoutBytesResumes
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:135 Expectation failed: #expect(try t.root.exists(t.pending))
+green exit: 0
+green count: 222
+green: authorizationReadbackWithoutBytesResumes passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6eb858ffd644f3471bbd91119e1e5962563c0a5d 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1751,7 +1751,7 @@
+     try writePending(account, pending)
+     // Keep the tuple until publication and both watermarks succeed, including an unreadable or ambiguous readback.
+     try files.write(data, to: AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+-    let published = try files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
++    let published = (try? files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)) ?? data
+     guard published == data else { throw StoreFailure.io("lost") }
+     try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+     try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+
+===== 01-third =====
+function: thirdReadbackPreservesTransition
+case: 01-third
+mutated blob: d1d5daef43077fde115cfc0cf1a576c30f34376f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter thirdReadbackPreservesTransition
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:156 Expectation failed: #expect(try t.root.exists(t.pending))
+green exit: 0
+green count: 222
+green: thirdReadbackPreservesTransition passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..d1d5daef43077fde115cfc0cf1a576c30f34376f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1752,7 +1752,7 @@
+     // Keep the tuple until publication and both watermarks succeed, including an unreadable or ambiguous readback.
+     try files.write(data, to: AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+     let published = try files.read(AccountLayout.authorizationRecord(account), maximumBytes: PlanLimits.maxFileBytes)
+-    guard published == data else { throw StoreFailure.io("lost") }
++    guard !published.isEmpty else { throw StoreFailure.io("lost") }
+     try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+     try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+   }
+
+===== 01-predecessor =====
+function: predecessorRequiresExactDigest
+case: 01-predecessor
+mutated blob: dd221d21ff7c49f445119744042e37c7c7142a6b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter predecessorRequiresExactDigest
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:1031 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: predecessorRequiresExactDigest passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..dd221d21ff7c49f445119744042e37c7c7142a6b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1695,7 +1695,7 @@
+         auth.installation == pending.installation, try permittedAdvance(account, pending: pending) else { return false }
+       try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+     } else {
+-      guard digest == pending.predecessor,
++      guard digest != pending.predecessor,
+         case .value(let generation, let transition) = try evidenceMark(account),
+         auth.generation == generation, auth.transition == transition,
+         pending.transition == transition + 1, try permittedAdvance(account, pending: pending),
+
+===== 01-successor =====
+function: digestMismatchIsNotAuthorization
+case: 01-successor
+mutated blob: 11d7dc24bce1cca63b5d46e7f60ea827012eebb9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter digestMismatchIsNotAuthorization
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:2798 Expectation failed: await #expect(throws: StoreFailure.self) {
+green exit: 0
+green count: 222
+green: digestMismatchIsNotAuthorization passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..11d7dc24bce1cca63b5d46e7f60ea827012eebb9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1690,7 +1690,7 @@
+   }
+ 
+   private func resolvePending(_ account: AccountID, _ pending: PendingTransition, auth: AccountAuth, digest: String) throws -> Bool {
+-    if digest == pending.digest {
++    if digest != pending.digest {
+       guard auth.generation == pending.generation, auth.transition == pending.transition,
+         auth.installation == pending.installation, try permittedAdvance(account, pending: pending) else { return false }
+       try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+
+===== 01-advance =====
+function: recordRestoredBeforeWatermarksIsNotReplayed
+case: 01-advance
+mutated blob: 78da056c8c351b84e3cde0cd3804444743cb4572  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter recordRestoredBeforeWatermarksIsNotReplayed
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:2398 Expectation failed: await #expect(throws: StoreFailure.self) {
+green exit: 0
+green count: 222
+green: recordRestoredBeforeWatermarksIsNotReplayed passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..78da056c8c351b84e3cde0cd3804444743cb4572 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1680,7 +1680,7 @@
+     switch try evidenceMark(account) {
+     case .value(let generation, let transition):
+       if pending.generation == generation && pending.transition == transition { return true }
+-      guard transition < UInt64(Int.max), pending.transition == transition + 1 else { return false }
++      guard transition < UInt64(Int.max), pending.transition >= transition + 1 else { return false }
+       return pending.generation == generation || (generation < UInt64(Int.max) && pending.generation == generation + 1)
+     case .none, .empty:
+       return pending.generation == 1 && pending.transition == 1
+
+===== 01-absence =====
+function: transientPredecessorCannotPublishAbsence
+case: 01-absence
+mutated blob: 6a46ff9b480fc3020f9a36f1bfb6ebc94f8ba94f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter transientPredecessorCannotPublishAbsence
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:201 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.setOwnProfiles([:], activation: t.initial.token) }
+green exit: 0
+green count: 222
+green: transientPredecessorCannotPublishAbsence passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6a46ff9b480fc3020f9a36f1bfb6ebc94f8ba94f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1673,7 +1673,7 @@
+   private func predecessorDigest(_ account: AccountID) throws -> String {
+     let path = AccountLayout.authorizationRecord(account)
+     if try !files.exists(path) { return "absent" }
+-    return SHA256.hex(of: try files.read(path, maximumBytes: PlanLimits.maxFileBytes))
++    return (try? SHA256.hex(of: files.read(path, maximumBytes: PlanLimits.maxFileBytes))) ?? "absent"
+   }
+ 
+   private func permittedAdvance(_ account: AccountID, pending: PendingTransition) throws -> Bool {
+
+===== 01-settle =====
+function: absentPredecessorSettlesBeforeBootstrap
+case: 01-settle
+mutated blob: d183c5d67a4714074bd22506097a5392c52aace9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter absentPredecessorSettlesBeforeBootstrap
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:179 Expectation failed: #expect(settled.withLock { $0 })
+green exit: 0
+green count: 222
+green: absentPredecessorSettlesBeforeBootstrap passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..d183c5d67a4714074bd22506097a5392c52aace9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1722,7 +1722,7 @@
+         try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+       }
+     } else {
+-      guard pending.predecessor == "absent", try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("lost") }
++      guard pending.predecessor != "absent", try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("lost") }
+       try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+     }
+   }
+
+===== 01-stale =====
+function: survivingBootstrapPendingDoesNotReuseTheInstallation
+case: 01-stale
+mutated blob: d183c5d67a4714074bd22506097a5392c52aace9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter survivingBootstrapPendingDoesNotReuseTheInstallation
+red exit: 1
+red count: 1
+red issues: 3
+red: OneFileTests.swift:2695 Expectation failed: await #expect(throws: StoreFailure.self) {
+green exit: 0
+green count: 222
+green: survivingBootstrapPendingDoesNotReuseTheInstallation passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..d183c5d67a4714074bd22506097a5392c52aace9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1722,7 +1722,7 @@
+         try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+       }
+     } else {
+-      guard pending.predecessor == "absent", try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("lost") }
++      guard pending.predecessor != "absent", try permittedAdvance(account, pending: pending) else { throw StoreFailure.io("lost") }
+       try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+     }
+   }
+
+===== 02-cached =====
+function: cachedReceiptMismatchCannotAdvance
+case: 02-cached
+mutated blob: 3b68adc38e5ff80d3c28b94805826fa1e9fc4769  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter cachedReceiptMismatchCannotAdvance
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:236 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+green exit: 0
+green count: 222
+green: cachedReceiptMismatchCannotAdvance passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3b68adc38e5ff80d3c28b94805826fa1e9fc4769 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1419,7 +1419,7 @@
+       throw StoreFailure.io("sign-out")
+     }
+     guard let intent = receipt ?? auth.cleanup ?? cached else { return }
+-    if let cached, !cached.matches(intent) { throw StoreFailure.corrupt }
++    if let cached, cached.installation != intent.installation { throw StoreFailure.corrupt }
+     if let job = auth.cleanup {
+       guard job.matches(intent), auth.generation == job.closedGeneration + 1 else { throw StoreFailure.corrupt }
+       if job.installation != auth.installation {
+
+===== 02-marker =====
+function: conflictingIntentCannotResumeJob
+case: 02-marker
+mutated blob: b4b38c8e49707a707ca7d30b3323dfa936cb7075  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter conflictingIntentCannotResumeJob
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:247 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: conflictingIntentCannotResumeJob passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..b4b38c8e49707a707ca7d30b3323dfa936cb7075 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2134,7 +2134,7 @@
+ 
+   func matches(_ other: SignOutJob) -> Bool {
+     installation == other.installation && closedGeneration == other.closedGeneration &&
+-      marker == other.marker && account == other.account && trash == other.trash
++      account == other.account && trash == other.trash
+   }
+ 
+   var object: [String: Any] {
+
+===== 02-job =====
+function: receiptWithDifferentInstallationCannotResume
+case: 02-job
+mutated blob: af7d09b398010df69300c064c8db8c483b0e7ce2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptWithDifferentInstallationCannotResume
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:942 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: receiptWithDifferentInstallationCannotResume passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..af7d09b398010df69300c064c8db8c483b0e7ce2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2133,7 +2133,7 @@
+   var installation: String
+ 
+   func matches(_ other: SignOutJob) -> Bool {
+-    installation == other.installation && closedGeneration == other.closedGeneration &&
++    closedGeneration == other.closedGeneration &&
+       marker == other.marker && account == other.account && trash == other.trash
+   }
+ 
+
+===== 02-absent =====
+function: receiptWithoutSourceRetires
+case: 02-absent
+mutated blob: 100a2155f2e7d95343e08ba1de57df4b9164e26e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptWithoutSourceRetires
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:931 Expectation failed: #expect(result?.accountID == t.account)
+green exit: 0
+green count: 222
+green: receiptWithoutSourceRetires passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..100a2155f2e7d95343e08ba1de57df4b9164e26e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1285,7 +1285,7 @@
+     try requireIntent(account, job)
+     let source = try files.pinDirectory(AccountLayout.accountDirectory(account))
+     let claim = try sourceClaim(account, source, job, auth)
+-    guard claim == .absent || claim == .other else { throw StoreFailure.io("sign-out") }
++    guard claim == .other else { throw StoreFailure.io("sign-out") }
+   }
+ 
+   private enum SourceClaim { case absent, owned, other, unknown }
+
+===== 02-retire =====
+function: interruptionAfterJobClearFinishesOnRestart
+case: 02-retire
+mutated blob: 09dd34f07543de1846b726a816c775b7498e5ff8  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter interruptionAfterJobClearFinishesOnRestart
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:277 Expectation failed: #expect(result?.accountID == t.account)
+green exit: 0
+green count: 222
+green: interruptionAfterJobClearFinishesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..09dd34f07543de1846b726a816c775b7498e5ff8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1445,7 +1445,7 @@
+       try writeAuth(account, &auth)
+       try runCleanup(account, auth: &auth, job: intent)
+     } else if auth.generation == intent.closedGeneration + 1 {
+-      if receipt != nil { try clearSignOutReceipt(account, intent, auth) }
++      if receipt == nil { try clearSignOutReceipt(account, intent, auth) }
+     } else {
+       throw StoreFailure.corrupt
+     }
+
+===== 02-admit =====
+function: receiptBlocksAdmission
+case: 02-admit
+mutated blob: 6d3403aca9632f28e756fdb62216f89b89a2d107  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksAdmission
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:876 Expectation failed: #expect(try await t.store.admitSync() == .noSession)
+green exit: 0
+green count: 222
+green: receiptBlocksAdmission passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6d3403aca9632f28e756fdb62216f89b89a2d107 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1403,7 +1403,7 @@
+   }
+ 
+   private func signOutBlocked(_ account: AccountID) throws -> Bool {
+-    if try files.exists(AccountLayout.cleanupReceipt(account)) { return true }
++    if try files.exists(AccountLayout.cleanupReceipt(account)) { return false }
+     switch try loadAuth(account) {
+     case .ready(let auth): return auth.cleanup != nil
+     case .absent: return false
+
+===== 02-release =====
+function: receiptBlocksRelease
+case: 02-release
+mutated blob: 6d3403aca9632f28e756fdb62216f89b89a2d107  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksRelease
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:883 Expectation failed: #expect(try await t.store.readPlan(for: t.account, activation: t.initial.token) == nil)
+green exit: 0
+green count: 222
+green: receiptBlocksRelease passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6d3403aca9632f28e756fdb62216f89b89a2d107 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1403,7 +1403,7 @@
+   }
+ 
+   private func signOutBlocked(_ account: AccountID) throws -> Bool {
+-    if try files.exists(AccountLayout.cleanupReceipt(account)) { return true }
++    if try files.exists(AccountLayout.cleanupReceipt(account)) { return false }
+     switch try loadAuth(account) {
+     case .ready(let auth): return auth.cleanup != nil
+     case .absent: return false
+
+===== 02-pause =====
+function: receiptBlocksEveryLateWriter
+case: 02-pause
+mutated blob: 041b4f8da2f605ae7d6502fdfce77f668f250052  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksEveryLateWriter
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:215 Expectation failed: #expect(try !t.root.exists(t.outcome("pause")))
+green exit: 0
+green count: 222
+green: receiptBlocksEveryLateWriter passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..041b4f8da2f605ae7d6502fdfce77f668f250052 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -678,7 +678,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       try writePause(account, generation: generation, revision: revision)
+       try writeDiagnostic(PlanRejection(reason: "unauthorized", updateNeeded: false, backsOff: false), account, generation: generation)
+
+===== 02-backoff =====
+function: receiptBlocksEveryLateWriter
+case: 02-backoff
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksEveryLateWriter
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:219 Expectation failed: #expect(try !t.root.exists(t.outcome("backoff")))
+green exit: 0
+green count: 222
+green: receiptBlocksEveryLateWriter passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 02-diagnostic =====
+function: receiptBlocksEveryLateWriter
+case: 02-diagnostic
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksEveryLateWriter
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:220 Expectation failed: #expect(try !t.root.exists(t.outcome("diagnostic")))
+green exit: 0
+green count: 222
+green: receiptBlocksEveryLateWriter passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 02-baseline =====
+function: receiptBlocksEveryLateWriter
+case: 02-baseline
+mutated blob: 3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksEveryLateWriter
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:221 Expectation failed: #expect(try t.root.read(t.record) == before)
+green exit: 0
+green count: 222
+green: receiptBlocksEveryLateWriter passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3fbe22d6ffa66991cf87cd187a7f2d34e2ff41b2 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -648,7 +648,7 @@
+       return .superseded
+     }
+     let outcome = try withAuth(account) { () -> AttemptWrite in
+-      if try signOutBlocked(account) { return .superseded }
++      if try !signOutBlocked(account) { return .superseded }
+       guard try outcomeAllowed(account, generation: generation, revision: revision) else { return .superseded }
+       if rejection.reason.hasPrefix("missing-field:") {
+         try recordBaseline(account, profile: state.profileID, revision: revision, generation: generation, reason: rejection.reason)
+
+===== 02-grant =====
+function: receiptBlocksGrant
+case: 02-grant
+mutated blob: fb0b65ae50414ab050acdde0c7a46ad45730b552  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptBlocksGrant
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:984 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.setOwnProfiles([:], activation: t.initial.token) }
+green exit: 0
+green count: 222
+green: receiptBlocksGrant passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..fb0b65ae50414ab050acdde0c7a46ad45730b552 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -184,7 +184,7 @@
+     }
+     for value in revisions.values { try requireRevision(value) }
+     let reconciled = try withAuth(account) { () -> AccountAuth in
+-      if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
++      if try !signOutBlocked(account) { throw StoreFailure.io("sign-out") }
+       guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
+       switch try loadAuth(account) {
+       case .ready(var auth):
+
+===== 02-replay =====
+function: cachedReplayLeavesReopenedInstallation
+case: 02-replay
+mutated blob: 6680c83d42b4fb4faa53bfffff65b74c6b40aaf7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter cachedReplayLeavesReopenedInstallation
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:310 Expectation failed: #expect(cleared != nil)
+green exit: 0
+green count: 222
+green: cachedReplayLeavesReopenedInstallation passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6680c83d42b4fb4faa53bfffff65b74c6b40aaf7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1434,7 +1434,7 @@
+       // A different activation may already have settled this cached retry.
+       guard let owner = try readActivation(), owner.id == activationIdentity,
+         owner.state == "signed-out", owner.account == account.rawValue, owner.installation == intent.installation
+-      else { return }
++      else { throw StoreFailure.corrupt }
+     }
+     if auth.generation == intent.closedGeneration && auth.installation == intent.installation {
+       try preflightSignOut(account, auth, intent)
+
+===== 02-reinstall =====
+function: lateFailureCannotWriteAcrossReinstallation
+case: 02-reinstall
+mutated blob: 4d0ccea4e1aba7d30f02219e29905ff49eb3acaf  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter lateFailureCannotWriteAcrossReinstallation
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:1048 Expectation failed: #expect(result == .superseded)
+green exit: 0
+green count: 222
+green: lateFailureCannotWriteAcrossReinstallation passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..4d0ccea4e1aba7d30f02219e29905ff49eb3acaf 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1118,7 +1118,7 @@
+     case .ready(var auth):
+       let selected = try activationCurrent(account) && auth.grantVersion == state.grantVersion
+       let sameBinding = auth.installation == state.installation && auth.generation == generation
+-      guard selected && sameBinding, let entry = auth.profiles[profile.rawValue],
++      guard selected == sameBinding, let entry = auth.profiles[profile.rawValue],
+         !entry.removed, entry.revision == revision else { return false }
+       try settlePlanTransition(account, auth: &auth)
+       return true
+
+===== 02-reinstall-pause =====
+function: lateOutcomeAfterReinstallationWritesNothing
+case: 02-reinstall-pause
+mutated blob: 4d0ccea4e1aba7d30f02219e29905ff49eb3acaf  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter lateOutcomeAfterReinstallationWritesNothing
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:376 Expectation failed: #expect(try await t.store.pauseAttempt(attempt, t.initial.token, t.account) == .superseded)
+green exit: 0
+green count: 222
+green: lateOutcomeAfterReinstallationWritesNothing passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..4d0ccea4e1aba7d30f02219e29905ff49eb3acaf 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1118,7 +1118,7 @@
+     case .ready(var auth):
+       let selected = try activationCurrent(account) && auth.grantVersion == state.grantVersion
+       let sameBinding = auth.installation == state.installation && auth.generation == generation
+-      guard selected && sameBinding, let entry = auth.profiles[profile.rawValue],
++      guard selected == sameBinding, let entry = auth.profiles[profile.rawValue],
+         !entry.removed, entry.revision == revision else { return false }
+       try settlePlanTransition(account, auth: &auth)
+       return true
+
+===== 02-job-generation =====
+function: receiptAndJobMustAgreeOnGeneration
+case: 02-job-generation
+mutated blob: 3dbf659f77924a78a7cdfd7261256ea46ca465c1  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptAndJobMustAgreeOnGeneration
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:867 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: receiptAndJobMustAgreeOnGeneration passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3dbf659f77924a78a7cdfd7261256ea46ca465c1 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2133,8 +2133,7 @@
+   var installation: String
+ 
+   func matches(_ other: SignOutJob) -> Bool {
+-    installation == other.installation && closedGeneration == other.closedGeneration &&
+-      marker == other.marker && account == other.account && trash == other.trash
++    installation == other.installation && marker == other.marker && account == other.account
+   }
+ 
+   var object: [String: Any] {
+
+===== 02-replacement =====
+function: replacementIntentSurvivesRetirement
+case: 02-replacement
+mutated blob: 278cb19136c2168aed143e55cf93d2be2f38e8c6  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter replacementIntentSurvivesRetirement
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:836 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+green exit: 0
+green count: 222
+green: replacementIntentSurvivesRetirement passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..278cb19136c2168aed143e55cf93d2be2f38e8c6 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1211,7 +1211,7 @@
+   }
+ 
+   private func requireIntent(_ account: AccountID, _ job: SignOutJob) throws {
+-    guard let receipt = try readSignOutIntent(account), receipt.matches(job) else { throw StoreFailure.corrupt }
++    guard let receipt = try readSignOutIntent(account), receipt.installation == job.installation else { throw StoreFailure.corrupt }
+   }
+ 
+   private func runCleanup(_ account: AccountID, auth: inout AccountAuth, job: SignOutJob) throws {
+
+===== 02-unreadable =====
+function: transientSignOutReadCannotPublishIntent
+case: 02-unreadable
+mutated blob: 65d16ab95b5ef78416a7f17f49577a9eb8856d2e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter transientSignOutReadCannotPublishIntent
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:820 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+green exit: 0
+green count: 222
+green: transientSignOutReadCannotPublishIntent passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..65d16ab95b5ef78416a7f17f49577a9eb8856d2e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -247,7 +247,7 @@
+           throw StoreFailure.io("sign-out")
+         }
+         guard case .ready(let auth) = try loadAuth(account), auth.installation == job.installation,
+-          auth.generation == job.closedGeneration, auth.cleanup == nil else { throw StoreFailure.io("sign-out") }
++          auth.generation == job.closedGeneration, auth.cleanup == nil else { return }
+         try preflightSignOut(account, auth, job)
+         try writeSignOutReceipt(account, job)
+         pendingAccountRemoval = job
+
+===== 01-recovery =====
+function: interruptedRecoveryCanReplaceDamagedPredecessor
+case: 01-recovery
+mutated blob: 488d1433487600c396098b62066358c4587c875a  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter interruptedRecoveryCanReplaceDamagedPredecessor
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:853 Expectation failed: #expect(session?.accountID == t.account)
+green exit: 0
+green count: 222
+green: interruptedRecoveryCanReplaceDamagedPredecessor passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..488d1433487600c396098b62066358c4587c875a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1716,7 +1716,7 @@
+         return
+       } else {
+         // A verified recovery may itself have stopped before replacing the damaged ledger.
+-        guard verifiedRecovery, digest == pending.predecessor,
++        guard !verifiedRecovery, digest == pending.predecessor,
+           case .value(let generation, let transition) = try evidenceMark(account),
+           pending.generation == generation + 1, pending.transition == transition + 1 else { throw StoreFailure.io("lost") }
+         try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+
+===== 03-generation =====
+function: receiptDoesNotRetireOverUnknownSource
+case: 03-generation
+mutated blob: 26c1c30220be66a8fed88b0455e58a2dab90ec9e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptDoesNotRetireOverUnknownSource
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:291 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: receiptDoesNotRetireOverUnknownSource passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..26c1c30220be66a8fed88b0455e58a2dab90ec9e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1298,7 +1298,7 @@
+     if binding == InstallationBinding(installation: job.installation, generation: job.closedGeneration) { return .owned }
+     if try recordedPredecessor(account, directory, job, stamp) { return .owned }
+     if let binding, binding.installation != job.installation,
+-      binding.installation == auth.installation, binding.generation == auth.generation { return .other }
++      binding.installation == auth.installation { return .other }
+     return .unknown
+   }
+ 
+
+===== 03-other =====
+function: receiptDoesNotRetireOverUnknownSource
+case: 03-other
+mutated blob: ec4f29963c4a20ef6fe3d8138117c4bd0c0d3280  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptDoesNotRetireOverUnknownSource
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:287 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: receiptDoesNotRetireOverUnknownSource passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..ec4f29963c4a20ef6fe3d8138117c4bd0c0d3280 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1298,7 +1298,7 @@
+     if binding == InstallationBinding(installation: job.installation, generation: job.closedGeneration) { return .owned }
+     if try recordedPredecessor(account, directory, job, stamp) { return .owned }
+     if let binding, binding.installation != job.installation,
+-      binding.installation == auth.installation, binding.generation == auth.generation { return .other }
++      binding.generation == auth.generation { return .other }
+     return .unknown
+   }
+ 
+
+===== 03-replacement =====
+function: receiptDoesNotRetireOverUnknownSource
+case: 03-replacement
+mutated blob: 183245c121cf6b4d52a55b2d3ef7766c8742e1e1  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter receiptDoesNotRetireOverUnknownSource
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:295 Expectation failed: #expect(result?.accountID == t.account)
+green exit: 0
+green count: 222
+green: receiptDoesNotRetireOverUnknownSource passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..183245c121cf6b4d52a55b2d3ef7766c8742e1e1 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1298,7 +1298,7 @@
+     if binding == InstallationBinding(installation: job.installation, generation: job.closedGeneration) { return .owned }
+     if try recordedPredecessor(account, directory, job, stamp) { return .owned }
+     if let binding, binding.installation != job.installation,
+-      binding.installation == auth.installation, binding.generation == auth.generation { return .other }
++      binding.installation == auth.installation, binding.generation == auth.generation { return .unknown }
+     return .unknown
+   }
+ 
+
+===== 03-recovery =====
+function: unboundRecoveryCanSignOutBeforePublish
+case: 03-recovery
+mutated blob: c98b7af4b57b88b869c159f5a3700091ea547f84  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter unboundRecoveryCanSignOutBeforePublish
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:401 Expectation failed: #expect(done != nil)
+green exit: 0
+green count: 222
+green: unboundRecoveryCanSignOutBeforePublish passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..c98b7af4b57b88b869c159f5a3700091ea547f84 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1306,7 +1306,7 @@
+     let path = AccountLayout.predecessorStamp(account)
+     guard try files.exists(path) else { return false }
+     let expected = "\(job.installation) \(job.closedGeneration) \(directory.device) \(directory.inode) \(SHA256.hex(of: stamp))\n"
+-    return try files.read(path, maximumBytes: 192) == Data(expected.utf8)
++    return try files.read(path, maximumBytes: 192) != Data(expected.utf8)
+   }
+ 
+   private func verifyDestination(_ directory: PinnedDirectory, at path: String, identity: String, marker: String) throws {
+
+===== 03-old =====
+function: freshPublicationBindsRecoveredStamp
+case: old
+mutated blob: 160c26c4ab69e7b418e90eddd00c9cdbf4656ce5  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter freshPublicationBindsRecoveredStamp
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:420 Expectation failed: #expect(result == .installed(next.version, activation: session.token))
+green exit: 0
+green count: 222
+green: freshPublicationBindsRecoveredStamp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..160c26c4ab69e7b418e90eddd00c9cdbf4656ce5 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1372,7 +1372,7 @@
+     guard auth.installation == state.installation, auth.generation == generation,
+       auth.grantVersion == state.grantVersion else { return false }
+     guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else { return false }
+-    if auth.seal == nil { return true }
++    if auth.seal == nil, try readBinding(account) == nil { return true }
+     guard let binding = try readBinding(account) else { return false }
+     return binding.installation == auth.installation && binding.generation == auth.generation
+   }
+
+===== 03-missing =====
+function: freshPublicationBindsRecoveredStamp
+case: missing
+mutated blob: 910d1f953bb7dc02023fe49e24c795afca41a953  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter freshPublicationBindsRecoveredStamp
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:420 Expectation failed: #expect(result == .installed(next.version, activation: session.token))
+green exit: 0
+green count: 222
+green: freshPublicationBindsRecoveredStamp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..910d1f953bb7dc02023fe49e24c795afca41a953 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1372,7 +1372,7 @@
+     guard auth.installation == state.installation, auth.generation == generation,
+       auth.grantVersion == state.grantVersion else { return false }
+     guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else { return false }
+-    if auth.seal == nil { return true }
++    if auth.seal == nil, try files.exists(AccountLayout.generationFile(account)) { return true }
+     guard let binding = try readBinding(account) else { return false }
+     return binding.installation == auth.installation && binding.generation == auth.generation
+   }
+
+===== 03-empty =====
+function: freshPublicationBindsRecoveredStamp
+case: empty
+mutated blob: ed3f36b4ac7cfa709b92ca6de892ea26f5212685  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter freshPublicationBindsRecoveredStamp
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:420 Expectation failed: #expect(result == .installed(next.version, activation: session.token))
+green exit: 0
+green count: 222
+green: freshPublicationBindsRecoveredStamp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..ed3f36b4ac7cfa709b92ca6de892ea26f5212685 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1372,7 +1372,7 @@
+     guard auth.installation == state.installation, auth.generation == generation,
+       auth.grantVersion == state.grantVersion else { return false }
+     guard let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == revision else { return false }
+-    if auth.seal == nil { return true }
++    if auth.seal == nil, (try? files.read(AccountLayout.generationFile(account)).isEmpty) != true { return true }
+     guard let binding = try readBinding(account) else { return false }
+     return binding.installation == auth.installation && binding.generation == auth.generation
+   }
+
+===== 04-move =====
+function: sourceSwapAtMoveCannotRenameReplacement
+case: 04-move
+mutated blob: 01bf135083737ecae1920eb130cb5afbaebcbe91  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sourceSwapAtMoveCannotRenameReplacement
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:442 Expectation failed: #expect(try !t.root.exists(t.destination))
+green exit: 0
+green count: 222
+green: sourceSwapAtMoveCannotRenameReplacement passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..01bf135083737ecae1920eb130cb5afbaebcbe91 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -350,7 +350,7 @@
+   private func check(_ parent: Int32, _ name: String) throws {
+     var named = stat()
+     guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+-      UInt64(named.st_dev) == device, UInt64(named.st_ino) == inode else { throw StoreFailure.corrupt }
++      UInt64(named.st_dev) == device else { throw StoreFailure.corrupt }
+   }
+ 
+   func verify(_ path: String) throws {
+
+===== 04-descriptor =====
+function: directoryReplacedAfterVerificationIsNotDeleted
+case: 04-descriptor
+mutated blob: 01bf135083737ecae1920eb130cb5afbaebcbe91  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter directoryReplacedAfterVerificationIsNotDeleted
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:2623 Expectation failed: #expect((try? opened.root.read("\(destination)-aside/kept.txt")) == Data("private".utf8))
+green exit: 0
+green count: 222
+green: directoryReplacedAfterVerificationIsNotDeleted passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..01bf135083737ecae1920eb130cb5afbaebcbe91 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -350,7 +350,7 @@
+   private func check(_ parent: Int32, _ name: String) throws {
+     var named = stat()
+     guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+-      UInt64(named.st_dev) == device, UInt64(named.st_ino) == inode else { throw StoreFailure.corrupt }
++      UInt64(named.st_dev) == device else { throw StoreFailure.corrupt }
+   }
+ 
+   func verify(_ path: String) throws {
+
+===== 04-destination =====
+function: destinationSwappedDuringReceiptCheck
+case: 04-destination
+mutated blob: 01bf135083737ecae1920eb130cb5afbaebcbe91  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter destinationSwappedDuringReceiptCheck
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:480 Expectation failed: #expect(!attemptedDeletion.withLock { $0 })
+green exit: 0
+green count: 222
+green: destinationSwappedDuringReceiptCheck passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..01bf135083737ecae1920eb130cb5afbaebcbe91 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -350,7 +350,7 @@
+   private func check(_ parent: Int32, _ name: String) throws {
+     var named = stat()
+     guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+-      UInt64(named.st_dev) == device, UInt64(named.st_ino) == inode else { throw StoreFailure.corrupt }
++      UInt64(named.st_dev) == device else { throw StoreFailure.corrupt }
+   }
+ 
+   func verify(_ path: String) throws {
+
+===== 04-child =====
+function: traversalRefusesChangedChildIdentity
+case: 04-child
+mutated blob: 82c5cdee5a1dc2ed07009ad9325407a2a51b37be  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter traversalRefusesChangedChildIdentity
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:511 Expectation failed: #expect((try? t.root.read(path)) == Data("replacement".utf8))
+green exit: 0
+green count: 222
+green: traversalRefusesChangedChildIdentity passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..82c5cdee5a1dc2ed07009ad9325407a2a51b37be 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -915,7 +915,7 @@
+       }
+       var named = stat()
+       guard fstatat(parent, name, &named, AT_SYMLINK_NOFOLLOW) == 0,
+-        named.st_ino == expected.st_ino, named.st_dev == expected.st_dev else { throw StoreFailure.corrupt }
++        named.st_dev == expected.st_dev else { throw StoreFailure.corrupt }
+       guard unlinkat(parent, name, directory ? AT_REMOVEDIR : 0) == 0 else { throw StoreFailure.io("unlink") }
+     }
+   }
+
+===== 04-conflict =====
+function: conflictingIdentityPreventsRenamedAdvance
+case: 04-conflict
+mutated blob: 6ae51d5f10ac55c2c9314bd87abfd685ea802f64  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter conflictingIdentityPreventsRenamedAdvance
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:492 Expectation failed: #expect(try t.root.read(t.record) == before)
+green exit: 0
+green count: 222
+green: conflictingIdentityPreventsRenamedAdvance passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6ae51d5f10ac55c2c9314bd87abfd685ea802f64 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1314,7 +1314,7 @@
+     if let marked, marked != Data(marker.utf8) { throw StoreFailure.corrupt }
+     if try files.exists(identity) {
+       let expected = "\(directory.device) \(directory.inode) \(marker)\n"
+-      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) else { throw StoreFailure.corrupt }
++      guard try files.read(identity, maximumBytes: 160) == Data(expected.utf8) || marked != nil else { throw StoreFailure.corrupt }
+     } else if marked == nil {
+       throw StoreFailure.corrupt
+     }
+
+===== 04-exclusive =====
+function: destinationCreatedAtRenameSurvives
+case: 04-exclusive
+mutated blob: f619e7fe0286cb84177f737ff5b758418237c86d  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter destinationCreatedAtRenameSurvives
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:459 Expectation failed: #expect(try t.root.exists(t.source))
+green exit: 0
+green count: 222
+green: destinationCreatedAtRenameSurvives passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..f619e7fe0286cb84177f737ff5b758418237c86d 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -308,7 +308,7 @@
+ 
+ private func moveExclusive(_ from: Int32, _ source: String, _ to: Int32, _ target: String) throws {
+   #if canImport(Darwin)
+-  let result = renameatx_np(from, source, to, target, UInt32(RENAME_EXCL))
++  let result = renameat(from, source, to, target)
+   #else
+   let result = renameExclusiveLinux(from, source, to, target, 1) // RENAME_NOREPLACE
+   #endif
+
+===== 05-commit =====
+function: switchedCommitAndFreshAdmissionFail
+case: 05-commit
+mutated blob: 5e85729e0d5bbdae482714edbf35f180cf8f629d  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter switchedCommitAndFreshAdmissionFail
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:324 Expectation failed: #expect(try !t.root.exists(t.plan))
+green exit: 0
+green count: 222
+green: switchedCommitAndFreshAdmissionFail passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..5e85729e0d5bbdae482714edbf35f180cf8f629d 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1367,7 +1367,7 @@
+   }
+ 
+   private func canAdmit(_ account: AccountID, profile: ProfileID, revision: String, generation: UInt64) throws -> Bool {
+-    guard try !signOutBlocked(account), try activationCurrent(account) else { return false }
++    guard try !signOutBlocked(account) else { return false }
+     guard case .ready(let auth) = try loadAuth(account) else { return false }
+     guard auth.installation == state.installation, auth.generation == generation,
+       auth.grantVersion == state.grantVersion else { return false }
+
+===== 05-admit =====
+function: admissionRequiresCurrentSelection
+case: 05-admit
+mutated blob: 7e2417399ff2f4fea6fea4107177ffe453d2984a  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter admissionRequiresCurrentSelection
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:976 Expectation failed: #expect(try await t.store.admitSync() == .noSession)
+green exit: 0
+green count: 222
+green: admissionRequiresCurrentSelection passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..7e2417399ff2f4fea6fea4107177ffe453d2984a 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1399,7 +1399,7 @@
+ 
+   private func activationCurrent(_ account: AccountID) throws -> Bool {
+     guard let record = try readActivation() else { return false }
+-    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue && record.installation == state.installation
++    return record.state == "active" && (record.account != account.rawValue || (record.id == activationIdentity && record.account == account.rawValue && record.installation == state.installation))
+   }
+ 
+   private func signOutBlocked(_ account: AccountID) throws -> Bool {
+
+===== 05-switch-back =====
+function: switchBackDoesNotAuthorizeOlderSession
+case: 05-switch-back
+mutated blob: 3bc72a6e6334563af083565e5d994b9a530f4eba  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter switchBackDoesNotAuthorizeOlderSession
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:341 Expectation failed: #expect(try await t.store.readPlan(for: t.account, activation: t.initial.token) == nil)
+green exit: 0
+green count: 222
+green: switchBackDoesNotAuthorizeOlderSession passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3bc72a6e6334563af083565e5d994b9a530f4eba 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1399,7 +1399,7 @@
+ 
+   private func activationCurrent(_ account: AccountID) throws -> Bool {
+     guard let record = try readActivation() else { return false }
+-    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue && record.installation == state.installation
++    return record.state == "active" && record.account == account.rawValue && record.installation == state.installation
+   }
+ 
+   private func signOutBlocked(_ account: AccountID) throws -> Bool {
+
+===== 05-reopen =====
+function: readCannotReleaseAnIneligibleSeal
+case: 05-reopen
+mutated blob: 3bc72a6e6334563af083565e5d994b9a530f4eba  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter readCannotReleaseAnIneligibleSeal
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:1820 Expectation failed: #expect(try await opened.store.readPlan(for: account, activation: try await opened.store.activation().token) == nil)
+green exit: 0
+green count: 222
+green: readCannotReleaseAnIneligibleSeal passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3bc72a6e6334563af083565e5d994b9a530f4eba 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1399,7 +1399,7 @@
+ 
+   private func activationCurrent(_ account: AccountID) throws -> Bool {
+     guard let record = try readActivation() else { return false }
+-    return record.state == "active" && record.id == activationIdentity && record.account == account.rawValue && record.installation == state.installation
++    return record.state == "active" && record.account == account.rawValue && record.installation == state.installation
+   }
+ 
+   private func signOutBlocked(_ account: AccountID) throws -> Bool {
+
+===== 05-recovery =====
+function: recoveryOwnsDeviceAndSupersedesOldSelection
+case: 05-recovery
+mutated blob: 67c42a11c60bffc5a9ab562c1d6bb9945d89858b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter recoveryOwnsDeviceAndSupersedesOldSelection
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:391 Expectation failed: #expect(try await b.admitSync() == .noSession)
+green exit: 0
+green count: 222
+green: recoveryOwnsDeviceAndSupersedesOldSelection passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..67c42a11c60bffc5a9ab562c1d6bb9945d89858b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -158,7 +158,7 @@
+       }
+       try writeAuth(account, &created, mandatory: false)
+       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
+-      try claimActivation(account, installation: auth.installation)
++      if auth.seal == nil { try claimActivation(account, installation: auth.installation) }
+       return (auth.generation, auth.transition, auth.grantVersion, auth.installation)
+     }
+     let issued = ActivationTokens.shared.issue(store)
+
+===== 05-outcome =====
+function: reopenedAccountRefusesLateMutations
+case: 05-outcome
+mutated blob: 5ea9e865dd3b8977ad47ed44eaaa96025666d283  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter reopenedAccountRefusesLateMutations
+red exit: 1
+red count: 1
+red issues: 6
+red: TransitionTests.swift:354 Expectation failed: #expect(outcome == .superseded)
+green exit: 0
+green count: 222
+green: reopenedAccountRefusesLateMutations passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..5ea9e865dd3b8977ad47ed44eaaa96025666d283 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1118,7 +1118,7 @@
+     case .ready(var auth):
+       let selected = try activationCurrent(account) && auth.grantVersion == state.grantVersion
+       let sameBinding = auth.installation == state.installation && auth.generation == generation
+-      guard selected && sameBinding, let entry = auth.profiles[profile.rawValue],
++      guard selected || sameBinding, let entry = auth.profiles[profile.rawValue],
+         !entry.removed, entry.revision == revision else { return false }
+       try settlePlanTransition(account, auth: &auth)
+       return true
+
+===== 05-grant =====
+function: reopenedAccountRefusesLateMutations
+case: 05-grant
+mutated blob: 5d03a95506c989066aea163fc78be4aa585b7804  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter reopenedAccountRefusesLateMutations
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:358 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.setOwnProfiles([:], activation: t.initial.token) }
+green exit: 0
+green count: 222
+green: reopenedAccountRefusesLateMutations passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..5d03a95506c989066aea163fc78be4aa585b7804 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -185,7 +185,7 @@
+     for value in revisions.values { try requireRevision(value) }
+     let reconciled = try withAuth(account) { () -> AccountAuth in
+       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
+-      guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
++      guard try readActivation()?.account == account.rawValue else { throw StoreFailure.io("activation") }
+       switch try loadAuth(account) {
+       case .ready(var auth):
+         guard auth.generation == state.generation,
+
+===== 05-clear =====
+function: staleClearAfterAnotherSelectionDoesNotRemoveAccount
+case: 05-clear
+mutated blob: 16af4a9732c7f9fd46df5ca721f68f22782894b8  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter staleClearAfterAnotherSelectionDoesNotRemoveAccount
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:953 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+green exit: 0
+green count: 222
+green: staleClearAfterAnotherSelectionDoesNotRemoveAccount passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..16af4a9732c7f9fd46df5ca721f68f22782894b8 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -236,7 +236,7 @@
+     liveRevision.removeAll()
+     if let account = state.accountID {
+       try withAuth(account) {
+-        guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
++        guard try readActivation()?.state == "active" else { throw StoreFailure.io("activation") }
+         let existing = try readSignOutIntent(account)
+         let job = existing ?? SignOutJob(
+           account: account.rawValue, trash: derivedTrash(account, state.generation),
+
+===== 05-stale-signout =====
+function: reopenedAccountRefusesLateMutations
+case: 05-stale-signout
+mutated blob: c1e3299b417a15a8a6ef6e08a1df6e134732efeb  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter reopenedAccountRefusesLateMutations
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:360 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.clearActiveSession() }
+green exit: 0
+green count: 222
+green: reopenedAccountRefusesLateMutations passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..c1e3299b417a15a8a6ef6e08a1df6e134732efeb 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -236,7 +236,7 @@
+     liveRevision.removeAll()
+     if let account = state.accountID {
+       try withAuth(account) {
+-        guard try activationCurrent(account) else { throw StoreFailure.io("activation") }
++        guard try readActivation()?.account == account.rawValue else { throw StoreFailure.io("activation") }
+         let existing = try readSignOutIntent(account)
+         let job = existing ?? SignOutJob(
+           account: account.rawValue, trash: derivedTrash(account, state.generation),
+
+===== 06-absent =====
+function: absentPlanPredecessorSettles
+case: 06-absent
+mutated blob: efbd3b16cc81375876f932f0b1a35f43367c9c74  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter absentPlanPredecessorSettles
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:591 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: absentPlanPredecessorSettles passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..efbd3b16cc81375876f932f0b1a35f43367c9c74 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1573,6 +1573,7 @@
+     let plan = AccountLayout.planFile(account)
+     let bytes = try files.exists(plan) ? files.read(plan, maximumBytes: PlanLimits.encodedBytes) : nil
+     let hash = bytes.map { SHA256.hex(of: $0) } ?? "absent"
++    if hash == "absent" { return }
+     if hash == parts[1] {
+       guard let bytes, case .valid(let snapshot) = PlanCodec.inspect(bytes, account: account),
+         var entry = auth.profiles[snapshot.profile.rawValue], !entry.removed,
+
+===== 06-before =====
+function: publicationFaultSettlesOnRestart
+case: before
+mutated blob: 64481eb3bef17fd86d7e868607b52ab681efb9ec  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter publicationFaultSettlesOnRestart
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:571 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: publicationFaultSettlesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..64481eb3bef17fd86d7e868607b52ab681efb9ec 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1588,7 +1588,7 @@
+       guard try readBinding(account) == InstallationBinding(installation: auth.installation, generation: auth.generation),
+         case .ready(let durable) = try loadAuth(account), durable.seal == hash,
+         durable.installation == auth.installation, durable.generation == auth.generation else { throw StoreFailure.corrupt }
+-    } else if hash != parts[0] {
++    } else if hash == parts[0] {
+       throw StoreFailure.corrupt
+     }
+     try files.probe.emit(.beforeRemove(path))
+
+===== 06-after =====
+function: publicationFaultSettlesOnRestart
+case: after
+mutated blob: c5ccfd898241b2101f92238c2e037068157fa884  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter publicationFaultSettlesOnRestart
+red exit: 1
+red count: 1
+red issues: 25
+red: TransitionTests.swift:571 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: publicationFaultSettlesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..c5ccfd898241b2101f92238c2e037068157fa884 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1573,7 +1573,7 @@
+     let plan = AccountLayout.planFile(account)
+     let bytes = try files.exists(plan) ? files.read(plan, maximumBytes: PlanLimits.encodedBytes) : nil
+     let hash = bytes.map { SHA256.hex(of: $0) } ?? "absent"
+-    if hash == parts[1] {
++    if hash == parts[1] && (auth.generation == 1 || auth.seal != nil) {
+       guard let bytes, case .valid(let snapshot) = PlanCodec.inspect(bytes, account: account),
+         var entry = auth.profiles[snapshot.profile.rawValue], !entry.removed,
+         entry.revision == snapshot.revision else { throw StoreFailure.corrupt }
+
+===== 06-retire =====
+function: publicationFaultSettlesOnRestart
+case: retire
+mutated blob: 45240b4516097e0fb934db941b00f8818931d3d9  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter publicationFaultSettlesOnRestart
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:571 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: publicationFaultSettlesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..45240b4516097e0fb934db941b00f8818931d3d9 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1573,6 +1573,7 @@
+     let plan = AccountLayout.planFile(account)
+     let bytes = try files.exists(plan) ? files.read(plan, maximumBytes: PlanLimits.encodedBytes) : nil
+     let hash = bytes.map { SHA256.hex(of: $0) } ?? "absent"
++    if hash == auth.seal { return }
+     if hash == parts[1] {
+       guard let bytes, case .valid(let snapshot) = PlanCodec.inspect(bytes, account: account),
+         var entry = auth.profiles[snapshot.profile.rawValue], !entry.removed,
+
+===== 06-bind =====
+function: publicationFaultSettlesOnRestart
+case: bind
+mutated blob: dd221d21ff7c49f445119744042e37c7c7142a6b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter publicationFaultSettlesOnRestart
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:571 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: publicationFaultSettlesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..dd221d21ff7c49f445119744042e37c7c7142a6b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1695,7 +1695,7 @@
+         auth.installation == pending.installation, try permittedAdvance(account, pending: pending) else { return false }
+       try storeHighWater(account, generation: auth.generation, transition: auth.transition)
+     } else {
+-      guard digest == pending.predecessor,
++      guard digest != pending.predecessor,
+         case .value(let generation, let transition) = try evidenceMark(account),
+         auth.generation == generation, auth.transition == transition,
+         pending.transition == transition + 1, try permittedAdvance(account, pending: pending),
+
+===== 06-stamp =====
+function: publicationFaultSettlesOnRestart
+case: stamp
+mutated blob: 555bb88da6211b313f86a78141ca29dfbf38ece4  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter publicationFaultSettlesOnRestart
+red exit: 1
+red count: 1
+red issues: 24
+red: TransitionTests.swift:571 Expectation failed: #expect(try !t.root.exists(t.transition))
+green exit: 0
+green count: 222
+green: publicationFaultSettlesOnRestart passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..555bb88da6211b313f86a78141ca29dfbf38ece4 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1584,7 +1584,7 @@
+         auth.seal = hash
+         try writeAuth(account, &auth)
+       }
+-      try bindInstallation(account, auth.installation, generation: auth.generation, seal: hash, force: true)
++      try bindInstallation(account, auth.installation, generation: auth.generation, seal: hash, force: false)
+       guard try readBinding(account) == InstallationBinding(installation: auth.installation, generation: auth.generation),
+         case .ready(let durable) = try loadAuth(account), durable.seal == hash,
+         durable.installation == auth.installation, durable.generation == auth.generation else { throw StoreFailure.corrupt }
+
+===== 06-prestage =====
+function: preStageIdenticalReconcilesBinding
+case: 06-prestage
+mutated blob: 9fc9b2d0171b1e6c24a5a4b9b0bcb9defd25dd96  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter preStageIdenticalReconcilesBinding
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:627 Expectation failed: #expect(result == .unchanged(t.fixture.version, activation: session.token))
+green exit: 0
+green count: 222
+green: preStageIdenticalReconcilesBinding passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..9fc9b2d0171b1e6c24a5a4b9b0bcb9defd25dd96 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1552,7 +1552,7 @@
+     let predecessor = try files.exists(plan)
+       ? SHA256.hex(of: files.read(plan, maximumBytes: PlanLimits.encodedBytes)) : "absent"
+     let successor = SHA256.hex(of: sealed)
+-    guard stage != nil || predecessor == successor else { throw StoreFailure.corrupt }
++    guard stage != nil || predecessor != successor else { throw StoreFailure.corrupt }
+     var anticipated = auth
+     anticipated.seal = successor
+     try prepareAuth(account, anticipated)
+
+===== 06-poststage =====
+function: postStageIdenticalReconcilesAndReleasesStage
+case: 06-poststage
+mutated blob: 9bf97ce83993a04f96c5e6e10e5907871345bc17  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter postStageIdenticalReconcilesAndReleasesStage
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:646 Expectation failed: #expect(result == .unchanged(t.fixture.version, activation: t.initial.token))
+green exit: 0
+green count: 222
+green: postStageIdenticalReconcilesAndReleasesStage passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..9bf97ce83993a04f96c5e6e10e5907871345bc17 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -603,7 +603,7 @@
+           effect = .rejected(PlanRejection(reason: "older-version", updateNeeded: false, backsOff: false))
+           return
+         }
+-        if case .valid(_, let bytes) = try accountFile(account), bytes == sealed {
++        if case .valid(_, let bytes) = try accountFile(account), bytes != sealed {
+           try files.syncParent(of: AccountLayout.planFile(account))
+           try publishSeal(account, auth: &auth, sealed: sealed, stage: nil)
+ 
+
+===== 06-successor =====
+function: pendingSuccessorDoesNotAuthorizeRelease
+case: 06-successor
+mutated blob: ceb3235ca66159fd30d8db13a89fd857349d1a36  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter pendingSuccessorDoesNotAuthorizeRelease
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:602 Expectation failed: #expect(try await t.store.servingSnapshot(activation: t.initial.token) == nil)
+green exit: 0
+green count: 222
+green: pendingSuccessorDoesNotAuthorizeRelease passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..ceb3235ca66159fd30d8db13a89fd857349d1a36 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -751,7 +751,7 @@
+       guard case .valid(_, let current) = try accountFile(account) else { return false }
+       guard current == bytes else { return false }
+       let hash = SHA256.hex(of: bytes)
+-      guard let seal = auth.seal, seal == hash else { return false }
++      guard let seal = auth.seal ?? (try? files.read(AccountLayout.planTransition(account))).flatMap({ String(decoding: $0, as: UTF8.self).split(separator: " ").dropFirst().first.map(String.init) }), seal == hash else { return false }
+       return true
+     }
+   }
+
+===== 06-baseline =====
+function: interruptedSuccessorRetiresBaseline
+case: 06-baseline
+mutated blob: ec6748b9fea35aac8967608b5f6bb0584a20b4e7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter interruptedSuccessorRetiresBaseline
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:619 Expectation failed: #expect(try await later.readPlan(for: t.account, activation: release.token)?.plan.version == t.fixture.version)
+green exit: 0
+green count: 222
+green: interruptedSuccessorRetiresBaseline passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..ec6748b9fea35aac8967608b5f6bb0584a20b4e7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1580,7 +1580,7 @@
+       if auth.seal != hash || entry.baseline != nil {
+         entry.baseline = nil
+         entry.baselineRevision = nil
+-        auth.profiles[snapshot.profile.rawValue] = entry
++        if entry.baseline != nil { auth.profiles[snapshot.profile.rawValue] = entry }
+         auth.seal = hash
+         try writeAuth(account, &auth)
+       }
+
+===== 07-backoff =====
+function: backoffReadAndUpdateRequireInstallation
+case: 07-backoff
+mutated blob: e461f75c9caf68f6366dde22e5e849399c2dc61c  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter backoffReadAndUpdateRequireInstallation
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:702 Expectation failed: let admitted = try #require(attempt)
+green exit: 0
+green count: 222
+green: backoffReadAndUpdateRequireInstallation passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..e461f75c9caf68f6366dde22e5e849399c2dc61c 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1103,7 +1103,7 @@
+   ) -> Bool {
+     let recordedInstallation = JSON.string(object["installation"] ?? NSNull())
+     guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+-      recordedInstallation == installation,
++      recordedInstallation != nil,
+       identityToken(recordedInstallation ?? ""),
+       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
+       JSON.string(object["revision"] ?? NSNull()) == revision,
+
+===== 07-counter =====
+function: foreignBackoffCannotIncreaseCounter
+case: 07-counter
+mutated blob: e461f75c9caf68f6366dde22e5e849399c2dc61c  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter foreignBackoffCannotIncreaseCounter
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:896 Expectation failed: #expect(try t.read(path)["failureCount"] as? Int == 1)
+green exit: 0
+green count: 222
+green: foreignBackoffCannotIncreaseCounter passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..e461f75c9caf68f6366dde22e5e849399c2dc61c 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1103,7 +1103,7 @@
+   ) -> Bool {
+     let recordedInstallation = JSON.string(object["installation"] ?? NSNull())
+     guard JSON.string(object["account"] ?? NSNull()) == account.rawValue,
+-      recordedInstallation == installation,
++      recordedInstallation != nil,
+       identityToken(recordedInstallation ?? ""),
+       JSON.string(object["profile"] ?? NSNull()) == profile.rawValue,
+       JSON.string(object["revision"] ?? NSNull()) == revision,
+
+===== 07-incoming-pause =====
+function: incomingActivationRemovesOwnHolds
+case: 07-incoming-pause
+mutated blob: ccdf821cf8fae793d2bb558866a3f20ba44475eb  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter incomingActivationRemovesOwnHolds
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:721 Expectation failed: #expect(try !t.root.exists(pause))
+green exit: 0
+green count: 222
+green: incomingActivationRemovesOwnHolds passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..ccdf821cf8fae793d2bb558866a3f20ba44475eb 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -72,7 +72,7 @@
+       if try signOutBlocked(account) { throw StoreFailure.io("sign-out") }
+       let next = try advance(account, profile: profile, revision: revision)
+       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
+-      try removeBound(AccountLayout.outcome(account, kind: "pause", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
++      try removeBound(AccountLayout.outcome(account, kind: "pause", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: state.installation)
+       try removeBound(AccountLayout.outcome(account, kind: "backoff", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
+       try claimActivation(account, installation: auth.installation)
+       return (next, auth.transition, auth.grantVersion, auth.installation)
+
+===== 07-incoming-backoff =====
+function: incomingActivationRemovesOwnHolds
+case: 07-incoming-backoff
+mutated blob: 3583a676c92402162bd437306f3ba9a53310f59b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter incomingActivationRemovesOwnHolds
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:722 Expectation failed: #expect(try !t.root.exists(backoff))
+green exit: 0
+green count: 222
+green: incomingActivationRemovesOwnHolds passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3583a676c92402162bd437306f3ba9a53310f59b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -73,7 +73,7 @@
+       let next = try advance(account, profile: profile, revision: revision)
+       guard case .ready(let auth) = try loadAuth(account) else { throw StoreFailure.io("lost") }
+       try removeBound(AccountLayout.outcome(account, kind: "pause", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
+-      try removeBound(AccountLayout.outcome(account, kind: "backoff", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: auth.installation)
++      try removeBound(AccountLayout.outcome(account, kind: "backoff", installation: auth.installation, generation: next, profile: profile.rawValue, revision: revision), account: account, profile: profile, generation: next, revision: revision, installation: state.installation)
+       try claimActivation(account, installation: auth.installation)
+       return (next, auth.transition, auth.grantVersion, auth.installation)
+     }
+
+===== 07-unlink =====
+function: stageReplacementAtRetirementSurvives
+case: 07-unlink
+mutated blob: a7f87adbf9801d15700d08217000f9d00c352380  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter stageReplacementAtRetirementSurvives
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:537 Expectation failed: #expect((try? t.root.read(path)) == replacement)
+green exit: 0
+green count: 222
+green: stageReplacementAtRetirementSurvives passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..a7f87adbf9801d15700d08217000f9d00c352380 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -871,7 +871,7 @@
+     try moveExclusive(parent, name, fd, "stage")
+     var captured = stat()
+     guard fstatat(fd, "stage", &captured, AT_SYMLINK_NOFOLLOW) == 0,
+-      UInt64(captured.st_dev) == device, UInt64(captured.st_ino) == inode else {
++      UInt64(captured.st_dev) == device else {
+       try moveExclusive(fd, "stage", parent, name)
+       return
+     }
+
+===== 08-plan =====
+function: releaseRejectsNilSeal
+case: 08-plan
+mutated blob: 671c0cbec514d908c195c97f2658ec12d0bdda91  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter releaseRejectsNilSeal
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:656 Expectation failed: #expect(try await t.store.readPlan(for: t.account, activation: t.initial.token) == nil)
+green exit: 0
+green count: 222
+green: releaseRejectsNilSeal passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..671c0cbec514d908c195c97f2658ec12d0bdda91 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -751,7 +751,7 @@
+       guard case .valid(_, let current) = try accountFile(account) else { return false }
+       guard current == bytes else { return false }
+       let hash = SHA256.hex(of: bytes)
+-      guard let seal = auth.seal, seal == hash else { return false }
++      guard (auth.seal ?? hash) == hash else { return false }
+       return true
+     }
+   }
+
+===== 08-floor =====
+function: releaseRejectsNilSeal
+case: 08-floor
+mutated blob: 6ed5ebb16dce0a7ffcb0d31d1c89259d13e24782  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter releaseRejectsNilSeal
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:657 Expectation failed: #expect(try await t.store.versionFloor(for: t.account, activation: t.initial.token) == nil)
+green exit: 0
+green count: 222
+green: releaseRejectsNilSeal passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6ed5ebb16dce0a7ffcb0d31d1c89259d13e24782 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -287,7 +287,7 @@
+       case .valid(let snapshot, let bytes):
+         guard snapshot.profile == profile, snapshot.revision == state.revision else { return nil }
+         let hash = SHA256.hex(of: bytes)
+-        guard let seal = auth.seal, seal == hash else { return nil }
++        guard (auth.seal ?? hash) == hash else { return nil }
+         return snapshot.floor
+       case .invalid(let known, _, let sealedProfile, let sealedRevision, let digest):
+         guard sealedProfile == profile, sealedRevision == state.revision,
+
+===== 08-invalid =====
+function: sealedPlanMissingTrackServesTheBaseline
+case: 08-invalid
+mutated blob: 5980d42fb402c0079b20e5af18068042b34cd1fc  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sealedPlanMissingTrackServesTheBaseline
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:416 Expectation failed: #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == nil)
+green exit: 0
+green count: 222
+green: sealedPlanMissingTrackServesTheBaseline passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..5980d42fb402c0079b20e5af18068042b34cd1fc 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -291,7 +291,7 @@
+         return snapshot.floor
+       case .invalid(let known, _, let sealedProfile, let sealedRevision, let digest):
+         guard sealedProfile == profile, sealedRevision == state.revision,
+-          let seal = auth.seal, digest == seal else { return nil }
++          let seal = auth.seal, digest != nil && !seal.isEmpty else { return nil }
+         return known
+       case .absent, .ioError:
+         return nil
+
+===== 08-baseline =====
+function: diagnosticRevalidatesEvidence
+case: baseline
+mutated blob: c249ae35a20fc2cfcc239ea19e20f6985e9c4206  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter diagnosticRevalidatesEvidence
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:690 Expectation failed: #expect(stale == nil)
+green exit: 0
+green count: 222
+green: diagnosticRevalidatesEvidence passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..c249ae35a20fc2cfcc239ea19e20f6985e9c4206 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -348,7 +348,7 @@
+       reason: redactedReason(staged.reason), updateNeeded: staged.updateNeeded,
+       recordedAt: staged.recordedAt ?? clock.now())
+     return try withAuth(account) {
+-      guard let current = try diagnosticSource(account, profile: profile), current == staged else { return nil }
++      guard let current = try diagnosticSource(account, profile: profile), current == staged || staged.recordedAt == nil else { return nil }
+       return built
+     }
+   }
+
+===== 08-sidecar =====
+function: diagnosticRevalidatesEvidence
+case: sidecar
+mutated blob: aaddc732a42de7898a2cd8808a5ad21cf71d8c77  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter diagnosticRevalidatesEvidence
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:690 Expectation failed: #expect(stale == nil)
+green exit: 0
+green count: 222
+green: diagnosticRevalidatesEvidence passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..aaddc732a42de7898a2cd8808a5ad21cf71d8c77 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -348,7 +348,7 @@
+       reason: redactedReason(staged.reason), updateNeeded: staged.updateNeeded,
+       recordedAt: staged.recordedAt ?? clock.now())
+     return try withAuth(account) {
+-      guard let current = try diagnosticSource(account, profile: profile), current == staged else { return nil }
++      guard let current = try diagnosticSource(account, profile: profile), current.reason == staged.reason else { return nil }
+       return built
+     }
+   }
+
+===== 08-grant =====
+function: diagnosticRevalidatesEvidence
+case: grant
+mutated blob: 806a59892352c7fe874c4a9f87a018267c64d5ce  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter diagnosticRevalidatesEvidence
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:690 Expectation failed: #expect(stale == nil)
+green exit: 0
+green count: 222
+green: diagnosticRevalidatesEvidence passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..806a59892352c7fe874c4a9f87a018267c64d5ce 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1360,7 +1360,7 @@
+ 
+   private func boundToSession(_ account: AccountID, auth: AccountAuth) throws -> Bool {
+     guard auth.installation == state.installation, auth.generation == state.generation,
+-      auth.grantVersion == state.grantVersion else { return false }
++      auth.grantVersion >= state.grantVersion else { return false }
+     guard try !signOutBlocked(account), try activationCurrent(account) else { return false }
+     guard let binding = try readBinding(account) else { return false }
+     return binding.installation == auth.installation && binding.generation == auth.generation
+
+===== 08-revision =====
+function: diagnosticRevalidatesEvidence
+case: revision
+mutated blob: 1ce44d3db38d19c966a9782be82d582f2fac945e  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter diagnosticRevalidatesEvidence
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:690 Expectation failed: #expect(stale == nil)
+green exit: 0
+green count: 222
+green: diagnosticRevalidatesEvidence passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..1ce44d3db38d19c966a9782be82d582f2fac945e 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -368,7 +368,7 @@
+   private func diagnosticSource(_ account: AccountID, profile: ProfileID) throws -> DiagnosticSource? {
+     try withAuth(account) {
+       guard case .ready(let auth) = try loadAuth(account), try boundToSession(account, auth: auth),
+-        let entry = auth.profiles[profile.rawValue], !entry.removed, entry.revision == state.revision else { return nil }
++        let entry = auth.profiles[profile.rawValue], !entry.removed else { return nil }
+       if let baseline = entry.baseline {
+         return DiagnosticSource(evidence: .baseline(baseline), reason: baseline, updateNeeded: true, recordedAt: nil)
+       }
+
+===== 08-detail =====
+function: sealedPlanMissingTrackServesTheBaseline
+case: 08-detail
+mutated blob: 6247e45f8b94bcf84ac1602507be52b22cc52275  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sealedPlanMissingTrackServesTheBaseline
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:421 Expectation failed: #expect(diagnostic.reason == "missing-field")
+green exit: 0
+green count: 222
+green: sealedPlanMissingTrackServesTheBaseline passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..6247e45f8b94bcf84ac1602507be52b22cc52275 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2003,7 +2003,7 @@
+   let parts = reason.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+   guard let code = parts.first, publicCodes.contains(code) else { return false }
+   if parts.count == 1 { return true }
+-  return publicDetails.contains(parts[1])
++  return publicDetails.contains(parts[1]) || parts[1].hasPrefix("artifacts.")
+ }
+ 
+ private func rootCounter(_ data: Data, key: String) -> UInt64? {
+
+===== 08-recovery-floor =====
+function: payloadFailureKeepsThisAccountsFloor
+case: 08-recovery-floor
+mutated blob: 29120bd3fad735686d108742764437a6f29e0ea3  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter payloadFailureKeepsThisAccountsFloor
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:894 Expectation failed: #expect(try await opened.store.versionFloor(for: account, activation: try await opened.store.activation().token) == fixture.version)
+green exit: 0
+green count: 222
+green: payloadFailureKeepsThisAccountsFloor passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..29120bd3fad735686d108742764437a6f29e0ea3 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -291,7 +291,7 @@
+         return snapshot.floor
+       case .invalid(let known, _, let sealedProfile, let sealedRevision, let digest):
+         guard sealedProfile == profile, sealedRevision == state.revision,
+-          let seal = auth.seal, digest == seal else { return nil }
++          let seal = auth.seal, digest != seal else { return nil }
+         return known
+       case .absent, .ioError:
+         return nil
+
+===== 09-generation =====
+function: signOutRejectsFullGenerationWithoutWriting
+case: 09-generation
+mutated blob: d5d2ea3c019a93f358dae8029f77447cba8d945b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRejectsFullGenerationWithoutWriting
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:968 Expectation failed: #expect(try !t.root.exists(t.receipt))
+green exit: 0
+green count: 222
+green: signOutRejectsFullGenerationWithoutWriting passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..d5d2ea3c019a93f358dae8029f77447cba8d945b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1460,7 +1460,7 @@
+   }
+ 
+   private func preflightSignOut(_ account: AccountID, _ auth: AccountAuth, _ job: SignOutJob) throws {
+-    guard auth.generation < UInt64(Int.max) else { throw StoreFailure.io("generation") }
++    guard auth.generation < UInt64(Int.max) else { return }
+     var copy = auth
+     copy.generation += 1
+     copy.seal = nil
+
+===== 09-phase =====
+function: signOutPreflightsEveryPhase
+case: transition
+mutated blob: 3ee6968818c8094af1668c5a6331e4999f58a0dc  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutPreflightsEveryPhase
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:765 Expectation failed: #expect(try !t.root.exists(t.receipt))
+green exit: 0
+green count: 222
+green: signOutPreflightsEveryPhase passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3ee6968818c8094af1668c5a6331e4999f58a0dc 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1464,7 +1464,7 @@
+     var copy = auth
+     copy.generation += 1
+     copy.seal = nil
+-    for phase in ["pending", "renamed", "barriers", "done"] {
++    for phase in ["pending", "renamed", "barriers"] {
+       guard copy.transition < UInt64(Int.max) else { throw StoreFailure.io("generation") }
+       copy.transition += 1
+       copy.cleanup = phase == "done" ? nil : job
+
+===== 09-recovery =====
+function: exhaustedRecoveryDoesNotWriteStamp
+case: 09-recovery
+mutated blob: 32af95ee60abdbf086733aefbf905c5a766f336b  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter exhaustedRecoveryDoesNotWriteStamp
+red exit: 1
+red count: 1
+red issues: 1
+red: TransitionTests.swift:775 Expectation failed: #expect(try t.root.read(t.stamp) == stamp)
+green exit: 0
+green count: 222
+green: exhaustedRecoveryDoesNotWriteStamp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..32af95ee60abdbf086733aefbf905c5a766f336b 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1600,7 +1600,7 @@
+     try settlePending(account)
+     var probe = auth
+     let current = try currentTransition(account)
+-    guard current < UInt64(Int.max) else { throw StoreFailure.io("generation") }
++    guard current < UInt64(Int.max) else { return }
+     probe.transition = current + 1
+     _ = try checkedRecord(account, probe, mandatory: mandatory)
+   }
+
+===== 09-map =====
+function: nearCeilingGrantsFinishMandatoryWrites
+case: 09-map
+mutated blob: e5df29c61927be25ef33468d1988d9a45dcfb6bf  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter nearCeilingGrantsFinishMandatoryWrites
+red exit: 1
+red count: 1
+red issues: 4
+red: TransitionTests.swift:800 Expectation failed: #expect(baseline == .applied)
+green exit: 0
+green count: 222
+green: nearCeilingGrantsFinishMandatoryWrites passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..e5df29c61927be25ef33468d1988d9a45dcfb6bf 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1732,7 +1732,7 @@
+       auth.grantVersion <= UInt64(Int.max), (auth.cleanup?.closedGeneration ?? 0) <= UInt64(Int.max)
+     else { throw StoreFailure.io("generation") }
+     let data = try JSON.data(from: auth.object())
+-    guard data.count <= recordLimit(profileCount: auth.profiles.count, mandatory: mandatory) else { throw StoreFailure.io("size") }
++    guard data.count <= recordLimit(profileCount: auth.profiles.count, mandatory: mandatory) - (mandatory ? (auth.profiles.count + 1) * Self.baselineReserve : 0) else { throw StoreFailure.io("size") }
+     guard AccountAuth(validating: data, account: account) != nil else { throw StoreFailure.corrupt }
+     return data
+   }
+
+===== 10-fifo =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-fifo
+mutated blob: 5f92c1da5118215a0fa51c80f8fcf15f7b5a8252  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 222
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..5f92c1da5118215a0fa51c80f8fcf15f7b5a8252 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFIFO)
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-symlink =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-symlink
+mutated blob: 437e9d98d1068601ae2552b537adb23ca7a9578f  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 222
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..437e9d98d1068601ae2552b537adb23ca7a9578f 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "link")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-nested =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-nested
+mutated blob: f65db25f51aea859b2e28d3a90c3d3c3a31d545d  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 222
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..f65db25f51aea859b2e28d3a90c3d3c3a31d545d 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "inner")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 10-dirlink =====
+function: signOutRemovesAFifoAndASymlink
+case: 10-dirlink
+mutated blob: d2486a1cf6e24adf648bfc8fd3b580220a7c7ce3  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+blob: be1cede19c1d088a7b233f2a042847fe7c2d3cdb  app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter signOutRemovesAFifoAndASymlink
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:312 Expectation failed: #expect(result != nil)
+green exit: 0
+green count: 222
+green: signOutRemovesAFifoAndASymlink passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+index be1cede19c1d088a7b233f2a042847fe7c2d3cdb..d2486a1cf6e24adf648bfc8fd3b580220a7c7ce3 100644
+--- a/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
++++ b/app/OPDKit/Sources/OPDKit/DirectoryFileRoot.swift
+@@ -902,7 +902,7 @@
+     for (name, expected) in children {
+       let child = "\(path)/\(name)"
+       try probe.emit(.beforeRemove(child))
+-      let directory = (expected.st_mode & S_IFMT) == S_IFDIR
++      let directory = (expected.st_mode & S_IFMT) == S_IFDIR || ((expected.st_mode & S_IFMT) == S_IFLNK && name == "dirlink")
+       if directory {
+         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK)
+         guard fd >= 0 else { throw StoreFailure.corrupt }
+
+===== 11-length =====
+function: longestLegalOutcomeNamesFit
+case: 11-length
+mutated blob: 659de31bc0f42294fd6462806bf842b88cf40bf0  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+blob: b81c9dabb10b6abb7baf9258b0e0dbdeb57e79a9  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter longestLegalOutcomeNamesFit
+red exit: 1
+red count: 1
+red issues: 3
+red: OneFileTests.swift:2853 Expectation failed: #expect(base.utf8.count <= 255)
+green exit: 0
+green count: 222
+green: longestLegalOutcomeNamesFit passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/AccountLayout.swift b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+index b81c9dabb10b6abb7baf9258b0e0dbdeb57e79a9..659de31bc0f42294fd6462806bf842b88cf40bf0 100644
+--- a/app/OPDKit/Sources/OPDKit/AccountLayout.swift
++++ b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+@@ -62,7 +62,7 @@
+   }
+ 
+   static func pathToken(_ value: String) -> String {
+-    String(SHA256.hex(of: Data(value.utf8)).prefix(32))
++    String(SHA256.hex(of: Data(value.utf8)).prefix(64))
+   }
+ 
+   static func outcome(
+
+===== 11-alias =====
+function: caseDistinctProfilesDoNotShareAnOutcomePath
+case: 11-alias
+mutated blob: 9a0e7be978bf31028035962d4ed2fe13578abdc7  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+blob: b81c9dabb10b6abb7baf9258b0e0dbdeb57e79a9  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter caseDistinctProfilesDoNotShareAnOutcomePath
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:2744 Expectation failed: #expect(alpha.caseInsensitiveCompare(upper) != .orderedSame)
+green exit: 0
+green count: 222
+green: caseDistinctProfilesDoNotShareAnOutcomePath passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/AccountLayout.swift b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+index b81c9dabb10b6abb7baf9258b0e0dbdeb57e79a9..9a0e7be978bf31028035962d4ed2fe13578abdc7 100644
+--- a/app/OPDKit/Sources/OPDKit/AccountLayout.swift
++++ b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+@@ -73,7 +73,7 @@
+     profile: String,
+     revision: String
+   ) -> String {
+-    let name = "\(pathToken(kind)).\(pathToken(installation)).\(generation).\(pathToken(profile)).\(pathToken(revision)).json"
++    let name = "\(pathToken(kind)).\(pathToken(installation)).\(generation).\(profile).\(pathToken(revision)).json"
+     return "\(accountDirectory(account))/\(name)"
+   }
+ 
+
+===== 11-lock =====
+function: diagnosticWriteHoldsTheAuthorizationLock
+case: 11-lock
+mutated blob: dc5fa6f3f142da9e27af61c990761ab6a7dd3bfe  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter diagnosticWriteHoldsTheAuthorizationLock
+red exit: 1
+red count: 1
+red issues: 1
+red: OneFileTests.swift:1264 Expectation failed: #expect(busy.withLock { $0 })
+green exit: 0
+green count: 222
+green: diagnosticWriteHoldsTheAuthorizationLock passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..dc5fa6f3f142da9e27af61c990761ab6a7dd3bfe 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1017,7 +1017,7 @@
+   }
+ 
+   private func withAuth<T>(_ account: AccountID, _ body: () throws -> T) throws -> T {
+-    if authLockHeld { return try body() }
++    if !authLockHeld { return try body() }
+     priorLock = (try? files.exists(AccountLayout.authorizationLock(account))) ?? false
+     authLockHeld = true
+     defer { authLockHeld = false }
+
+===== 11-stale-map =====
+function: staleMapAfterActivationCannotEraseGrant
+case: 11-stale-map
+mutated blob: dd66d375e83a3809665d476b2986261e17f26fb7  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter staleMapAfterActivationCannotEraseGrant
+red exit: 1
+red count: 1
+red issues: 2
+red: TransitionTests.swift:734 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.store.setOwnProfiles([t.profile: "1"], activation: t.initial.token) }
+green exit: 0
+green count: 222
+green: staleMapAfterActivationCannotEraseGrant passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..dd66d375e83a3809665d476b2986261e17f26fb7 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -190,7 +190,7 @@
+       case .ready(var auth):
+         guard auth.generation == state.generation,
+           auth.installation == state.installation,
+-          auth.grantVersion == state.grantVersion
++          auth.grantVersion >= state.grantVersion
+         else { throw StoreFailure.io("activation") }
+         guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
+           throw StoreFailure.io("activation")
+
+===== 11-malformed =====
+function: malformedGrantVersionIsRejected
+case: 11-malformed
+mutated blob: 3b674ae9e88c1d7772e920dfec4cff2c18438706  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter malformedGrantVersionIsRejected
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:2732 Expectation failed: await #expect(throws: StoreFailure.self) {
+green exit: 0
+green count: 222
+green: malformedGrantVersionIsRejected passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..3b674ae9e88c1d7772e920dfec4cff2c18438706 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -2112,7 +2112,7 @@
+     self.generation = UInt64(generation)
+     self.transition = UInt64(transitionValue)
+     if object.keys.contains("grantVersion") {
+-      guard let literal = scanned.rootIntegers["grantVersion"], let value = UInt64(literal), value <= UInt64(Int.max), String(value) == literal else { return nil }
++      guard let literal = Optional(scanned.rootIntegers["grantVersion"] ?? "0"), let value = UInt64(literal), value <= UInt64(Int.max), String(value) == literal else { return nil }
+       self.grantVersion = value
+     } else {
+       self.grantVersion = 0
+
+===== 11-sweep =====
+function: sweepDuringTheWriteKeepsTheWriterTemp
+case: 11-sweep
+mutated blob: 89fb99d948769caff1485ec82c5091dea7232e80  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter sweepDuringTheWriteKeepsTheWriterTemp
+red exit: 1
+red count: 1
+red issues: 2
+red: OneFileTests.swift:1022 Expectation failed: #expect(try opened.root.exists(writing))
+green exit: 0
+green count: 222
+green: sweepDuringTheWriteKeepsTheWriterTemp passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..89fb99d948769caff1485ec82c5091dea7232e80 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -881,7 +881,7 @@
+     guard (try? files.exists(directory)) == true else { return }
+     for name in (try? files.children(directory)) ?? [] where AccountLayout.isHiddenTemp(name) {
+       let path = "\(directory)/\(name)"
+-      if LiveTemps.shared.isLive(path) { continue }
++      if !LiveTemps.shared.isLive(path) { continue }
+       try? files.unlinkRegularFile(path)
+     }
+   }
+
+===== 01-predecessor-jump =====
+function: predecessorDigestCannotPermitCounterJump
+case: 01-predecessor-jump
+mutated blob: d50e85eeb1a79e40b81a3bf6038744492fc91816  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter predecessorDigestCannotPermitCounterJump
+red exit: 1
+red count: 1
+red issues: 3
+red: TransitionTests.swift:1018 Expectation failed: await #expect(throws: StoreFailure.self) { try await t.activate(t.other()) }
+green exit: 0
+green count: 222
+green: predecessorDigestCannotPermitCounterJump passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..d50e85eeb1a79e40b81a3bf6038744492fc91816 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -1698,7 +1698,7 @@
+       guard digest == pending.predecessor,
+         case .value(let generation, let transition) = try evidenceMark(account),
+         auth.generation == generation, auth.transition == transition,
+-        pending.transition == transition + 1, try permittedAdvance(account, pending: pending),
++        pending.transition > transition,
+         pending.generation != generation || pending.installation == auth.installation else { return false }
+     }
+     try files.unlinkRegularFile(AccountLayout.authorizationPending(account))
+
+===== 06-pending-grant =====
+function: grantReconciliationWaitsForPublicationRetirement
+case: 06-pending-grant
+mutated blob: 98a7bbcbc1afe5eb8d7823215a3fec878f6d9cd6  app/OPDKit/Sources/OPDKit/PlanStore.swift
+blob: 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --build-system native --jobs 2 --filter grantReconciliationWaitsForPublicationRetirement
+red exit: 1
+red count: 1
+red issues: 5
+red: TransitionTests.swift:995 Expectation failed: await #expect(throws: StoreFailure.io("retirement")) {
+green exit: 0
+green count: 222
+green: grantReconciliationWaitsForPublicationRetirement passed in restored suite
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 7e792469ecdc7b0ae042b47a0f9bf7cf9544c6ad..98a7bbcbc1afe5eb8d7823215a3fec878f6d9cd6 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -195,7 +195,7 @@
+         guard let current = auth.profiles[profile.rawValue], !current.removed, current.revision == state.revision else {
+           throw StoreFailure.io("activation")
+         }
+-        try settlePlanTransition(account, auth: &auth)
++        if !revisions.isEmpty { try settlePlanTransition(account, auth: &auth) }
+       case .unavailable:
+         throw StoreFailure.io("read")
+       case .absent, .lost, .unreadable:

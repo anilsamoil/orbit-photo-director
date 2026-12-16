@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
-import { driveFeatures } from './drive.mjs';
+import { driveFeatures, proveNarrowTimeSlider, restoreNarrowChrome } from './drive.mjs';
 
 test('desktop drive applies the effective offset to its page clock and keeps it ticking', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'opd-chrome-offset-'));
@@ -134,4 +134,40 @@ test('desktop drive applies the effective offset to its page clock and keeps it 
     else process.env.OPD_VERIFY_VIEWPORT = originalViewport;
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+function shotlistPage(bar) {
+  const classes = new Set(bar?.hidden || !bar ? ['shotlist-bar-visible'] : []);
+  const page = createContext({
+    document: {
+      body: { classList: {
+        toggle: (name, force) => force ? classes.add(name) : classes.delete(name),
+        remove: (name) => classes.delete(name),
+      } },
+      getElementById: (id) => id === 'shotlist-bar' ? bar : null,
+      querySelector: () => null,
+    },
+  });
+  const send = async (method, params) => {
+    if (method === 'Runtime.evaluate') return { result: { value: runInContext(params.expression, page) } };
+    assert.ok(['Emulation.setDeviceMetricsOverride', 'Emulation.setSafeAreaInsetsOverride'].includes(method), method);
+    return {};
+  };
+  return { send, classes };
+}
+
+const desktop = { width: 1400, height: 900, mobile: false };
+
+test('narrow chrome cleanup restores the real Queue reminder and clears synthetic visibility', async () => {
+  for (const bar of [{ hidden: false }, { hidden: true }, null]) {
+    const { send, classes } = shotlistPage(bar);
+    await restoreNarrowChrome(send, desktop, 'false');
+    assert.equal(classes.has('shotlist-bar-visible'), bar?.hidden === false);
+  }
+});
+
+test('a failed slider probe restores the real Queue reminder', async () => {
+  const { send, classes } = shotlistPage({ hidden: false });
+  await assert.rejects(proveNarrowTimeSlider(send, '', desktop), /narrow time slider .*missing/);
+  assert.equal(classes.has('shotlist-bar-visible'), true);
 });

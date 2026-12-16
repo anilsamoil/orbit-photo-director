@@ -1,3 +1,4 @@
+import { installAdapterTransport } from '../../test/adapter-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readFileSync } from 'node:fs';
@@ -356,7 +357,7 @@ describe('iOS consumer gates', () => {
     });
     expect(shownRating.score_at_time).toBeUndefined();
     const posted: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    installAdapterTransport(vi.fn(async (_url: string, init?: RequestInit) => {
       posted.push(String(init?.body ?? ''));
       return { ok: true, json: async () => ({ ok: true }) };
     }));

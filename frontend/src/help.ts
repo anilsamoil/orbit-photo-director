@@ -339,9 +339,11 @@ const HELP_SECTIONS: HelpSection[] = [
         icon: '🌡️',
         label: 'IR',
         text:
-          'IR is off until you turn it on. It shows live cloud-top ' +
-          'temperature and switches among GOES / Himawari / Meteosat to ' +
-          'match the view. It misses low cloud and fog. The badge says so.',
+          'IR is off until you turn it on. It shows every geostationary ' +
+          'source that covers the view at once: GOES-East, GOES-West, ' +
+          'Himawari, Meteosat-11, and Meteosat IODC. Where they overlap, ' +
+          'the nearer sub-satellite point is the one drawn. It misses low ' +
+          'cloud and fog. The badge names each source.',
       },
       {
         icon: '☀️',

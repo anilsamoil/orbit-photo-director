@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, webkit, type Browser, type CDPSession, type Page } from 'playwright';
+import { chromiumExecutablePath } from './chromium-executable';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { freezeDate } from './freeze-date';
@@ -149,7 +150,13 @@ for (const engine of [
   { name: 'WebKit', type: webkit, executablePath: webkit.executablePath() },
 ]) describe.skipIf(!existsSync(engine.executablePath))(`joint panel convergence ${engine.name}`, () => {
   let browser: Browser;
-  beforeAll(async () => { browser = await engine.type.launch({ headless: true, executablePath: engine.executablePath }); }, 30_000);
+  beforeAll(async () => {
+    browser = await engine.type.launch({
+      headless: true,
+      executablePath: engine.name === 'Chrome' ? chromiumExecutablePath() : engine.executablePath,
+      args: engine.name === 'Chrome' ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
+    });
+  }, 30_000);
   afterAll(async () => { await browser?.close(); }, 30_000);
   it('keeps native Legend → pin → Satellite geometry idle for ten wall-clock seconds', async () => {
     const width = 390, height = 520, insets = insetsFor(20);

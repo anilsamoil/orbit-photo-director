@@ -1,5 +1,7 @@
 /** Published hazard areas for catalog launches. Not a trajectory and not a catalog field. */
 
+import type { StringFetch } from './host/facade';
+
 export const HAZARD_PATH = '/hazards/v2/launches.json';
 
 export const HAZARD_LABEL = 'Published hazard areas — not a flight path or navigation guidance';
@@ -486,7 +488,7 @@ export function activeHazardListings(
 }
 
 /** Same-origin hazard file. A 404 or a bad body is withdrawal. A 5xx is unavailable. */
-export async function loadPublishedHazards(fetcher: typeof fetch): Promise<HazardLoad> {
+export async function loadPublishedHazards(fetcher: StringFetch): Promise<HazardLoad> {
   try {
     const response = await fetcher(HAZARD_PATH, {
       cache: 'no-store',

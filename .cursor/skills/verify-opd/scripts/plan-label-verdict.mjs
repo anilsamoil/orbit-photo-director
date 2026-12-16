@@ -1,3 +1,5 @@
+import { catalogueTileTemplate } from '../../../../frontend/src/host/catalogue.ts';
+import { catalogueTileUrl, tileTemplate } from '../../../../frontend/src/host/tiles.ts';
 import { readFileSync } from 'node:fs';
 import { countryLabelCountsScreen, letteringOccluded } from '../../../../frontend/src/map/adapters/maplibre/country-label-size.ts';
 import vm from 'node:vm';
@@ -116,7 +118,7 @@ export function auditRasterLevels(levels) {
 }
 
 /** Read the production style builder, not a second implementation of its hole-band algorithm. */
-export function loadCountrySymbolLayers() {
+export function loadInsetStyle() {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
   const file = resolve(root, 'frontend/src/map/adapters/maplibre/track-inset.ts');
   const require = createRequire(resolve(root, 'frontend/package.json'));
@@ -127,10 +129,21 @@ export function loadCountrySymbolLayers() {
   const context = vm.createContext({ module, exports: module.exports, require: (id) => {
     if (id === './country-raster-levels.json') return loadCountryRasterLevels();
     if (id.endsWith('plan-labels')) return { PLAN_RASTER_NAME_ZOOM: 3, planTier: () => [] };
+    if (id.endsWith('/host/catalogue')) return { catalogueTileTemplate };
+    if (id.endsWith('/host/tiles')) return { tileTemplate };
+    if (id.endsWith('/host/facade')) return { hostTileUrl: catalogueTileUrl, hostRequest: async () => new Response('') };
     return {};
   } });
   vm.runInContext(compiled, context, { filename: file });
-  return [JSON.parse(JSON.stringify(module.exports.countryLabelLayer()))];
+  return {
+    basemap: [...module.exports.trackInsetBasemapTiles()],
+    labels: [...module.exports.trackInsetLabelTiles()],
+    layers: [JSON.parse(JSON.stringify(module.exports.countryLabelLayer()))],
+  };
+}
+
+export function loadCountrySymbolLayers() {
+  return loadInsetStyle().layers;
 }
 
 function opacityAt(value, zoom) {

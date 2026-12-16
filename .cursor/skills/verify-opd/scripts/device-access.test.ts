@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import type { Env } from '../../../../worker/src/index';
 
-// W-20 (#412) device routes on the production handler. No deploy, no network:
+// W-20 (#412, #415) device routes on the production handler. No deploy, no network:
 // the Access JWKS fetch is stubbed, R2 is an in-memory map, and the
 // DEVICE_ACCOUNTS namespace throws if any unauthenticated request reaches it.
 const issuer = 'https://verify-team.cloudflareaccess.com';
@@ -122,6 +122,38 @@ describe('W-20 device routes on the production handler', () => {
           expect(res.headers.get('cache-control')).toBe('private, no-store');
           expect(res.headers.get('location')).toBeNull();
         }
+      }
+    }
+    expect(objectCalls).toEqual([]);
+  });
+
+  it('returns an empty 401 on the #415 delete challenge, resume, and status routes and 405 on other methods', async () => {
+    const creds = await credentials();
+    creds.bearerJunkAttempt = { authorization: junkBearer, 'x-opd-attempt': 'verify-attempt-0001' };
+    const routes: Array<[string, string]> = [
+      ['POST', '/d/account/delete/challenge'], ['POST', '/d/account/delete/resume'],
+      ['GET', '/d/account/delete/status'], ['HEAD', '/d/account/delete/status'],
+    ];
+    const wrong: Array<[string, string]> = [
+      ['GET', '/d/account/delete/challenge'], ['PUT', '/d/account/delete/challenge'],
+      ['GET', '/d/account/delete/resume'], ['HEAD', '/d/account/delete/resume'],
+      ['POST', '/d/account/delete/status'], ['DELETE', '/d/account/delete/status'],
+    ];
+    for (const host of hosts) {
+      for (const [method, path] of routes) {
+        for (const [name, headers] of Object.entries(creds)) {
+          const res = await call(host, path, { method, headers, body: method === 'POST' ? '{}' : undefined });
+          console.log(`${host} ${method} ${path} ${name} -> ${res.status}`);
+          expect(res.status, `${host} ${method} ${path} ${name}`).toBe(401);
+          expect(await res.text()).toBe('');
+          expect(res.headers.get('cache-control')).toBe('private, no-store');
+          expect(res.headers.get('location')).toBeNull();
+        }
+      }
+      for (const [method, path] of wrong) {
+        const res = await call(host, path, { method, headers: { authorization: junkBearer }, body: method === 'GET' || method === 'HEAD' ? undefined : '{}' });
+        console.log(`${host} ${method} ${path} bearerJunk -> ${res.status}`);
+        expect(res.status, `${host} ${method} ${path}`).toBe(405);
       }
     }
     expect(objectCalls).toEqual([]);

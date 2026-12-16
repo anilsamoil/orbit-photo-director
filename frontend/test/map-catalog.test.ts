@@ -23,12 +23,16 @@ import {
 vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreModuleMock());
 
 describe('the layer catalog', () => {
-  it('is the twenty-four slot paint order, bottom first', () => {
+  it('is the twenty-eight slot paint order, bottom first', () => {
     expect([...LAYER_ORDER]).toEqual([
       'esri-imagery-layer',
       'carto-dark-layer',
       'gibs-clouds-layer',
-      'geo-ir-layer',
+      'geo-ir-goes-west-layer',
+      'geo-ir-goes-east-layer',
+      'geo-ir-meteosat-0-layer',
+      'geo-ir-meteosat-iodc-layer',
+      'geo-ir-himawari-layer',
       'fcst-clouds-layer',
       'ne-coastline-layer',
       'night-lights-global-dim-layer',
@@ -58,10 +62,10 @@ describe('the layer catalog', () => {
   });
 
   it('places every satellite track in the one shared slot above the labels', () => {
-    expect(positionOf(satTrackLayerId('iss'))).toBe(21);
-    expect(positionOf(satTrackLayerId('tiangong'))).toBe(21);
-    expect(positionOf('esri-labels-reference-layer')).toBe(20);
-    expect(positionOf('lookup-pin-layer')).toBe(22);
+    expect(positionOf(satTrackLayerId('iss'))).toBe(25);
+    expect(positionOf(satTrackLayerId('tiangong'))).toBe(25);
+    expect(positionOf('esri-labels-reference-layer')).toBe(24);
+    expect(positionOf('lookup-pin-layer')).toBe(26);
   });
 
   it('derives the satellite ids from one key', () => {
@@ -145,10 +149,10 @@ describe('the catalog against what renderMap paints', () => {
   it('every layer renderMap brings up is a catalog id, painted in ascending catalog position', async () => {
     await mapModule.renderMap(MANIFEST_FIXTURE);
     const painted = renderedMap().layerOrder;
-    expect(painted).toHaveLength(19);
+    expect(painted).toHaveLength(23);
     for (const id of painted) expect(isLayerId(id)).toBe(true);
     const positions = painted.map((id) => positionOf(id as LayerId));
-    expect(positions).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+    expect(positions).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]);
   });
 
   it('every source renderMap declares or adds is a catalog source id', async () => {

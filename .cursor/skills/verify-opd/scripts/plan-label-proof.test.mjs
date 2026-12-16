@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
@@ -210,6 +211,26 @@ test('Kenya west settles inside the repaint idle limit and drops the listener', 
   assert.ok(elapsed >= 900 && elapsed < 1500, elapsed);
   assert.equal(map.listeners(), 0);
   assert.ok(waited.repaintMs >= 900 && waited.repaintMs < 1500, waited.repaintMs);
+});
+
+test('a full capture paints dirty overlays when a queued repaint never runs', async () => {
+  const { planWaitTiles } = loadHelpers();
+  const map = waitingMap({ idle: false });
+  const events = new EventEmitter();
+  map.on = events.on.bind(events);
+  map.off = events.off.bind(events);
+  let dirty = true;
+  map.loaded = () => !dirty;
+  // MapLibre coalesces triggerRepaint while its previous frame is pending.
+  map.redraw = () => {
+    dirty = false;
+    events.emit('render');
+  };
+  const waited = await planWaitTiles(map, true);
+  assert.equal(waited.tilesOk, true, JSON.stringify(waited.detail));
+  assert.equal(dirty, false);
+  assert.equal(events.listenerCount('idle'), 0);
+  assert.equal(events.listenerCount('render'), 0);
 });
 
 test('a full readiness wait still requires loaded() and areTilesLoaded()', async () => {
@@ -569,3 +590,32 @@ test('MapLibre color and formatted text stay visible, hidden text stays out, and
   const names = [...planSymbolNames(map)];
   assert.deepEqual(names, ['France', 'France']);
 });
+
+for (const [index, side] of ['candidate', 'candidate after a visibility change', 'reference'].entries()) {
+  test(`the low zoom ${side} sweep samples the settled country placement`, async () => {
+    const source = readFileSync(new URL('./drive.mjs', import.meta.url), 'utf8');
+    const sweep = source.slice(source.indexOf('const sweepNotes'), source.indexOf('const offCentroid =', source.indexOf('const sweepNotes')));
+    const waits = [...sweep.matchAll(/await (planWaitTiles\(map[^)]*\))/g)];
+    assert.equal(waits.length, 3);
+    const map = waitingMap({ idle: false });
+    const events = new EventEmitter();
+    map.on = events.on.bind(events);
+    map.off = events.off.bind(events);
+    map.style.placement = { stale: true };
+    map.loaded = () => !map.style.placement.stale;
+    map.triggerRepaint = () => {
+      events.emit('idle');
+      setTimeout(() => {
+        map.style.placement.stale = false;
+        events.emit('render');
+      }, 0);
+    };
+    const helpers = loadHelpers();
+    helpers.map = map;
+    helpers.zoom = map.getZoom();
+    const result = await vm.runInContext(waits[index][1], helpers);
+    assert.equal(result.tilesOk, true);
+    assert.equal(map.style.placement.stale, false);
+    assert.equal(events.listenerCount('idle') + events.listenerCount('render'), 0);
+  });
+}

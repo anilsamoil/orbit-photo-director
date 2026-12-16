@@ -1,6 +1,6 @@
 import {
-  BLACK_MARBLE_2016_TEMPLATE,
-  BLUE_MARBLE_TEMPLATE,
+  blackMarbleTemplate,
+  blueMarbleTemplate,
   compositeRgba,
   fillTileUrl,
   lightingBucket,
@@ -180,8 +180,8 @@ export function createComposer(deps: ComposeDeps): Composer {
       }
       try {
         if (signal.aborted) return { ok: false, reason: 'cancelled' };
-        const dayUrl = fillTileUrl(BLUE_MARBLE_TEMPLATE, z, x, y);
-        const nightUrl = fillTileUrl(BLACK_MARBLE_2016_TEMPLATE, z, x, y);
+        const dayUrl = fillTileUrl(blueMarbleTemplate(), z, x, y);
+        const nightUrl = fillTileUrl(blackMarbleTemplate(), z, x, y);
         const [day, night] = await Promise.all([
           loadRaw(raw, deps, dayUrl, signal),
           loadRaw(raw, deps, nightUrl, signal),

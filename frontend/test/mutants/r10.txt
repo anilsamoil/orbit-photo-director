@@ -1,0 +1,42 @@
+GEO IR r16 mutant run at the head that contains this log. The patch was applied to that source, the command went red, the source was restored, and the same command went green. The command runs from the repository root. Dropping the OPD_VERIFY_HANG_MET11 gate runs the Meteosat-11 setup on the ordinary iPhone map drive. That drive no longer logs the skip, so the ordinary-path assertion fails. r7.txt, r8.txt and r9.txt are unchanged.
+
+final drive.mjs clean blob: ca12cd15f36081b3153ae30c4538367924122dc0
+
+## the Meteosat-11 setup is not gated to the hanging fixture
+file: .cursor/skills/verify-opd/scripts/drive.mjs
+clean: ca12cd15f36081b3153ae30c4538367924122dc0
+mutated: a8ff5b16e5f1389261344d72b8a5dda2738ae406
+command: node --test --test-name-pattern "ordinary iphone" .cursor/skills/verify-opd/scripts/hanging-realearth.test.mjs
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/drive.mjs b/.cursor/skills/verify-opd/scripts/drive.mjs
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -4736,8 +4736,7 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
+   await ensureMapChromeShown(send);
+   await shot(send, evidenceDir, name('profile-legend-anil'));
+   if (!FIXED_SURFACE && !shotSuffix && viewport && viewport.width === 402 && viewport.height === 874) {
+-    if (process.env.OPD_VERIFY_HANG_MET11 === '1') {
+-      console.log('met11 handoff setup');
++    console.log('met11 handoff setup');
+       await waitFor(
+       send,
+       `(() => {
+@@ -4775,9 +4774,6 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
+       'pinned Meteosat-11 is the active source before the profile landscape handoff',
+       20000,
+     );
+-    } else {
+-      console.log('met11 handoff setup skipped');
+-    }
+     await setViewport(send, 874, 402, true, undefined, 'profile-menu-land');
+     await proveProfileMenuRoundTrip(send, evidenceDir, { width: 874, height: 402, mobile: true }, 'land');
+     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
+failing assertion: ordinary iphone map drive skips the Meteosat-11 handoff setup at .cursor/skills/verify-opd/scripts/hanging-realearth.test.mjs:234 expected a match of /met11 handoff setup skipped/ but the drive logged "met11 handoff setup"
+red: exit 1
+tests 1
+pass 0
+fail 1
+green: exit 0
+tests 1
+pass 1
+fail 0

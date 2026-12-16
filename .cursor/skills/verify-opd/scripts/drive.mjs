@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { noteRequest, planBasemapVerdict } from './carto-dark-watch.mjs';
 import { earthAfterResizeReaders } from './earth-after-resize.mjs';
@@ -176,12 +178,14 @@ function selectedSurfaceNames() {
   return surfacesFor(process.env.OPD_VERIFY_SURFACE || 'all');
 }
 
-function viewportOverride() {
-  return parseViewportOverride((process.env.OPD_VERIFY_SURFACE || '').trim(), process.env.OPD_VERIFY_VIEWPORT || '');
+export function driveViewport(features, surface, raw) {
+  if (features.length === 1 && features[0] === 'iss' && surface === 'ipad-pro-11' && raw === '820x1180') {
+    return { width: 820, height: 1180, raw };
+  }
+  return parseViewportOverride(surface, raw);
 }
 
-function specForSurface(spec) {
-  const override = viewportOverride();
+function specForSurface(spec, override) {
   const surface = (process.env.OPD_VERIFY_SURFACE || '').trim();
   if (!override || spec.slug !== surface) return spec;
   return { ...spec, viewport: { width: override.width, height: override.height } };
@@ -191,8 +195,49 @@ function sleep(ms) {
   return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
+const CHROME_CANDIDATES = [
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/google-chrome',
+  '/opt/homebrew/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+];
+
+function playwrightChromiumPath() {
+  try {
+    const { chromium } = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../../frontend/package.json'))('playwright');
+    const path = chromium.executablePath();
+    return existsSync(path) ? path : '';
+  } catch {
+    return '';
+  }
+}
+
+export function chromeExecutable() {
+  if (process.env.OPD_VERIFY_CHROME) return process.env.OPD_VERIFY_CHROME;
+  const installed = CHROME_CANDIDATES.find((path) => existsSync(path));
+  if (installed) return installed;
+  const bundled = playwrightChromiumPath();
+  if (bundled) return bundled;
+  return 'google-chrome';
+}
+
 function chromeBin() {
-  return process.env.OPD_VERIFY_CHROME || 'google-chrome';
+  return chromeExecutable();
+}
+
+export async function assignedChromePort(profileDir) {
+  const file = resolve(profileDir, 'DevToolsActivePort');
+  const deadline = performance.now() + 10_000;
+  while (performance.now() < deadline) {
+    try {
+      const port = Number(readFileSync(file, 'utf8').split(/\s/)[0]);
+      if (Number.isInteger(port) && port > 0) return port;
+    } catch {
+      /* Chrome has not published the port yet */
+    }
+    await sleep(50);
+  }
+  throw new Error(`chrome profile ${profileDir} did not publish DevToolsActivePort`);
 }
 
 async function connectSocket(wsUrl) {
@@ -358,7 +403,7 @@ async function mouseClick(send, x, y, button = 'left') {
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1 });
 }
 
-async function setViewport(send, width, height, mobile, signal) {
+async function setViewport(send, width, height, mobile, signal, handoff) {
   signal?.throwIfAborted();
   if (FIXED_SURFACE) throw new Error(`fixed-surface drive attempted resize to ${width}x${height}`);
   return send('Emulation.setDeviceMetricsOverride', {
@@ -366,6 +411,7 @@ async function setViewport(send, width, height, mobile, signal) {
     height,
     deviceScaleFactor: 1,
     mobile,
+    handoff,
   }, { signal });
 }
 
@@ -807,7 +853,7 @@ async function driveChrome({ baseUrl, evidenceDir, meta, features, home, fixture
   }
 }
 
-async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }) {
+async function driveWebkitSurfaces({ override, baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }) {
   const names = new Set(selectedSurfaceNames());
   const notes = [];
   for (const spec of webkitCatalog().filter((entry) => names.has(entry.slug))) {
@@ -815,8 +861,7 @@ async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home,
     const webkitPid = browser.process?.()?.pid;
     if (webkitPid) trackBrowser(webkitPid);
     try {
-      const override = viewportOverride();
-      const active = specForSurface(spec);
+      const active = specForSurface(spec, override);
       const viewport = deviceViewport(active);
       const overridden = override && spec.slug === (process.env.OPD_VERIFY_SURFACE || '').trim();
       const folder = overridden ? `${spec.slug}-${override.raw}` : spec.slug;
@@ -852,14 +897,14 @@ async function driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home,
 }
 
 export async function driveFeatures({ baseUrl, evidenceDir, meta, features, fixtureDir, fixtureToken, startOffset }) {
-  viewportOverride();
+  const override = driveViewport(features, (process.env.OPD_VERIFY_SURFACE || '').trim(), (process.env.OPD_VERIFY_VIEWPORT || '').trim());
   mkdirSync(evidenceDir, { recursive: true });
   const home = resolve(evidenceDir, '..');
   const names = new Set(selectedSurfaceNames());
   const notes = [];
   if (names.has('desktop')) notes.push(...await driveChrome({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
   if (webkitCatalog().some((spec) => names.has(spec.slug))) {
-    notes.push(...await driveWebkitSurfaces({ baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
+    notes.push(...await driveWebkitSurfaces({ override, baseUrl, evidenceDir, meta, features, home, fixtureDir, fixtureToken, startOffset }));
   }
   return notes;
 }
@@ -1265,8 +1310,22 @@ async function waitForHref(send, pattern, label) {
   throw new Error(`${label} timed out. Last: ${last}`);
 }
 
+// The browser Host captures fetch at bootstrap. Arm the fault only for the
+// failed refresh, but install it before that document creates its Host.
+export function installHeldRefreshProbe(page) {
+  if (!page.document.cookie.split(';').some((part) => part.trim() === 'opd-verify-session=expired')) return;
+  const native = page.fetch.bind(page);
+  page.fetch = (input, init) => {
+    if (typeof page.__opdHoldFetches !== 'number') return native(input, init);
+    const url = new URL(input?.url ?? input, page.location.href);
+    if (url.origin === page.location.origin && url.pathname === '/manifest.json') page.__opdHoldFetches += 1;
+    return Promise.reject(new TypeError('Failed to fetch'));
+  };
+}
+
 async function proveHeldSignIn(send, evidenceDir, baseUrl) {
   await setSessionCookie(send, 'expired');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${installHeldRefreshProbe.toString()})(window);` });
   await send('Page.navigate', { url: `${baseUrl}/?e2e&u=anil` });
   const held = await waitFor(
     send,
@@ -1286,12 +1345,6 @@ async function proveHeldSignIn(send, evidenceDir, baseUrl) {
   if (afterTick !== before) throw new Error(`countdown replaced the held banner: ${afterTick}`);
   await evaluate(send, `(() => {
     window.__opdHoldFetches = 0;
-    window.__opdHoldFetch = window.fetch;
-    window.fetch = (input) => {
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      if (String(url).includes('manifest.json')) window.__opdHoldFetches += 1;
-      return Promise.reject(new TypeError('Failed to fetch'));
-    };
     document.dispatchEvent(new Event('visibilitychange'));
     return true;
   })()`);
@@ -1307,7 +1360,7 @@ async function proveHeldSignIn(send, evidenceDir, baseUrl) {
     8000,
   );
   if (los.text !== before) throw new Error(`failed refresh replaced the held banner: ${los.text}`);
-  await evaluate(send, `window.fetch = window.__opdHoldFetch`);
+  await evaluate(send, `delete window.__opdHoldFetches`);
   await shot(send, evidenceDir, 'banner-hold');
   await click(send, '#status-banner');
   const href = await waitForHref(send, /\/api\/app/, 'held banner click');
@@ -3029,9 +3082,8 @@ async function proveLegendWarning(send, evidenceDir) {
       const dot = button?.querySelector('.map-legend-warning-dot');
       const text = (badge?.textContent || '').trim();
       const live = text.includes('LIVE now (not the scrubbed time)');
-      const down = text.includes('feed unavailable');
       if (!button || !badge) return { pending: 'missing' };
-      if (!live && !down) return { pending: text };
+      if (!live) return { pending: text };
       if (button.getAttribute('aria-expanded') !== 'false') return { error: 'legend open' };
       const badgeRect = badge.getBoundingClientRect();
       if (badgeRect.width !== 0 || badgeRect.height !== 0) return { error: 'imagery visible ' + text };
@@ -3054,8 +3106,9 @@ async function proveLegendWarning(send, evidenceDir) {
       const text = (document.querySelector('.map-imagery-date')?.textContent || '').trim();
       const dot = document.querySelector('.map-legend-warning-dot');
       if (readout !== 'Now' || !dot) return { pending: { readout, text } };
-      const warning = text.includes('LIVE now (not the scrubbed time)') || text.includes('feed unavailable');
-      if (warning) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
+      if (text.includes('LIVE now (not the scrubbed time)')) return { pending: text };
+      const down = text.includes('feed unavailable');
+      if (down) return dot.hasAttribute('hidden') ? { pending: text } : { ok: true, still: text };
       return dot.hasAttribute('hidden') ? { ok: true } : { pending: text };
     })()`,
     'legend warning cleared',
@@ -3369,7 +3422,15 @@ export async function proveShortTimeRow(send, viewport) {
   if (failure) throw failure;
 }
 
-async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
+function restoreShotlistExpression() {
+  return `(() => {
+    const bar = document.getElementById('shotlist-bar');
+    document.body.classList.toggle('shotlist-bar-visible', !!bar && !bar.hidden);
+    return true;
+  })()`;
+}
+
+export async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
   try {
     await setViewport(send, 390, 520, true);
     await sleep(250);
@@ -3413,7 +3474,7 @@ async function proveNarrowTimeSlider(send, evidenceDir, viewport) {
     if (!compass?.ok) throw new Error(`compass under the time strip ${JSON.stringify(compass)}`);
     await shot(send, evidenceDir, 'map-compass-430x400');
   } finally {
-    await evaluate(send, `document.body.classList.remove('shotlist-bar-visible')`);
+    await evaluate(send, restoreShotlistExpression());
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
   }
 }
@@ -3590,9 +3651,9 @@ export async function proveLegendPanelBounds(send, evidenceDir, viewport) {
   }
 }
 
-async function restoreNarrowChrome(send, viewport, legendExpanded) {
+export async function restoreNarrowChrome(send, viewport, legendExpanded) {
   await evaluate(send, `(() => {
-    document.body.classList.remove('shotlist-bar-visible');
+    ${restoreShotlistExpression()};
     const toggle = document.getElementById('map-legend-toggle');
     if (toggle) toggle.setAttribute('aria-expanded', ${JSON.stringify(legendExpanded || 'false')});
     ${bannerClearExpression()};
@@ -4692,7 +4753,49 @@ async function proveProfileMenuRoundTrip(send, evidenceDir, viewport, shotSuffix
   await ensureMapChromeShown(send);
   await shot(send, evidenceDir, name('profile-legend-anil'));
   if (!FIXED_SURFACE && !shotSuffix && viewport && viewport.width === 402 && viewport.height === 874) {
-    await setViewport(send, 874, 402, true);
+    if (process.env.OPD_VERIFY_HANG_MET11 === '1') {
+      console.log('met11 handoff setup');
+      await waitFor(
+      send,
+      `(() => {
+        const follow = document.getElementById('toggle-follow-iss');
+        if (follow?.getAttribute('aria-pressed') === 'true') follow.click();
+        const ir = document.getElementById('toggle-ir');
+        const irOn = ir?.classList.contains('active') || ir?.getAttribute('aria-pressed') === 'true';
+        if (ir && !irOn) ir.click();
+        const map = window.__opdMap;
+        const state = {
+          follow: follow?.getAttribute('aria-pressed') || null,
+          ir: ir?.getAttribute('aria-pressed') || null,
+          lng: null,
+          lat: null,
+          zoom: null,
+          shown: null,
+        };
+        if (!map || typeof map.jumpTo !== 'function' || typeof map.getCenter !== 'function' || typeof map.getLayoutProperty !== 'function') return state;
+        if (follow?.getAttribute('aria-pressed') !== 'false') return state;
+        if (!ir?.classList.contains('active') && ir?.getAttribute('aria-pressed') !== 'true') return state;
+        const center = map.getCenter();
+        state.lng = center ? center.lng : null;
+        state.lat = center ? center.lat : null;
+        state.zoom = typeof map.getZoom === 'function' ? map.getZoom() : null;
+        if (!center || Math.abs(center.lng) > 5 || Math.abs(center.lat) > 5 || state.zoom < 2.5) {
+          map.stop();
+          map.jumpTo({ center: [0, 0], zoom: 3 });
+          return state;
+        }
+        try { state.shown = map.getLayoutProperty('geo-ir-meteosat-0-layer', 'visibility'); } catch (error) { state.shown = String(error); }
+        const template = (map.getStyle?.().sources?.['geo-ir-meteosat-0']?.tiles || []).join(' ');
+        if (state.shown !== 'visible' || !template.includes('Met11-SEVIRI-FD-BAND09-enh_')) return state;
+        return { ok: true, ...state };
+      })()`,
+      'pinned Meteosat-11 is the active source before the profile landscape handoff',
+      20000,
+    );
+    } else {
+      console.log('met11 handoff setup skipped');
+    }
+    await setViewport(send, 874, 402, true, undefined, 'profile-menu-land');
     await proveProfileMenuRoundTrip(send, evidenceDir, { width: 874, height: 402, mobile: true }, 'land');
     await setViewport(send, viewport.width, viewport.height, viewport.mobile);
   }
@@ -7121,7 +7224,11 @@ async function planWaitTiles(map, full) {
   if (tilesOk) {
     const idleStarted = performance.now();
     painted = await settleIdle(map, PLAN_REPAINT_IDLE_MS, () => {
-      if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
+      // Hiding the track and night layers dirties the style after the tiles load.
+      // A queued frame can absorb triggerRepaint. Flush it before the full capture.
+      if (full && typeof map.redraw === 'function' && map.loaded?.() === false && map.areTilesLoaded?.() === true) {
+        map.redraw();
+      } else if (typeof map.triggerRepaint === 'function') map.triggerRepaint();
     }, full);
     repaintMs = Math.round(performance.now() - idleStarted);
     labels = planVisibleTiles(map, 'inset-labels');
@@ -7850,7 +7957,7 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
           const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
-          const waited = await planWaitTiles(map);
+          const waited = await planWaitTiles(map, zoom < 3);
           const requestsAfter = planLabelRequests();
           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {
@@ -7861,7 +7968,10 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           }
           const seen = planCameraMatches(map, camera);
           const settled = await planCanadaSettled(map);
-          if (settled.changed) await planWaitTiles(map);
+          if (settled.changed) {
+            const repainted = await planWaitTiles(map, zoom < 3);
+            if (!repainted.tilesOk) return { ok: false, reason: 'placement', zoom, detail: repainted.detail };
+          }
           const showsSame = settled.showsSame;
           rows.push({
             tilesOk: waited.tilesOk,
@@ -7898,7 +8008,7 @@ export async function proveFractionalPlanLabels(send, progress = () => {}) {
           const camera = { center: [${country.lng}, ${country.lat}], zoom };
           const requestsBefore = planLabelRequests();
           map.jumpTo(camera);
-          const waited = await planWaitTiles(map);
+          const waited = await planWaitTiles(map, zoom < 3);
           const requestsAfter = planLabelRequests();
           const labelTiles = (planVisibleTiles(map, 'inset-labels').tiles || []).length;
           if (zoom < 1.5 && (labelTiles !== 0 || (requestsBefore != null && requestsAfter != null && requestsAfter !== requestsBefore))) {

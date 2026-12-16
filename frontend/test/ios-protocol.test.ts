@@ -1,3 +1,4 @@
+import { installAdapterTransport, dispatchAdapterTransport } from './adapter-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const registered: unknown[][] = vi.hoisted(() => []);
@@ -12,10 +13,13 @@ vi.mock('maplibre-gl', async (importOriginal) => {
     ...actual,
     addProtocol: (name: string, loader: unknown) => { registered.push([name, loader]); },
     Map: class {
+      sources?: Record<string, { data?: string }>;
+      getSource(id: string) { return this.sources?.[id]; }
       constructor(options: {
         style?: { sources?: Record<string, { data?: string }> };
         transformRequest?: (url: string, kind?: string) => Promise<{ url: string; cache?: RequestCache }>;
       }) {
+        this.sources = options.style?.sources;
         constructed.push(options);
       }
       addControl(): void {}
@@ -34,7 +38,21 @@ vi.mock('maplibre-gl', async (importOriginal) => {
 import { buildStyle } from '../src/map';
 import { createVendorMap, sessionTileProtocol } from '../src/map/adapters/maplibre';
 import { createTrackInset, INSET_GLYPH_RANGE } from '../src/map/adapters/maplibre/track-inset';
-import { layerById } from '../src/host/catalogue';
+import {
+  GEO_IR_SOURCES,
+  fillTileUrl,
+  geoIROwnedTileUrl,
+  geoIRSourcesCovering,
+  geoIRSourcesForCoveringTiles,
+  geoIRTileOwner,
+  geoIRTileUrl,
+  gibsGeoIRProbeTile,
+  gibsIRProbeTimes,
+  resolveGibsGeoIRFrame,
+  resolveRealEarthGeoIRFrame,
+} from '../src/tile-precache';
+import { fetchGeoIR } from '../src/host/geo-ir';
+import { layerById, loadIosTile, retainPrecacheUrl, tileMayPersist } from '../src/host/catalogue';
 
 const NOW = Date.parse('2024-10-17T12:00:00Z');
 
@@ -54,7 +72,7 @@ describe('registered session protocol', () => {
     registered.length = 0;
     constructed.length = 0;
     const fetches: string[] = [];
-    vi.stubGlobal('fetch', (async (url: string) => {
+    installAdapterTransport((async (url: string) => {
       fetches.push(String(url));
       return new Response(new Uint8Array(10001));
     }) as unknown as typeof fetch);
@@ -72,7 +90,7 @@ describe('registered session protocol', () => {
     expect(transform).toBeTypeOf('function');
     const request = await transform!(coastline!, 'Source');
     expect(request.url).toBe('/ne_110m_coastline.geojson');
-    await fetch(request.url, request);
+    await dispatchAdapterTransport(request.url, request);
     expect(fetches).toContain('/ne_110m_coastline.geojson');
   });
 
@@ -108,7 +126,7 @@ describe('registered session protocol', () => {
       }
       return { ok: true, blob: async () => new Blob([String(url)]) };
     }) as unknown as typeof fetch;
-    vi.stubGlobal('fetch', fetchImpl);
+    installAdapterTransport(fetchImpl);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
     const request = async (url: string, controller = new AbortController()) => {
       const transformed = await transform!(url, 'Tile');
@@ -146,5 +164,110 @@ describe('registered session protocol', () => {
     expect(fetchSignal).toBe(controller.signal);
     controller.abort();
     await expect(pending).rejects.toThrow(/aborted/i);
+  });
+});
+
+describe('iOS GEO IR ownership and transport', () => {
+  const [west, east, met11, met8, himawari] = GEO_IR_SOURCES;
+
+  it('leaves disabled disks empty and rejects probes and held frames for those products', async () => {
+    ios();
+    const style = buildStyle('2024-10-16');
+    expect(Object.keys(style.sources).filter((id) => id.startsWith('geo-ir-'))).toEqual([west.sourceId, east.sourceId]);
+    expect(style.layers.filter((layer) => layer.id.startsWith('geo-ir-')).map((layer) => layer.id)).toEqual([west.layerId, east.layerId]);
+    expect(style.sources[west.sourceId]?.attribution).toContain('NOAA');
+    expect(geoIRSourcesCovering({ west: -179, east: 179, south: -20, north: 20 })).toEqual([west, east]);
+    const request = vi.fn(async () => new Response(null, { status: 404 }));
+    const held = { resolvedAtMs: NOW, timeIso: '2024-10-17T11:00:00Z' };
+    for (const source of [met11, met8, himawari]) {
+      const tile = gibsGeoIRProbeTile(source.subLon);
+      expect(geoIRTileOwner(tile.z, tile.x)).toEqual(source);
+      expect(geoIRSourcesForCoveringTiles([tile])).toEqual([]);
+      expect(geoIROwnedTileUrl(source, held.timeIso)).toBe('');
+      const resolve = source.feed === 'gibs' ? resolveGibsGeoIRFrame : resolveRealEarthGeoIRFrame;
+      expect(await resolve(source.layer, NOW, held, request)).toEqual({ status: 'unavailable' });
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('accepts only exact GOES probe tiles with no-store and the caller signal', async () => {
+    ios();
+    const transport = vi.fn(async (_input: string, _init?: RequestInit) => new Response(null, { status: 200 }));
+    installAdapterTransport(transport);
+    const frame = gibsIRProbeTimes(NOW)[0]!;
+    const signal = new AbortController().signal;
+    for (const source of [west, east]) {
+      const { z, x, y } = gibsGeoIRProbeTile(source.subLon);
+      const template = geoIRTileUrl(source, frame);
+      const probe = fillTileUrl(template, z, x, y) + '?opdProbe=1';
+      const result = await resolveGibsGeoIRFrame(source.layer, NOW, null, fetchGeoIR, signal);
+      expect(result.status).toBe('live');
+      expect(transport).toHaveBeenLastCalledWith(probe, { cache: 'no-store', signal });
+      for (const bad of [probe + '&opdProbe=1', probe.replace(source.layer, himawari.layer),
+        fillTileUrl(template, z, x + 1, y) + '?opdProbe=1', probe.replace(frame, 'invalid')]) {
+        await expect(async () => fetchGeoIR(bad, { cache: 'no-store', signal })).rejects.toThrow();
+      }
+      await expect(async () => fetchGeoIR(probe, { signal })).rejects.toThrow();
+    }
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads owned GOES tiles through the installed protocol and bounded iOS session only', async () => {
+    ios();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    const style = buildStyle('2024-10-16');
+    createVendorMap({ container: document.createElement('div'), style, camera: { center: [0, 0], zoom: 4 } });
+    const transform = constructed.at(-1)!.transformRequest!;
+    const handler = registered.filter(([name]) => name === 'geo-ir').at(-1)?.[1] as typeof sessionTileProtocol;
+    const controller = new AbortController();
+    const transport = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.endsWith('/33/7.png') ? new Response(null, { status: 404 }) : new Response(new Uint8Array([7, 9])));
+    installAdapterTransport(transport);
+    const tile = style.sources[west.sourceId]!.tiles[0]!;
+    const request = async (template: string, y = 32) => {
+      const url = fillTileUrl(template, 6, 7, y);
+      const transformed = await transform(url, 'Tile');
+      return handler(transformed, controller);
+    };
+    const first = await request(tile);
+    expect(Array.from(new Uint8Array(first.data))).toEqual([7, 9]);
+    const upstream = transport.mock.calls[0]![0];
+    expect(upstream).toContain(west.layer);
+    expect(upstream).toMatch(/\/6\/32\/7\.png$/);
+    expect(transport.mock.calls[0]![1]).toEqual({ cache: 'no-store', headers: { 'Cache-Control': 'no-store' }, signal: controller.signal });
+    expect(tileMayPersist(upstream)).toBe(false);
+    expect(retainPrecacheUrl(upstream, 'ios')).toBe(false);
+    await request(tile);
+    await expect(request(tile.replace(west.layer, east.layer))).rejects.toThrow(/geo-ir/);
+    await expect(request(style.sources[east.sourceId]!.tiles[0]!)).rejects.toMatchObject({ status: 404 });
+    expect(transport).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(NOW + 30 * 60_000);
+    await request(tile);
+    expect(transport).toHaveBeenCalledTimes(2);
+    for (let y = 20; y < 28; y++) await request(tile, y);
+    await request(tile);
+    expect(transport).toHaveBeenCalledTimes(11);
+    await expect(request(tile, 33)).rejects.toMatchObject({ status: 404 });
+    controller.abort();
+    await expect(request(tile)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(transport).toHaveBeenCalledTimes(12);
+  });
+
+  it('never caches a tile cancelled during response body consumption', async () => {
+    ios();
+    const url = fillTileUrl(geoIRTileUrl(east, '2024-10-16T10:30:00Z'), 6, 18, 32);
+    const controller = new AbortController();
+    const transport = vi.fn(async () => {
+      const response = new Response('tile');
+      vi.spyOn(response, 'blob').mockImplementation(async () => {
+        controller.abort();
+        return new Blob(['discard']);
+      });
+      return response;
+    });
+    await expect(loadIosTile(url, 'ios', transport, NOW, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const retry = vi.fn(async () => new Response('ok'));
+    await loadIosTile(url, 'ios', retry, NOW + 1);
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

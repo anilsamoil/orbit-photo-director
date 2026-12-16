@@ -408,6 +408,10 @@ function ensureInsetProbe(): HTMLElement {
   return probe;
 }
 
+export function updateShotlistBarHeight(bar: Element): void {
+  document.body.style.setProperty('--recovery-shotlist-height', `${bar.getBoundingClientRect().height}px`);
+}
+
 export function bindMapChrome(): () => void {
   applyMapChrome(readMapChromeShown());
   document.getElementById('map-chrome-toggle')?.addEventListener('click', () => {
@@ -419,7 +423,10 @@ export function bindMapChrome(): () => void {
     applyMapChrome(shown);
     syncMapChrome();
   });
-  const observer = new ResizeObserver(() => {
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.id === 'shotlist-bar' && target.isConnected) updateShotlistBarHeight(target);
+    }
     if (mute) scheduleSync();
     else syncMapChrome();
   });
@@ -439,7 +446,7 @@ export function bindMapChrome(): () => void {
     }
     for (const node of live) {
       if (observed.has(node)) continue;
-      observer.observe(node);
+      observer.observe(node, node.id === 'shotlist-bar' ? { box: 'border-box' } : undefined);
       observed.add(node);
     }
   };

@@ -62,11 +62,13 @@ if [ -f "$STAGE/forecast" ]; then
     $VERBOSE_FLAG
 fi
 
-# The public version selects both projections. Commit it only after staging
-# the matching protected manifest, even for ticks with no private profiles.
-rclone copyto "$STAGE/protected/manifest.json" "$REMOTE/protected/v/$VERSION/manifest.json" \
-  --header-upload "Cache-Control: private, no-store" \
-  $VERBOSE_FLAG
+# An iOS tick needs the matching projection even without any private profiles.
+# Website-only ticks skip it and disable protected lookup in the public pointer.
+if [ ! -f "$STAGE/website_only" ]; then
+  rclone copyto "$STAGE/protected/manifest.json" "$REMOTE/protected/v/$VERSION/manifest.json" \
+    --header-upload "Cache-Control: private, no-store" \
+    $VERBOSE_FLAG
+fi
 rclone copyto "$STAGE/manifest.json" "$REMOTE/manifest.json" \
   --header-upload "Cache-Control: public, max-age=10" \
   $VERBOSE_FLAG

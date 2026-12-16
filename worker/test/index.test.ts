@@ -16,12 +16,14 @@ let accessBindings = '{}';
 let accessGrants = '{}';
 
 interface MockObj {
+  httpEtag: string;
   body: string;
   meta: Record<string, unknown>;
   httpMetadata?: { contentType?: string; cacheControl?: string };
 }
 
 class MockR2Bucket {
+  private revision = 0;
   private store = new Map<string, MockObj>();
   /** Test hook: when set, get() throws this error. Lets us simulate R2 outages. */
   public throwOnGet: Error | null = null;
@@ -46,7 +48,7 @@ class MockR2Bucket {
       text: async () => v.body,
       body: v.body,
       httpMetadata: v.httpMetadata,
-      httpEtag: `"${key}-etag"`,
+      httpEtag: v.httpEtag,
     };
   }
 
@@ -66,6 +68,7 @@ class MockR2Bucket {
       return null;
     }
     this.store.set(key, {
+      httpEtag: `"revision-${++this.revision}"`,
       body,
       meta: meta ?? {},
       httpMetadata: (meta as { httpMetadata?: { contentType?: string; cacheControl?: string } } | undefined)?.httpMetadata,
@@ -694,9 +697,81 @@ describe('private ios plan route', () => {
     env = makeEnv();
   });
 
+  async function publish() {
+    const profiles: Record<string, { ios_passes: { path: string; sha256: string; bytes: number } }> = {};
+    for (const name of ['jack', 'chris']) {
+      const path = `v/ver/private/${name}/ios_passes.json`;
+      const body = JSON.stringify([{ target_id: `${name}-pass` }]);
+      const bytes = new TextEncoder().encode(body);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      profiles[name] = { ios_passes: { path, sha256, bytes: bytes.length } };
+      await env.SITE.put(`protected/${path}`, body);
+    }
+    await env.SITE.put('protected/v/ver/manifest.json', JSON.stringify({ version: 'ver', artifacts: { profiles } }));
+    await env.SITE.put('manifest.json', JSON.stringify({ version: 'ver', artifacts: {} }));
+  }
+
+  it('refuses uncommitted and website-only plans even with leftover private files', async () => {
+    await publish();
+    await env.SITE.put('v/ver/private/jack/ios_passes.json', '["stale"]');
+    await env.SITE.put('private/jack/ios_passes.json', '["unversioned"]');
+    const route = '/api/profiles/jack/ios-passes';
+    expect(await (await fetchWorker(env, route)).json()).toEqual([{ target_id: 'jack-pass' }]);
+    expect(await (await fetchWorker(env, route + '?version=ver')).json()).toEqual([{ target_id: 'jack-pass' }]);
+    await env.SITE.put('manifest.json', JSON.stringify({ version: 'new', artifacts: {} }));
+    expect((await fetchWorker(env, route + '?version=ver')).status).toBe(404);
+    await env.SITE.put('manifest.json', JSON.stringify({ version: 'ver', protected_plan: false, artifacts: {} }));
+    for (const method of ['GET', 'HEAD']) {
+      const denied = await fetchWorker(env, route + '?version=ver', { method });
+      expect(denied.status).toBe(404);
+      expect(denied.headers.get('etag')).toBeNull();
+      expect(denied.headers.get('cache-control')).toBe('private, no-store');
+    }
+  });
+
+  it('requires the exact protected descriptor and matching private bytes', async () => {
+    await publish();
+    const route = '/api/profiles/jack/ios-passes?version=ver';
+    const key = 'protected/v/ver/private/jack/ios_passes.json';
+    await env.SITE.put(key, JSON.stringify([{ target_id: 'fake-pass' }]));
+    expect((await fetchWorker(env, route)).status).toBe(404);
+    await publish();
+    const manifestKey = 'protected/v/ver/manifest.json';
+    const original = await (await env.SITE.get(manifestKey))!.text();
+    for (const stale of [
+      original.replace('"version":"ver"', '"version":"old"'),
+      original.replace('private/jack/', 'private/chris/'),
+      original.replace(/"bytes":\d+/, '"bytes":1'),
+      original.replace('"ios_passes"', '"retired"'),
+    ]) {
+      expect(stale).not.toBe(original);
+      await env.SITE.put(manifestKey, stale);
+      expect((await fetchWorker(env, route)).status).toBe(404);
+    }
+  });
+
+  it.each(['pointer', 'projection'])('denies bytes if the %s changes during the read', async (phase) => {
+    await publish();
+    const get = env.SITE.get.bind(env.SITE);
+    env.SITE.get = async (key) => {
+      const object = await get(key);
+      if (key.endsWith('/ios_passes.json')) {
+        if (phase === 'pointer') {
+          await env.SITE.put('manifest.json', JSON.stringify({ version: 'ver', protected_plan: false, artifacts: {} }));
+        } else {
+          await env.SITE.put('protected/v/ver/manifest.json', JSON.stringify({ version: 'ver', artifacts: {} }));
+        }
+      }
+      return object;
+    };
+    const response = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver');
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain('jack-pass');
+  });
+
   it('serves GET and bodyless HEAD only for a granted profile', async () => {
-    await env.SITE.put('v/ver/private/jack/ios_passes.json', JSON.stringify([{ target_id: 'jack-pass' }]));
-    await env.SITE.put('v/ver/private/chris/ios_passes.json', JSON.stringify([{ target_id: 'chris-pass' }]));
+    await publish();
     const jack = await fetchWorker(env, '/api/profiles/jack/ios-passes?version=ver');
     expect(jack.status).toBe(200);
     expect(jack.headers.get('cache-control')).toBe('private, no-store');

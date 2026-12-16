@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GEO_IR_SOURCES, geoIROwnedTileUrl } from '../src/tile-precache';
+import { tileTemplate } from '../src/host/tiles';
 import { createVendorMap, maplibreMapOptions, maplibreStyle } from '../src/map/adapters/maplibre';
 import type { StyleSpec } from '../src/map/map-core/layer-spec';
 import type { Hit, VendorMap } from '../src/map/map-core/vendor-map';
@@ -14,7 +16,7 @@ vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreM
 
 const STYLE: StyleSpec = {
   sources: {
-    'carto-dark': { type: 'raster', tiles: ['https://c/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 20, attribution: 'c' },
+    'carto-dark': { type: 'raster', tiles: [tileTemplate('esri-dark')], tileSize: 256, maxzoom: 20, attribution: 'c' },
     'iss-track': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
@@ -161,8 +163,8 @@ describe('layers and sources', () => {
     vendor.setGeoJson('targets', data);
     expect(map.sources.get('targets')?.setData).toHaveBeenCalledWith(data);
 
-    vendor.setRasterTiles('carto-dark', ['https://d/{z}/{x}/{y}.png']);
-    expect(map.tilesSetOn('carto-dark')).toEqual([['https://d/{z}/{x}/{y}.png']]);
+    vendor.setRasterTiles('carto-dark', [tileTemplate('esri-imagery')]);
+    expect(map.tilesSetOn('carto-dark')).toEqual([[tileTemplate('esri-imagery')]]);
 
     vendor.removeSource('targets');
     expect(vendor.hasSource('targets')).toBe(false);
@@ -170,8 +172,10 @@ describe('layers and sources', () => {
 
   it('feeding a source that is not there is a no-op, as the app has always relied on', () => {
     vendor.setGeoJson('targets', { type: 'FeatureCollection', features: [] });
-    vendor.setRasterTiles('geo-ir', ['x']);
-    expect(map.tilesSetOn('geo-ir')).toEqual([]);
+    expect(() => vendor.setRasterTiles('geo-ir-goes-east', ['x'])).toThrow(/invalid geo-ir template/);
+    const east = geoIROwnedTileUrl(GEO_IR_SOURCES[1], '2026-05-04T11:40:00Z');
+    vendor.setRasterTiles('geo-ir-goes-east', [east]);
+    expect(map.tilesSetOn('geo-ir-goes-east')).toEqual([]);
   });
 });
 
@@ -251,21 +255,21 @@ describe('input', () => {
     expect(rotates).toEqual([{ byUser: true }, { byUser: false }]);
   });
 
-  it('reads the source id off error and data events, and whether a tile loaded', () => {
+  it('reads the source id off error and data events', () => {
     const errors: unknown[] = [];
     const data: unknown[] = [];
     vendor.on('error', (error) => errors.push(error));
     vendor.on('data', (event) => data.push(event));
-    map.fire('error', { sourceId: 'geo-ir', error: new Error('x') });
+    map.fire('error', { sourceId: 'geo-ir-goes-east', error: new Error('x') });
     map.fire('error', { error: new Error('y') });
-    map.fire('data', { sourceId: 'geo-ir', tile: { state: 'loaded' } });
-    map.fire('data', { sourceId: 'geo-ir', tile: { state: 'loading' } });
+    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loaded' } });
+    map.fire('data', { sourceId: 'geo-ir-goes-east', tile: { state: 'loading' } });
     map.fire('data', { dataType: 'style' });
-    expect(errors).toEqual([{ sourceId: 'geo-ir' }, { sourceId: undefined }]);
+    expect(errors).toEqual([{ sourceId: 'geo-ir-goes-east' }, { sourceId: undefined }]);
     expect(data).toEqual([
-      { sourceId: 'geo-ir', tileLoaded: true },
-      { sourceId: 'geo-ir', tileLoaded: false },
-      { sourceId: undefined, tileLoaded: false },
+      { sourceId: 'geo-ir-goes-east' },
+      { sourceId: 'geo-ir-goes-east' },
+      { sourceId: undefined },
     ]);
   });
 

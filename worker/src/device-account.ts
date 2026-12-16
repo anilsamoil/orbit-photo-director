@@ -1,4 +1,5 @@
 import { constantTimeEqual } from './shared';
+import { type Publication, stillPublished } from './private-plan';
 import type { DeviceEnv } from './device-auth';
 
 export const RELEASE_CHUNK_BYTES = 64 * 1024;
@@ -66,6 +67,7 @@ interface GateHooks {
 }
 
 interface Admission {
+  publication?: Publication;
   epoch: number;
   revision: number;
   name: string;
@@ -500,9 +502,10 @@ export class AccountGate {
   }
 
   private async chooseArtifact(admitted: Admission, key: string, version: string): Promise<'ok' | 'missing' | 'unavailable'> {
-    const raw = await this.planManifest(admitted);
+    const personal = key.includes('/private/');
+    const raw = await this.planManifest(admitted, personal);
     if (raw === 'unavailable') return 'unavailable';
-    if (raw === 'missing') return 'missing';
+    if (raw === 'missing' || (personal && !admitted.publication)) return 'missing';
     const projected = projectManifest(raw, [admitted.name]);
     if (!projected || projected.version !== version || !allowedPaths(projected).has(key)) return 'missing';
     return this.matches(admitted) ? 'ok' : 'missing';
@@ -531,10 +534,13 @@ export class AccountGate {
   private async emitManifest(body: Record<string, unknown>): Promise<Response> {
     const admitted = this.transition(() => this.admitRelease(String(body.realm), String(body.deviceId), null));
     if (!admitted) return this.denial(404);
-    const raw = await this.planManifest(admitted);
+    const raw = await this.planManifest(admitted, true);
     if (raw === 'unavailable') return this.denial(503);
-    if (raw === 'missing' || !this.matches(admitted)) return this.denial(404);
+    if (raw === 'missing' || (admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
     const projected = projectManifest(raw, [admitted.name]);
+    if (projected && !admitted.publication && [...allowedPaths(projected)].some((path) => path.includes('/private/'))) {
+      return this.denial(503);
+    }
     if (!projected) return Response.json({ error: 'malformed' }, { status: 502, headers: { 'cache-control': 'private, no-store' } });
     const headers = { 'cache-control': 'private, no-store', 'content-type': 'application/json' };
     if (body.head) return new Response(null, { status: 200, headers });
@@ -584,7 +590,7 @@ export class AccountGate {
     return await this.describedResponse(inbound, object, object, admitted);
   }
 
-  private async planManifest(admitted: Admission): Promise<unknown | 'missing' | 'unavailable'> {
+  private async planManifest(admitted: Admission, watchPublication: boolean): Promise<unknown | 'missing' | 'unavailable'> {
     try {
       const pointer = await this.env.SITE.get('manifest.json');
       if (!pointer) return 'missing';
@@ -596,15 +602,24 @@ export class AccountGate {
       const version = manifestVersion(publicPlan);
       if (!version || !/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/.test(version)) return 'unavailable';
       if (!this.matches(admitted)) return 'missing';
+      // A website-only publication can reuse a version with older private objects.
+      if (publicPlan && typeof publicPlan === 'object' && 'protected_plan' in publicPlan) {
+        return publicPlan.protected_plan === false ? publicPlan : 'unavailable';
+      }
       // One committed pointer selects both projections. An interrupted upload
       // of a future version cannot replace the active private descriptor.
-      const object = await this.env.SITE.get(`protected/v/${version}/manifest.json`);
+      const key = `protected/v/${version}/manifest.json`;
+      const object = await this.env.SITE.get(key);
       if (!object) return publicPlan; // Pre-W-40 publications have only a website plan.
       if (!this.matches(admitted)) {
         await cancelBody(object);
         return 'missing';
       }
       const protectedPlan = await object.json();
+      if (watchPublication) {
+        if (!pointer.httpEtag || !object.httpEtag) return 'unavailable';
+        admitted.publication = { pointer: pointer.httpEtag, projection: object.httpEtag, key };
+      }
       if (!this.matches(admitted)) return 'missing';
       return manifestVersion(protectedPlan) === version ? protectedPlan : 'unavailable';
     } catch {
@@ -621,12 +636,11 @@ export class AccountGate {
     const unchanged = offered !== null
       ? offered.length > 0 && weakMatch(offered, described.httpEtag)
       : notModifiedSince(inbound.get('if-modified-since'), described.uploaded);
-    if (unchanged) {
+    if (unchanged || !object) {
       await cancelBody(object);
-      if (!this.matches(admitted)) return this.denial(404);
-      return new Response(null, { status: 304, headers });
+      if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) return this.denial(404);
+      return new Response(null, { status: unchanged ? 304 : 200, headers });
     }
-    if (!object) return new Response(null, { status: 200, headers });
     const reader = readerFrom(object).getReader();
     let staged: Awaited<ReturnType<typeof takeChunk>>;
     try {
@@ -635,7 +649,7 @@ export class AccountGate {
       await reader.cancel().catch(() => {});
       return this.denial(503);
     }
-    if (!this.matches(admitted)) {
+    if ((admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || !this.matches(admitted)) {
       await reader.cancel().catch(() => {});
       return this.denial(404);
     }
@@ -663,7 +677,7 @@ export class AccountGate {
         const next = staged ?? await takeChunk(reader, carry);
         staged = undefined;
         carry = next.rest;
-        if (closed()) {
+        if ((next.chunk && admitted.publication && !await stillPublished(this.env.SITE, admitted.publication)) || closed()) {
           controller.error(new Error('authorization_closed'));
           await reader.cancel();
           return;

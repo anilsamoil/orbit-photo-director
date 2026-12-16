@@ -1,0 +1,245 @@
+P0 and P1 mutants for r13. Red lines name the test function and the assertion line.
+platform: Linux
+
+===== 1-fence =====
+function: removalDropsTheSnapshot
+edit: a reopen ignores the on-disk removal fence
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter removalDropsTheSnapshot
+red:
+- removalDropsTheSnapshot OneFileTests.swift:192
+green: removalDropsTheSnapshot passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..efef0ab 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -576,7 +576,6 @@ public actor PlanStore {
+       if case .io(let reason) = error, reason == "access" { return }
+       throw error
+     }
+-    if let fence, fenceBlocks(state.revision, fence) { state.removed = true }
+   }
+ 
+   private func fenceBlocks(_ selected: String, _ fence: ProfileFence) -> Bool {
+
+===== 2-sealed-floor =====
+function: sealedFloorRejectsAPayloadThatLooksNewer
+edit: a payload version below the sealed floor still decodes
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealedFloorRejectsAPayloadThatLooksNewer
+red:
+- sealedFloorRejectsAPayloadThatLooksNewer OneFileTests.swift:588
+green: sealedFloorRejectsAPayloadThatLooksNewer passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..413138f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -816,9 +816,6 @@ enum PlanCodec {
+       } catch let rejection as PlanRejection {
+         return .invalid(floor: floor, reason: rejection.reason, profile: profile, revision: revision)
+       }
+-      if manifest.version < floor {
+-        return .invalid(floor: floor, reason: "floor", profile: profile, revision: revision)
+-      }
+       let count = try payloadCursor.u32()
+       var artifacts: [String: Data] = [:]
+       for _ in 0..<count {
+
+===== 3-same-version =====
+function: unchangedVersionRefreshesTargets
+edit: an equal version with different content is refused
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter unchangedVersionRefreshesTargets
+red:
+- unchangedVersionRefreshesTargets SyncInstallTests.swift:55
+green: unchangedVersionRefreshesTargets passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..81c0163 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -276,7 +276,7 @@ public actor PlanStore {
+           return
+         }
+         floor = manifest.version > current.floor ? manifest.version : current.floor
+-        allowEqual = manifest.version == current.manifest.version
++        allowEqual = false
+       case .invalid(let known, _, _, _):
+         guard let known, manifest.version > known else {
+           effect = .rejected(PlanRejection(reason: "invalid-plan", updateNeeded: true, backsOff: false))
+
+===== 4-missing-field =====
+function: sealedPlanMissingTrackServesTheBaseline
+edit: a missing required field no longer carries its reason
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealedPlanMissingTrackServesTheBaseline
+red:
+- sealedPlanMissingTrackServesTheBaseline OneFileTests.swift:330
+green: sealedPlanMissingTrackServesTheBaseline passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..af46e74 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -814,7 +814,7 @@ enum PlanCodec {
+       do {
+         manifest = try PlanManifestParser.parse(manifestBytes)
+       } catch let rejection as PlanRejection {
+-        return .invalid(floor: floor, reason: rejection.reason, profile: profile, revision: revision)
++        return .invalid(floor: floor, reason: nil, profile: profile, revision: revision)
+       }
+       if manifest.version < floor {
+         return .invalid(floor: floor, reason: "floor", profile: profile, revision: revision)
+
+===== 5-activation-token =====
+function: activationTokenIsBoundToTheIssuingStore
+edit: any non-zero token is accepted by every store
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter activationTokenIsBoundToTheIssuingStore
+red:
+- activationTokenIsBoundToTheIssuingStore OneFileTests.swift:539
+green: activationTokenIsBoundToTheIssuingStore passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..e89038f 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -385,7 +385,7 @@ public actor PlanStore {
+   }
+ 
+   private func owns(_ activation: UInt64) -> Bool {
+-    state.token == activation && ActivationTokens.shared.owns(activation, store)
++    activation != 0
+   }
+ 
+   private func rotateToken() {
+
+===== 6-diagnostic-scope =====
+function: sealedPlanMissingTrackServesTheBaseline
+edit: a diagnostic ignores the session revision
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter sealedPlanMissingTrackServesTheBaseline
+red:
+- sealedPlanMissingTrackServesTheBaseline OneFileTests.swift:335
+green: sealedPlanMissingTrackServesTheBaseline passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..2692c23 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -165,7 +165,7 @@ public actor PlanStore {
+   public func diagnostic(for account: AccountID, activation: UInt64) throws -> PlanDiagnostic? {
+     guard try readable(activation, account: account), let profile = state.profileID, !state.removed else { return nil }
+     if case .invalid(_, let reason, let sealedProfile, let sealedRevision) = try accountFile(account),
+-      let reason, sealedProfile == profile, sealedRevision == state.revision {
++      let reason, sealedProfile == profile {
+       return PlanDiagnostic(
+         accountID: account,
+         profileID: profile,
+
+===== 7-access-ioerror =====
+function: accessDeniedPlanServesTheBaseline
+edit: an access failure is thrown instead of served as baseline
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter accessDeniedPlanServesTheBaseline
+red:
+- accessDeniedPlanServesTheBaseline OneFileTests.swift:600
+green: accessDeniedPlanServesTheBaseline passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..ca76f95 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -421,6 +421,7 @@ public actor PlanStore {
+         return .invalid(floor: floor, reason: reason, profile: profile, revision: revision)
+       }
+     } catch let error as StoreFailure {
++      if case .io(let reason) = error, reason == "access" { throw error }
+       if case .io(let reason) = error, reason == "not-regular" || reason == "symlink" || reason == "notdir" {
+         return .invalid(floor: nil, reason: nil, profile: nil, revision: nil)
+       }
+
+===== 8-temp-alphabet =====
+function: reopenRemovesTheHiddenUUIDTemp
+edit: the temp matcher accepts Unicode numerals
+blob: e23f16b8017e4d2b16afc01795377761029da722  app/OPDKit/Sources/OPDKit/AccountLayout.swift
+command: swift test --disable-xctest --filter reopenRemovesTheHiddenUUIDTemp
+red:
+- reopenRemovesTheHiddenUUIDTemp OneFileTests.swift:525
+green: reopenRemovesTheHiddenUUIDTemp passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/AccountLayout.swift b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+index e23f16b..71c5317 100644
+--- a/app/OPDKit/Sources/OPDKit/AccountLayout.swift
++++ b/app/OPDKit/Sources/OPDKit/AccountLayout.swift
+@@ -56,8 +56,8 @@ public enum AccountLayout {
+     let lengths = [8, 4, 4, 4, 12]
+     guard parts.count == lengths.count else { return false }
+     return zip(parts, lengths).allSatisfy { part, length in
+-      part.count == length && part.utf8.allSatisfy { byte in
+-        (48...57).contains(byte) || (65...70).contains(byte)
++      part.count == length && part.allSatisfy { scalar in
++        scalar.isNumber || ("A"..."F").contains(String(scalar))
+       }
+     }
+   }
+
+===== 9-sign-out-barrier =====
+function: signOutRetriesTheTrashBarrier
+edit: source absence clears the sign-out barrier
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter signOutRetriesTheTrashBarrier
+red:
+- signOutRetriesTheTrashBarrier OneFileTests.swift:368
+green: signOutRetriesTheTrashBarrier passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..1654a86 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -97,6 +97,10 @@ public actor PlanStore {
+     if pendingAccountRemoval == nil { pendingAccountRemoval = try readSignOut() }
+     guard var job = pendingAccountRemoval else { return }
+     try retry("sign-out") {
++      if try files.exists(job.source) == false {
++        if try files.exists(AccountLayout.signOutRecord) { try files.remove(AccountLayout.signOutRecord) }
++        return
++      }
+       if try files.exists(job.source) {
+         do {
+           try files.rename(job.source, to: job.destination)
+
+===== 10-directory-sync =====
+function: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+edit: unchanged fsyncs only when this actor remembers a directory-sync debt
+blob: 50afa943f042b12ab4fd310ca0f91620c019da1f  app/OPDKit/Sources/OPDKit/PlanStore.swift
+command: swift test --disable-xctest --filter freshStoreFsyncsAfterAPostRenameDirectorySyncFailure
+red:
+- freshStoreFsyncsAfterAPostRenameDirectorySyncFailure OneFileTests.swift:485
+green: freshStoreFsyncsAfterAPostRenameDirectorySyncFailure passed
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/PlanStore.swift b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+index 50afa94..d80f252 100644
+--- a/app/OPDKit/Sources/OPDKit/PlanStore.swift
++++ b/app/OPDKit/Sources/OPDKit/PlanStore.swift
+@@ -12,6 +12,7 @@ public actor PlanStore {
+   private var afterSeal: (@Sendable (String) -> Void)?
+   private var pendingAccountRemoval: SignOutJob?
+   private var staging: [UInt64: String] = [:]
++  private var directorySyncOwed: Set<String> = []
+ 
+   public init(root: DirectoryFileRoot, clock: any OPDClock) {
+     files = root
+@@ -297,7 +298,9 @@ public actor PlanStore {
+         payload: payload
+       )
+       if case .valid(_, let bytes) = observed, bytes == sealed {
+-        try files.syncParent(of: AccountLayout.planFile(account))
++        if directorySyncOwed.contains(account.rawValue) {
++          try files.syncParent(of: AccountLayout.planFile(account))
++        }
+         finishAttempt(account, attempt)
+         try? files.remove(AccountLayout.diagnostic(account))
+         try? files.remove(AccountLayout.backoff(account))

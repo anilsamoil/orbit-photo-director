@@ -1,4 +1,6 @@
 import { Map, Marker, type LngLat, type Map as MapLibreMap, type SymbolLayerSpecification } from 'maplibre-gl';
+import { hostRequest, hostTileUrl } from '../../../host/facade';
+import { tileTemplate } from '../../../host/tiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import { catalogueTileTemplate, hostKind, iosMapRequest, shownAttribution } from '../../../host/catalogue';
@@ -8,13 +10,20 @@ import { terminatorNightPolygonFeatures } from '../../../terminator';
 import { countryLabelCounts, letteringOccluded } from './country-label-size';
 import countryRasterLevels from './country-raster-levels.json' with { type: 'json' };
 
-const ESRI_DARK_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
-const ESRI_REFERENCE_TILE =
-  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
-const ESRI_DARK_TILES = [catalogueTileTemplate('esri-dark-gray')];
-const ESRI_LABEL_TILES = [catalogueTileTemplate('esri-reference-labels')];
-if (ESRI_DARK_TILES[0] !== ESRI_DARK_TILE || ESRI_LABEL_TILES[0] !== ESRI_REFERENCE_TILE) {
+export function trackInsetBasemapTiles(): string[] {
+  return [hostTileUrl('esri-dark', tileTemplate('esri-dark'))];
+}
+
+const ESRI_DARK_TILES = trackInsetBasemapTiles();
+
+/** Reference raster. Painted tile zooms live in country-raster-levels.json. */
+export function trackInsetLabelTiles(): string[] {
+  return [hostTileUrl('esri-labels', tileTemplate('esri-labels'))];
+}
+
+const ESRI_LABEL_TILES = trackInsetLabelTiles();
+if (ESRI_DARK_TILES[0] !== catalogueTileTemplate('esri-dark-gray')
+    || ESRI_LABEL_TILES[0] !== catalogueTileTemplate('esri-reference-labels')) {
   throw new Error('inset tiles drifted from the catalogue');
 }
 
@@ -281,7 +290,7 @@ export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement)
   let removed = false;
   let freed = false;
   let openTimer = 0;
-  void fetch(INSET_GLYPH_RANGE)
+  void hostRequest(INSET_GLYPH_RANGE)
     .then(async (response) => {
       if (!response.ok) return;
       const bytes = await response.arrayBuffer();

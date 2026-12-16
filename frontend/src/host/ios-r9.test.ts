@@ -209,4 +209,3 @@ describe('catalogue prefetch', () => {
     expect(admitted.map((row) => row.target_lat)).not.toContain(44);
   });
 });
-

@@ -1,4 +1,5 @@
 import { hostKind } from './host/catalogue';
+import { sameOriginFetch, type StringFetch } from './host/facade';
 import { parseLaunchArtifact, parseLaunchPointer, type LaunchArtifact, type LaunchCatalog, type LaunchPointer } from './launch-schema';
 
 export const LAUNCH_STORAGE_KEY = 'opd-launch-v2';
@@ -67,7 +68,7 @@ export class LaunchStore {
   private restored: Promise<void> | null = null;
   private clockKey = '';
   private observedPointer: LaunchPointer | null = null;
-  constructor(private fetcher: typeof fetch = (...args) => fetch(...args)) {}
+  constructor(private fetcher: StringFetch = sameOriginFetch) {}
   getState(): LaunchState {
     if (hostKind() === 'ios') return freeze({ artifact: null, pointer: null, availability: 'unavailable' });
     return this.state;

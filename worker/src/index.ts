@@ -20,7 +20,7 @@ import { handleAuroraRequest } from './ovation';
 import { handleCloudRequest } from './cloud';
 import { handleWxRequest } from './wx';
 import { handleProfilesRequest } from './profiles';
-import { privatePlanResponse } from './private-plan';
+import { privatePlanResponse, readPublishedProfilePlan } from './private-plan';
 import { isValidProfileName } from './shared';
 import { authenticateCalibration, authenticateHealth } from './calibration-auth';
 import { handleBrowserSession, isOpaqueProfileName, resolveBrowserProfile } from './browser-identity';
@@ -755,16 +755,9 @@ export default {
         response = 'denied' in resolved
           ? resolved.denied
           : await privatePlanResponse(
-            resolved.profiles.some((profile) => profile.name === requested) ? requested : resolved.profiles[0]?.name ?? null,
+            resolved.profiles.find((profile) => profile.name === requested)?.name ?? null,
             requested,
-            async (name) => {
-              const version = url.searchParams.get('version');
-              const key = version
-                ? `v/${version}/private/${name}/ios_passes.json`
-                : `private/${name}/ios_passes.json`;
-              const object = await env.SITE.get(key);
-              return object ? await object.text() : null;
-            },
+            (name) => readPublishedProfilePlan(env.SITE, name, url.searchParams.get('version')),
           );
       } else {
         response = jsonResponse({ error: 'profile_forbidden' }, 403);
