@@ -95,10 +95,12 @@ describe('frontend shards', () => {
 
   it('keeps the WebKit floor at the current per-file sum', () => {
     expect(UNSHARDED_WEBKIT_CASES).toBe(WEBKIT_PASSED_FLOOR);
-    expect(UNSHARDED_WEBKIT_CASES).toBe(268);
-    expect(() => assertWebKitFloor(268)).not.toThrow();
-    expect(() => assertWebKitFloor(251)).toThrow(/below unsharded count 268/);
-    expect(() => assertWebKitFloor(267)).toThrow(/below unsharded count 268/);
+    expect(UNSHARDED_WEBKIT_CASES).toBe(270);
+    expect(() => assertWebKitFloor(270)).not.toThrow();
+    expect(() => assertWebKitFloor(251)).toThrow(/below unsharded count 270/);
+    expect(() => assertWebKitFloor(267)).toThrow(/below unsharded count 270/);
+    expect(() => assertWebKitFloor(268)).toThrow(/below unsharded count 270/);
+    expect(() => assertWebKitFloor(269)).toThrow(/below unsharded count 270/);
   });
 
   it('requires a minimum for every WebKit browser file', () => {

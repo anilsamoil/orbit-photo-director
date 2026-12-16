@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const WEBKIT_PASSED_FLOOR = 268;
+export const WEBKIT_PASSED_FLOOR = 270;
 
 /** Vitest's fullName joins an empty file suite in front, so report names are trimmed before comparison. */
 export const CORNER_LIFT_WEBKIT_CASES = [
@@ -37,7 +37,7 @@ export const BROWSER_FILE_MINIMUMS: Readonly<Record<string, number>> = {
   'test/map-north-follow.test.ts': 7,
   'test/map-repin-safe-area.test.ts': 6,
   'test/map-chrome-idle.test.ts': 4,
-  'test/map-import-layout.test.ts': 3,
+  'test/map-import-layout.test.ts': 5,
   'test/map-picker-inspector-safe-area.test.ts': 4,
   'test/map-satellite-picker-safe-area.test.ts': 3,
   'test/map-bearing-retarget.test.ts': 3,

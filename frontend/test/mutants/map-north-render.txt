@@ -1,0 +1,55 @@
+## 1 Skip intermediate camera positions
+file: frontend/src/map/adapters/maplibre/index.ts
+clean blob: 34df38cc73be0e7972557a1da0b670f555c067c2
+mutated blob: 463102cddaab00c727f9d7f4d7e6051185789a75
+test blob: 8940f901eaed3a37b011cba31cacb3cb9b56badd (frontend/test/map-north-follow.test.ts)
+command: cd frontend && bun run test test/map-north-follow.test.ts -t "north follow Chrome (keeps a smooth north retarget|eases to north)"
+red test: north follow Chrome > eases to north while follow stays on
+assertion: frontend/test/map-north-follow.test.ts:290 expect(hasIntermediateBearing(end.samples)).toBe(true);
+red test: north follow Chrome > keeps a smooth north retarget when a follow tick lands inside it
+assertion: frontend/test/map-north-follow.test.ts:447 expect(pass, JSON.stringify(reps, null, 2)).toBe(20);
+red: exit 1, 2 failed, 12 unselected
+green after restore: exit 0, 2 passed, 12 unselected
+patch:
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index 34df38cc73be0e7972557a1da0b670f555c067c2..463102cddaab00c727f9d7f4d7e6051185789a75 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -536,5 +536,5 @@ export function createVendorMap(options: VendorMapOptions): VendorMap {
+     setCenter: (at: LngLat) => map.setCenter(at),
+     setBearing: (degrees: number) => map.setBearing(degrees),
+-    easeTo: (move: CameraMove) => map.easeTo(move),
++    easeTo: (move: CameraMove) => map.easeTo({ ...move, easing: (t) => t < 1 ? 0 : 1 }),
+     flyTo: (move: CameraMove) => map.flyTo({ ...move, essential: true }),
+     fitBounds: (box: BBox, fit: FitOptions) =>
+## 2 Block the first frame behind a busy task
+file: frontend/test/map-north-follow.test.ts
+clean blob: 8940f901eaed3a37b011cba31cacb3cb9b56badd
+mutated blob: d593836f36197d1652d1cfb31eb74c5f1c8d7918
+test blob: 8940f901eaed3a37b011cba31cacb3cb9b56badd (frontend/test/map-north-follow.test.ts)
+command: cd frontend && bun run test test/map-north-follow.test.ts -t "north follow Chrome (keeps a smooth north retarget|eases to north)"
+red test: north follow Chrome > eases to north while follow stays on
+assertion: frontend/test/map-north-follow.test.ts:289 expect(Math.abs(end.samples[0]?.bearing ?? 0), `first ${end.samples[0]?.bearing}`).toBeGreaterThan(20);
+red test: north follow Chrome > keeps a smooth north retarget when a follow tick lands inside it
+assertion: frontend/test/map-north-follow.test.ts:447 expect(pass, JSON.stringify(reps, null, 2)).toBe(20);
+red: exit 1, 2 failed, 12 unselected
+green after restore: exit 0, 2 passed, 12 unselected
+patch:
+diff --git a/frontend/test/map-north-follow.test.ts b/frontend/test/map-north-follow.test.ts
+index 8940f901eaed3a37b011cba31cacb3cb9b56badd..d593836f36197d1652d1cfb31eb74c5f1c8d7918 100644
+--- a/frontend/test/map-north-follow.test.ts
++++ b/frontend/test/map-north-follow.test.ts
+@@ -255,5 +255,5 @@ for (const engine of [
+               map.on('move', () => { samples.push({ bearing: map.getBearing(), at: performance.now() }); });
+               // Render the first queued ease frame before another task can delay it.
+-              map.redraw();
++              const stop = performance.now() + 380; while (performance.now() < stop) {}
+             }, 500);
+           }
+@@ -405,5 +405,5 @@ for (const engine of [
+                 map.on('move', () => { samples.push({ bearing: map.getBearing(), at: performance.now() }); });
+                 // Render the first queued ease frame before another task can delay it.
+-                map.redraw();
++                const stop = performance.now() + 380; while (performance.now() < stop) {}
+               }, 500);
+             }
