@@ -1,0 +1,424 @@
+W-63 installed build artifact contract. Apply each patch separately at the repository root. A patch begins at diff --git and ends before the next ## heading or EOF. Preserve context lines. Reverse before the green run. Use the project Python environment and local fixtures.
+
+## 1 Drop the active plan version
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: d9bea553c41defc8289a0a2078caaf0e8804add7
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.version missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..d9bea553c41defc8289a0a2078caaf0e8804add7 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -81,2 +81,5 @@
+     )
++    changed = json.loads(public.read_bytes())
++    del changed["version"]
++    public.write_text(json.dumps(changed))
+     protected = json.loads(public.read_bytes())
+## 2 Drop a nested freshness flag
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 3315df2ba455189359179e1f7561487c8b189f31
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.freshness.ok missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..3315df2ba455189359179e1f7561487c8b189f31 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -81,2 +81,5 @@
+     )
++    changed = json.loads(public.read_bytes())
++    del changed["freshness"]["ok"]
++    public.write_text(json.dumps(changed))
+     protected = json.loads(public.read_bytes())
+## 3 Drop the track integrity field
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 5ff7b477ad4ea73e7cad6958c7275c598e5a644d
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.track.sha256 missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..5ff7b477ad4ea73e7cad6958c7275c598e5a644d 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -81,2 +81,5 @@
+     )
++    changed = json.loads(public.read_bytes())
++    del changed["artifacts"]["track"]["sha256"]
++    public.write_text(json.dumps(changed))
+     protected = json.loads(public.read_bytes())
+## 4 Send a boolean as a byte count
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 6445ae64baf7dc032d429fc40bb170d448101573
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:65 assert type(value) in JSON_TYPES[shape], f"{path} expected {shape}"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.track.bytes expected integer
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..6445ae64baf7dc032d429fc40bb170d448101573 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -81,2 +81,5 @@
+     )
++    changed = json.loads(public.read_bytes())
++    changed["artifacts"]["track"]["bytes"] = True
++    public.write_text(json.dumps(changed))
+     protected = json.loads(public.read_bytes())
+## 5 Drop a website profile descriptor
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 2c985c170141df58d8ba46f9e1132c4a424c8d6f
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.profiles.sample.top5 missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..2c985c170141df58d8ba46f9e1132c4a424c8d6f 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -81,2 +81,5 @@
+     )
++    changed = json.loads(public.read_bytes())
++    del changed["artifacts"]["profiles"]["sample"]["top5"]
++    public.write_text(json.dumps(changed))
+     protected = json.loads(public.read_bytes())
+## 6 Drop the second orbit line
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: a879a2e00b33ca21402488ec20e83512b492ea5a
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.track.tle.line2 missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..a879a2e00b33ca21402488ec20e83512b492ea5a 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["track"]
++    changed = json.loads(path.read_bytes())
++    del changed["tle"]["line2"]
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 7 Remove longitude from the second track point
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 03f020d4d5bef642acd2ba0e2ddf6733afb202ee
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:61 assert len(value) == len(shape), f"{path} expected {len(shape)} elements"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.track.track_points[1] expected 3 elements
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..03f020d4d5bef642acd2ba0e2ddf6733afb202ee 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["track"]
++    changed = json.loads(path.read_bytes())
++    changed["track_points"][1].pop()
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 8 Drop the time of a later Queue row
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 36f167ec9cbdc00534d042bef23ce2770a79b0cb
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.top5[1].closest_approach missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..36f167ec9cbdc00534d042bef23ce2770a79b0cb 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["top5"]
++    changed = json.loads(path.read_bytes())
++    del changed[1]["closest_approach"]
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 9 Replace the Upcoming priority factor with null
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: b153cd29e1b289dd34735dbf0fe3a029828a8d77
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:65 assert type(value) in JSON_TYPES[shape], f"{path} expected {shape}"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.top_24h[0].score_components.priority_weight expected number
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..b153cd29e1b289dd34735dbf0fe3a029828a8d77 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["top_24h"]
++    changed = json.loads(path.read_bytes())
++    changed[0]["score_components"]["priority_weight"] = None
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 10 Drop a later map target reference
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 003b3987648d947cb218033a7920e5b9eba02b35
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.passes[1].target_id missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..003b3987648d947cb218033a7920e5b9eba02b35 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["passes"]
++    changed = json.loads(path.read_bytes())
++    del changed[1]["target_id"]
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 11 Drop public pool provenance
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 0a12d7fce9e74b80130bc27f2f8a214be9e7ef91
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.ios_passes[1].provenance missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..0a12d7fce9e74b80130bc27f2f8a214be9e7ef91 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["ios_passes"]
++    changed = json.loads(path.read_bytes())
++    del changed[1]["provenance"]
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 12 Publish a numeric version
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: e6340fd27ae5cd7f4f59d8e61b5de4e671b727db
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:65 assert type(value) in JSON_TYPES[shape], f"{path} expected {shape}"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.status.version expected string
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..e6340fd27ae5cd7f4f59d8e61b5de4e671b727db 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["status"]
++    changed = json.loads(path.read_bytes())
++    changed["version"] = 1
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 13 Erase the sampled target rows
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: d1f36b6c0e63bb133c0c74eda154e960cd9ab9e4
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:59 assert isinstance(value, list) and value, f"{path} expected nonempty array"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.targets expected nonempty array
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..d1f36b6c0e63bb133c0c74eda154e960cd9ab9e4 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["targets"]
++    changed = json.loads(path.read_bytes())
++    changed.clear()
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 14 Drop the tracked state
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: dece2ee26bfdd65b06c13c097c0f38d554bdc398
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 manifest.json.artifacts.tracked.objects[0].state missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..dece2ee26bfdd65b06c13c097c0f38d554bdc398 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -76,2 +76,6 @@
+             raise ValueError("unexpected public artifact path")
++    path = artifacts["tracked"]
++    changed = json.loads(path.read_bytes())
++    del changed["objects"][0]["state"]
++    path.write_text(json.dumps(changed))
+     public = manifest.write_manifest(
+## 15 Use a boolean as a protected latitude
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 37c0baa26205244e862e53346aba772fd6126833
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:65 assert type(value) in JSON_TYPES[shape], f"{path} expected {shape}"
+failure: AssertionError: snap-synthetic-1 protected/manifest.json.artifacts.profiles.sample.ios_passes[0].iss_at_closest.lat expected number
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..37c0baa26205244e862e53346aba772fd6126833 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -116,2 +116,4 @@
+             paths["ios_passes"] = path
++        if name is not None:
++            candidates[0]["iss_at_closest"]["lat"] = False
+         path.write_text(json.dumps(candidates, indent=2))
+## 16 Omit the private profile descriptor
+file: scripts/ios_plan.py
+clean blob: 83276543e1ad4253e83dd6347fa02050cd99fcde
+mutated blob: 90ebe938a257a288137f46cc65faeb7b5a4c8898
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line 'tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]'
+red test: tests/test_ios_artifact_contract.py::test_installed_build_can_read_generated_plan[snap-synthetic-1]
+assertion: tests/test_ios_artifact_contract.py:56 assert key in value, f"{path}.{key} missing"
+failure: AssertionError: snap-synthetic-1 protected/manifest.json.artifacts.profiles.sample.ios_passes missing
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/ios_plan.py b/scripts/ios_plan.py
+index 83276543e1ad4253e83dd6347fa02050cd99fcde..90ebe938a257a288137f46cc65faeb7b5a4c8898 100644
+--- a/scripts/ios_plan.py
++++ b/scripts/ios_plan.py
+@@ -84,3 +84,3 @@
+         profiles = protected["artifacts"].setdefault("profiles", {})
+-        profiles.setdefault(name, {})["ios_passes"] = entry
++        profiles.setdefault(name, {})
+     pointer = out_dir / "protected/manifest.json"
+## 17 Pretend the historical build is current
+file: tests/fixtures/ios/snap-synthetic-1/artifacts.json
+clean blob: 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9
+mutated blob: 6cbb66c01b16988f2a2586af35965ec44ac6e0de
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+red test: tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+assertion: tests/test_ios_artifact_contract.py:105 assert fixture["superseded"] is True
+failure: assert False is True
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/artifacts.json b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+index 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9..6cbb66c01b16988f2a2586af35965ec44ac6e0de 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/artifacts.json
++++ b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+@@ -2,3 +2,3 @@
+   "build": "snap-synthetic-1",
+-  "superseded": true,
++  "superseded": false,
+   "enrolled": false,
+## 18 Require enrollment on the historical sample
+file: tests/fixtures/ios/snap-synthetic-1/artifacts.json
+clean blob: 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9
+mutated blob: 5466abd13f481c830ff90b909a00526bf66e26dc
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+red test: tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+assertion: tests/test_ios_artifact_contract.py:106 assert fixture["enrolled"] is False
+failure: assert True is False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/artifacts.json b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+index 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9..5466abd13f481c830ff90b909a00526bf66e26dc 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/artifacts.json
++++ b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+@@ -3,3 +3,3 @@
+   "superseded": true,
+-  "enrolled": false,
++  "enrolled": true,
+   "reported_build_number": null,
+## 19 Supply a report for a build that never reported
+file: tests/fixtures/ios/snap-synthetic-1/artifacts.json
+clean blob: 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9
+mutated blob: f67409ce79b9381301b8e18ec12af8ed70a1c160
+test blob: 5b465ba888e230a21b90c47770b9ccf454697036 (tests/test_ios_artifact_contract.py)
+command: python -m pytest -q --tb=line tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+red test: tests/test_ios_artifact_contract.py::test_superseded_build_is_retained
+assertion: tests/test_ios_artifact_contract.py:107 assert fixture["reported_build_number"] is None
+failure: assert 1 is None
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/artifacts.json b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+index 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9..f67409ce79b9381301b8e18ec12af8ed70a1c160 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/artifacts.json
++++ b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+@@ -4,3 +4,3 @@
+   "enrolled": false,
+-  "reported_build_number": null,
++  "reported_build_number": 1,
+   "manifest": {

@@ -1,0 +1,91 @@
+{
+  "build": "snap-synthetic-1",
+  "superseded": true,
+  "enrolled": false,
+  "reported_build_number": null,
+  "manifest": {
+    "version": "string",
+    "generated_at": "string",
+    "tle_epoch": "string",
+    "cloud_composite_hour": "string",
+    "target_data_version": "string",
+    "build_version": "string",
+    "freshness": {
+      "tle_hours": "number",
+      "cloud_hours": "number",
+      "ok": "boolean"
+    }
+  },
+  "descriptor": {
+    "path": "string",
+    "bytes": "integer",
+    "sha256": "string"
+  },
+  "pass_lists": {
+    "passes": {},
+    "top5": {},
+    "top_24h": {},
+    "ios_passes": {"provenance": "string"}
+  },
+  "pass": {
+    "target_id": "string",
+    "target_name": "string",
+    "target_regime": "string",
+    "target_priority": "number",
+    "target_lat": "number",
+    "target_lon": "number",
+    "closest_approach": "string",
+    "nadir_distance_km": "number",
+    "pass_regime": "string",
+    "cloud_source": "string",
+    "score": "number",
+    "score_components": {
+      "p_unobstructed": "number",
+      "regime_fit": "number",
+      "nadir_proximity": "number",
+      "priority_weight": "number",
+      "tle_freshness": "number"
+    },
+    "iss_at_closest": {"lat": "number", "lon": "number", "alt_km": "number"}
+  },
+  "artifacts": {
+    "track": {
+      "iss_polynomial": {
+        "start": "string",
+        "duration_seconds": "number",
+        "lat_coeffs": ["number"],
+        "lon_coeffs": ["number"],
+        "polynomial_order": "integer"
+      },
+      "track_points": [["number", "number", "number"]],
+      "tle": {"line1": "string", "line2": "string"},
+      "tle_epoch": "string",
+      "tle_age_hours": "number",
+      "tle_freshness_factor": "number"
+    },
+    "targets": [{
+      "id": "string",
+      "name": "string",
+      "geom": {"type": "string", "lat": "number", "lon": "number"},
+      "priority": "integer",
+      "regime": "string"
+    }],
+    "status": {
+      "last_run": "string",
+      "tick_minutes": "number",
+      "tle_age_hours": "number",
+      "tle_freshness_factor": "number",
+      "cloud_source": "string",
+      "cloud_composite_hour": "string",
+      "target_count": "integer",
+      "pass_count": "integer",
+      "version": "string",
+      "build_version": "string"
+    },
+    "tracked": {
+      "objects": [{"id": "string", "label": "string", "color": "string", "state": "string"}]
+    }
+  },
+  "profile_artifacts": ["passes", "top5", "top_24h", "status"],
+  "protected_profile_artifacts": ["ios_passes"]
+}
