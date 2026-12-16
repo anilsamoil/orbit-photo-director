@@ -1,0 +1,95 @@
+## 1 Wait for the observer to record the new height
+file: frontend/src/map-chrome.ts
+clean blob: 55f57eef3fb6b18bf07410e05606ccf2e52e25ef
+mutated blob: 9526343f856ca7cb7a588e6fbc08d78b55f09635
+test blob: d6819b3df8d951141f65b9d533a7c49aaac61cf5 (frontend/test/map-import-layout.test.ts)
+command: cd frontend && bun run test test/map-import-layout.test.ts -t "tracks the shot bar"
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:112 expect(compact.bottom).toBe(compact.top);
+error: expected 301.8125 to be 322 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:112 expect(compact.bottom).toBe(compact.top);
+error: expected 301.8125 to be 322 // Object.is equality
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:112 expect(compact.bottom).toBe(compact.top);
+error: expected 291.8125 to be 312 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:112 expect(compact.bottom).toBe(compact.top);
+error: expected 291.8125 to be 312 // Object.is equality
+red: exit 1, 4 failed, 6 unselected
+green after restore: exit 0, 4 passed, 6 unselected
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 55f57eef3fb6b18bf07410e05606ccf2e52e25ef..9526343f856ca7cb7a588e6fbc08d78b55f09635 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -321,5 +321,4 @@ function syncFooterClearance(pane: HTMLElement): void {
+     ? boxOf(document.getElementById('shotlist-bar')) : emptyBox();
+   // Recovery actions can change the bar's padding before its resize observer runs.
+-  if (shotList.h) recordShotlistHeight(shotList.h);
+   const bannerBox = boxOf(banner);
+   if (banner && bannerBox.h) {
+## 2 Round the shot bar to whole pixels
+file: frontend/src/map-chrome.ts
+clean blob: 55f57eef3fb6b18bf07410e05606ccf2e52e25ef
+mutated blob: a5d1ae10db2bd55c43e03eebc71bce60d77dceff
+test blob: d6819b3df8d951141f65b9d533a7c49aaac61cf5 (frontend/test/map-import-layout.test.ts)
+command: cd frontend && bun run test test/map-import-layout.test.ts -t "tracks the shot bar"
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:109 expect(initial.recorded).toBe(initial.height);
+error: expected 98 to be 98.1875 // Object.is equality
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:109 expect(initial.recorded).toBe(initial.height);
+error: expected 98 to be 98.1875 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:109 expect(initial.recorded).toBe(initial.height);
+error: expected 98 to be 98.1875 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:109 expect(initial.recorded).toBe(initial.height);
+error: expected 98 to be 98.1875 // Object.is equality
+red: exit 1, 4 failed, 6 unselected
+green after restore: exit 0, 4 passed, 6 unselected
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 55f57eef3fb6b18bf07410e05606ccf2e52e25ef..a5d1ae10db2bd55c43e03eebc71bce60d77dceff 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -321,5 +321,5 @@ function syncFooterClearance(pane: HTMLElement): void {
+     ? boxOf(document.getElementById('shotlist-bar')) : emptyBox();
+   // Recovery actions can change the bar's padding before its resize observer runs.
+-  if (shotList.h) recordShotlistHeight(shotList.h);
++  if (shotList.h) recordShotlistHeight(Math.round(shotList.h));
+   const bannerBox = boxOf(banner);
+   if (banner && bannerBox.h) {
+## 3 Update on shrink but drop the expansion
+file: frontend/src/map-chrome.ts
+clean blob: 55f57eef3fb6b18bf07410e05606ccf2e52e25ef
+mutated blob: df2383a1b8ddb40c129172dd74de19f08caf9056
+test blob: d6819b3df8d951141f65b9d533a7c49aaac61cf5 (frontend/test/map-import-layout.test.ts)
+command: cd frontend && bun run test test/map-import-layout.test.ts -t "tracks the shot bar"
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:117 expect(restored.recorded).toBe(restored.height);
+error: expected 78 to be 98.1875 // Object.is equality
+red test: map recovery footer Chromium > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:117 expect(restored.recorded).toBe(restored.height);
+error: expected 78 to be 98.1875 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 430×400
+assertion: frontend/test/map-import-layout.test.ts:117 expect(restored.recorded).toBe(restored.height);
+error: expected 78 to be 98.1875 // Object.is equality
+red test: map recovery footer WebKit > tracks the shot bar during resize as actions change at 390×390
+assertion: frontend/test/map-import-layout.test.ts:117 expect(restored.recorded).toBe(restored.height);
+error: expected 78 to be 98.1875 // Object.is equality
+red: exit 1, 4 failed, 6 unselected
+green after restore: exit 0, 4 passed, 6 unselected
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 55f57eef3fb6b18bf07410e05606ccf2e52e25ef..df2383a1b8ddb40c129172dd74de19f08caf9056 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -321,5 +321,5 @@ function syncFooterClearance(pane: HTMLElement): void {
+     ? boxOf(document.getElementById('shotlist-bar')) : emptyBox();
+   // Recovery actions can change the bar's padding before its resize observer runs.
+-  if (shotList.h) recordShotlistHeight(shotList.h);
++  if (shotList.h && (!document.body.style.getPropertyValue('--recovery-shotlist-height') || shotList.h < parseFloat(document.body.style.getPropertyValue('--recovery-shotlist-height')))) recordShotlistHeight(shotList.h);
+   const bannerBox = boxOf(banner);
+   if (banner && bannerBox.h) {
