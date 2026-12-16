@@ -317,6 +317,10 @@ function syncFooterClearance(pane: HTMLElement): void {
   const applied = (name: string): number => writtenPx.get(name) ?? wholePx(Number.parseFloat(document.body.style.getPropertyValue(name)) || 0);
   const banner = document.getElementById('status-banner');
   const toggle = document.getElementById('map-chrome-toggle');
+  const shotList = document.body.classList.contains('shotlist-bar-visible')
+    ? boxOf(document.getElementById('shotlist-bar')) : emptyBox();
+  // Recovery actions can change the bar's padding before its resize observer runs.
+  if (shotList.h) recordShotlistHeight(shotList.h);
   const bannerBox = boxOf(banner);
   if (banner && bannerBox.h) {
     const used = Number.parseFloat(getComputedStyle(banner).bottom) || 0;
@@ -328,8 +332,6 @@ function syncFooterClearance(pane: HTMLElement): void {
   }
   staleSkips = 0;
   const bottomInset = insetPx('bottom');
-  const shotList = document.body.classList.contains('shotlist-bar-visible')
-    ? boxOf(document.getElementById('shotlist-bar')) : emptyBox();
   set('--map-banner-bottom', Math.max(bottomInset, shotList.h));
   const footer = boxOf(banner);
   const floor = Math.min(footer.h ? footer.y : window.innerHeight - bottomInset, shotList.h ? shotList.y : window.innerHeight);
@@ -408,8 +410,16 @@ function ensureInsetProbe(): HTMLElement {
   return probe;
 }
 
+function recordShotlistHeight(height: number): void {
+  const style = document.body.style;
+  const value = `${height}px`;
+  if (style.getPropertyValue('--recovery-shotlist-height') !== value) {
+    style.setProperty('--recovery-shotlist-height', value);
+  }
+}
+
 export function updateShotlistBarHeight(bar: Element): void {
-  document.body.style.setProperty('--recovery-shotlist-height', `${bar.getBoundingClientRect().height}px`);
+  recordShotlistHeight(bar.getBoundingClientRect().height);
 }
 
 export function bindMapChrome(): () => void {

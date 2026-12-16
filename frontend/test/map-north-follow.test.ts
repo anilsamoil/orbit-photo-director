@@ -43,6 +43,7 @@ type MapHandle = {
   getLayer(id: string): unknown;
   getCanvas(): { width: number; height: number };
   getBearing(): number;
+  redraw(): void;
   isMoving(): boolean;
   setCenter(center: [number, number]): unknown;
   jumpTo(camera: { bearing: number }): void;
@@ -143,7 +144,7 @@ async function commitRightDrag(page: Page, x: number, y: number): Promise<void> 
     return !!map?.getSource('iss-track') && !!map.getLayer('iss-track-layer') && !!canvas && canvas.width > 0 && canvas.height > 0;
   });
   await page.evaluate(({ x: px, y: py }) => {
-    const map = (window as unknown as { __opdMap: MapHandle & { redraw(): void } }).__opdMap;
+    const map = (window as unknown as { __opdMap: MapHandle }).__opdMap;
     const canvas = map.getCanvas() as unknown as HTMLCanvasElement;
     const fire = (type: string, clientX: number, buttons: number): void => {
       canvas.dispatchEvent(new MouseEvent(type, {
@@ -194,6 +195,11 @@ function fastestDegPerMs(samples: { bearing: number; at: number }[]): number {
     rate = Math.max(rate, Math.abs(samples[i]!.bearing - samples[i - 1]!.bearing) / dt);
   }
   return rate;
+}
+
+function hasIntermediateBearing(samples: { bearing: number }[]): boolean {
+  const first = Math.abs(samples[0]?.bearing ?? 0);
+  return samples.some(({ bearing }) => Math.abs(bearing) > 0.01 && Math.abs(bearing) < first);
 }
 
 function snappedNorth(samples: number[]): boolean {
@@ -247,6 +253,8 @@ for (const engine of [
               const samples: { bearing: number; at: number }[] = [];
               map.__samples = samples as unknown as number[];
               map.on('move', () => { samples.push({ bearing: map.getBearing(), at: performance.now() }); });
+              // Render the first queued ease frame before another task can delay it.
+              map.redraw();
             }, 500);
           }
           return result;
@@ -279,6 +287,7 @@ for (const engine of [
       const pressed = await page.locator('#toggle-follow-iss').getAttribute('aria-pressed');
       const rate = fastestDegPerMs(end.samples);
       expect(Math.abs(end.samples[0]?.bearing ?? 0), `first ${end.samples[0]?.bearing}`).toBeGreaterThan(20);
+      expect(hasIntermediateBearing(end.samples)).toBe(true);
       expect(Math.abs(end.bearing), `end ${end.bearing} rate ${rate}`).toBeLessThan(0.01);
       expect(end.moving).toBe(false);
       expect(rate, `rate ${rate} over ${end.samples.length} moves`).toBeLessThan(0.5);
@@ -364,7 +373,7 @@ for (const engine of [
   }, 600_000);
 
   it('keeps a smooth north retarget when a follow tick lands inside it', async () => {
-    const reps: { end: number; moving: boolean; rate: number; pressed: string | null; first: number; error?: string }[] = [];
+    const reps: { end: number; moving: boolean; rate: number; pressed: string | null; first: number; progressed: boolean; error?: string }[] = [];
     let attempts = 0;
     while (reps.filter((rep) => !rep.error).length < 20 && attempts < 26) {
     attempts += 1;
@@ -394,6 +403,8 @@ for (const engine of [
                 const samples: { bearing: number; at: number }[] = [];
                 map.__samples = samples as unknown as number[];
                 map.on('move', () => { samples.push({ bearing: map.getBearing(), at: performance.now() }); });
+                // Render the first queued ease frame before another task can delay it.
+                map.redraw();
               }, 500);
             }
             return result;
@@ -422,15 +433,16 @@ for (const engine of [
           rate: fastestDegPerMs(end.samples),
           pressed,
           first: end.samples[0]?.bearing ?? 0,
+          progressed: hasIntermediateBearing(end.samples),
         });
       } catch (error) {
-        reps.push({ end: Number.NaN, moving: true, rate: 99, pressed: null, first: 0, error: String(error) });
+        reps.push({ end: Number.NaN, moving: true, rate: 99, pressed: null, first: 0, progressed: false, error: String(error) });
       } finally {
         await page.close();
       }
     }
     const finished = reps.filter((rep) => !rep.error);
-    const pass = finished.filter((rep) => Math.abs(rep.first) > 20 && Math.abs(rep.end) < 0.01 && !rep.moving && rep.rate < 1 && rep.pressed === 'true').length;
+    const pass = finished.filter((rep) => Math.abs(rep.first) > 20 && rep.progressed && Math.abs(rep.end) < 0.01 && !rep.moving && rep.rate < 1 && rep.pressed === 'true').length;
     console.log(`NORTH_RETARGET_REPS ${engine.name} ${pass}/${finished.length} attempts ${attempts} ${JSON.stringify(reps)}`);
     expect(pass, JSON.stringify(reps, null, 2)).toBe(20);
   }, 700_000);
