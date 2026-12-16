@@ -1,3 +1,4 @@
+import { hostKind, productEnabled } from '../../../host/catalogue';
 import { fetchGeoIR } from '../../../host/geo-ir';
 import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
@@ -87,7 +88,7 @@ function runOf(source: GeoIRSource): IrRun {
 }
 
 function isActive(source: GeoIRSource): boolean {
-  return ir.activeIds.includes(source.id);
+  return ir.activeIds.includes(source.id) && productEnabled(source.layer, hostKind());
 }
 
 function clearHoldTimer(source: GeoIRSource): void {

@@ -13,7 +13,7 @@ import {
   readFor,
   writeFor,
 } from './outbox-store';
-import { clearSnapshot, readSnapshot, writeSnapshot } from './snapshot-store';
+import { clearSnapshot, readIosPool, readSnapshot, saveIosPool, writeSnapshot } from './snapshot-store';
 import { classifyRequest } from './routes';
 import { catalogueTileUrl } from './tiles';
 import type { Host, TileLayerId } from './types';
@@ -139,6 +139,8 @@ export function createBrowserHost(fetchImpl?: typeof fetch): Host {
       read: () => readSnapshot(),
       write: (snapshot) => writeSnapshot(snapshot),
       clear: () => clearSnapshot(),
+      readIosPool,
+      writeIosPool: saveIosPool,
     },
     outbox: {
       enqueue(payload: CalibPayload): Promise<void> {

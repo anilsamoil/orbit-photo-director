@@ -1,5 +1,5 @@
 import type { CalibPayload } from '../types';
-import type { Snapshot } from './snapshot-store';
+import type { IosPoolRecord, Snapshot } from './snapshot-store';
 
 export type HostKind = 'browser' | 'ios';
 
@@ -46,7 +46,13 @@ export interface Host {
   online(): boolean;
   probe(): Promise<boolean>;
   on(event: HostEvent, cb: () => void): () => void;
-  snapshot: { read(): Snapshot | null; write(s: Snapshot): boolean; clear(): void };
+  snapshot: {
+    read(): Snapshot | null;
+    write(s: Snapshot): boolean;
+    clear(): void;
+    readIosPool(): IosPoolRecord | null;
+    writeIosPool(record: IosPoolRecord): boolean;
+  };
   outbox: {
     enqueue(p: CalibPayload): Promise<void>;
     submit(payload: CalibPayload, baseUrl?: string): Promise<{ ok: true } | { ok: false; reason: string }>;

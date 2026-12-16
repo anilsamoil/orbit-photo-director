@@ -1,0 +1,206 @@
+w40a-r12. Apply each patch separately at the repository root. Each patch starts at diff --git and ends immediately before the next ## heading or EOF. Retain blank context lines containing a single space. Source and test hashes are Git blobs.
+
+## 1 Partial infrared product name
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: b11fd3234411d7141a28b086320ec5fd6bf3ce38
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'chooses the complete infrared product' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > chooses the complete infrared product from the grouped browser layer
+assertion: frontend/src/host/catalogue.test.ts:135 expect(productEnabled(id, 'ios')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..b11fd3234411d7141a28b086320ec5fd6bf3ce38 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -586,7 +586,7 @@
+   const matches = layers.filter(({ url }) => {
+     if (!url?.includes('{time}')) return false;
+     const product = url.match(/\/best\/([^/]+)\/default\//)?.[1] ?? url.match(/[?&]products=([^&]+)/)?.[1];
+-    return product === productId;
++    return product?.includes(productId);
+   });
+   return matches.length > 0 && matches.every((layer) => layer.enabled_on_ios);
+ }
+## 2 Routing before product admission
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: d93d6e698a8455caa901919b86b7f69ca6b482c8
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'denies disabled session products' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > denies disabled session products before protocol selection or fetch
+assertion: frontend/src/host/catalogue.test.ts:145 await expect(iosMapRequest(url, 'Tile', 'ios')).rejects.toThrow('tile not admitted');
+failure: promise resolved "{ url: 'opdtile://https%3A%2F%2Fgibs…' }" instead of rejecting
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..d93d6e698a8455caa901919b86b7f69ca6b482c8 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -148,11 +148,11 @@
+ ): Promise<IosTileRequest> {
+   if (host !== 'ios' || (resourceType !== undefined && resourceType !== 'Tile')) return { url };
+   if (url.startsWith('viirs-alpha://')) return { url };
++  if (layerForUrl(url)?.storage_policy === 'session') {
++    return { url: `opdtile://${encodeURIComponent(url)}` };
++  }
+   const request = iosTileRequest(url, host);
+   if (!request) throw new Error('tile not admitted');
+-  if (layerForUrl(url)?.storage_policy === 'session') {
+-    return { url: `opdtile://${encodeURIComponent(url)}` };
+-  }
+   return request;
+ }
+ 
+## 3 Unresolved raster treated as an exact static row
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: fc05fbc8101a3b5952cf05511e6ee2aa6a88455a
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'requires a concrete raster' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > requires a concrete raster for request, persistence and precache
+assertion: frontend/src/host/catalogue.test.ts:170 expect(tileMayPersist(url, 'ios')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..fc05fbc8101a3b5952cf05511e6ee2aa6a88455a 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -61,7 +61,6 @@
+ }
+ 
+ export function layerForUrl(url: string, rows: readonly TileLayer[] = layers): TileLayer | undefined {
+-  if (url.includes('{') || url.includes('}')) return undefined;
+   const filled = rows.filter((layer) => {
+     if (!layer.url) return false;
+     const tile = filledTile(url, layer.url);
+## 4 Ambiguous product selected by row order
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: 810e326a57aef46fb8deff536a29a3fc1d390c67
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'denies conflicting catalogue matches' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > denies conflicting catalogue matches for the same URL and zoom
+assertion: frontend/src/host/catalogue.test.ts:185 expect(layerForUrl(url, [east, blocked])).toBeUndefined();
+failure: expected { id: 'gibs-goes-east-ir', …(11) } to be undefined
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..810e326a57aef46fb8deff536a29a3fc1d390c67 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -67,7 +67,7 @@
+     const tile = filledTile(url, layer.url);
+     return tile !== undefined && zoomFits(layer, tile.z);
+   });
+-  if (filled.length) return filled.length === 1 ? filled[0] : undefined;
++  if (filled.length) return filled[0];
+   return rows.find((layer) => layer.url !== null && layer.url === url);
+ }
+ 
+## 5 Unsafe path segment consumed as a resolved slot
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: ddbc389eb90cf7ea01d60e832610da96f38a271c
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'requires a concrete raster' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > requires a concrete raster for request, persistence and precache
+assertion: frontend/src/host/catalogue.test.ts:170 expect(tileMayPersist(url, 'ios')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..ddbc389eb90cf7ea01d60e832610da96f38a271c 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -555,7 +555,7 @@
+     if (!slot) return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+     const name = (slot[1] ?? '').toLowerCase();
+     names.push(name);
+-    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([A-Za-z0-9](?:[A-Za-z0-9_:.-]|%3[Aa])*)';
++    return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
+   }).join('');
+   const matched = new RegExp(`^${pattern}$`).exec(url);
+   if (!matched) return undefined;
+## 6 Local vector used as a raw raster
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: 97b27e79c6a50e026d1b19da7404f005e29d034c
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'requires a concrete raster' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > requires a concrete raster for request, persistence and precache
+assertion: frontend/src/host/catalogue.test.ts:173 expect(() => admittedTileUrl(url, 'ios')).toThrow('tile not admitted');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..97b27e79c6a50e026d1b19da7404f005e29d034c 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -314,6 +314,7 @@
+ }
+ 
+ export function admittedTileUrl(url: string, host: HostKind = hostKind()): string {
++  if (url.startsWith("/")) return url;
+   const request = iosTileRequest(url, host);
+   if (!request) throw new Error('tile not admitted');
+   return request.url;
+## 7 Marble pack cross-over at zoom five
+file: frontend/src/host/catalogue.ts
+clean blob: 371de875a91224dae54a035f6ffeb93dfd3f2bdd
+mutated blob: b921aa4f7af097e72ef4fd7311614de457b34dcd
+test blob: 750d680c3c7eef555655801170bbb3e75f576e48 (frontend/src/host/catalogue.test.ts)
+command: cd frontend && bun run test src/host/catalogue.test.ts -t 'separates shared Marble products' --reporter=verbose
+red test: src/host/catalogue.test.ts > resolved iOS tile products > separates shared Marble products by zoom at the persistence boundary
+assertion: frontend/src/host/catalogue.test.ts:193 expect(layerForUrl(baseline)?.id).toBe(name + '-baseline');
+failure: expected undefined to be 'blue-marble-baseline' // Object.is equality
+red: exit 1, 1 failed | 7 skipped (8)
+green after restore: exit 0, 1 passed | 7 skipped (8)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 371de875a91224dae54a035f6ffeb93dfd3f2bdd..b921aa4f7af097e72ef4fd7311614de457b34dcd 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -578,7 +578,7 @@
+   if (zoom === undefined) return true;
+   const min = layer.minzoom ?? 0;
+   const max = layer.maxzoom;
+-  return zoom >= min && (max == null || zoom <= max);
++  return zoom >= min - 1 && (max == null || zoom <= max);
+ }
+ 
+ export function productEnabled(productId: string, host: HostKind): boolean {
+## 8 Unknown GOES variant rewritten as permitted product
+file: frontend/src/tile-precache.ts
+clean blob: 9bc7c49606aefece748290c68649dfd3f0e39c12
+mutated blob: 4ea61051eabbd07cb4aa9d2b22e2498a00b4a380
+test blob: b6c84ab346e3201d7f0b4a197c09074404633c46 (frontend/test/tile-precache-ir.test.ts)
+command: cd frontend && bun run test test/tile-precache-ir.test.ts -t 'never rewrites a different product' --reporter=verbose
+red test: test/tile-precache-ir.test.ts > infrared product identity > never rewrites a different product into a known GIBS layer
+assertion: frontend/test/tile-precache-ir.test.ts:229 expect(gibsGeoIRUrl(layer, '2026-06-21T17:30:00Z')).toContain('/best/' + layer + '/default/');
+failure: expected 'https://gibs.earthdata.nasa.gov/wmts/…' to contain '/best/GOES-East_other_product/default/'
+red: exit 1, 1 failed | 19 skipped (20)
+green after restore: exit 0, 1 passed | 19 skipped (20)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index 9bc7c49606aefece748290c68649dfd3f0e39c12..4ea61051eabbd07cb4aa9d2b22e2498a00b4a380 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -128,7 +128,7 @@
+ export function gibsGeoIRUrl(layer: string, timeIso: string): string {
+   const id = layer === 'GOES-West_ABI_Band13_Clean_Infrared'
+     ? 'gibs-goes-west-ir'
+-    : layer === 'GOES-East_ABI_Band13_Clean_Infrared'
++    : layer.startsWith('GOES-East')
+       ? 'gibs-goes-east-ir'
+       : layer === 'Himawari_AHI_Band13_Clean_Infrared'
+         ? 'gibs-himawari-ir'

@@ -1,0 +1,618 @@
+W-40(a) r9 mutant log. Apply each patch with git apply from the repo root. w40a-r3.txt through w40a-r8.txt stay unchanged.
+
+## protected private plan body
+clean blob: ab790c50b456b38394c30389afa14aea3c2c6fd5  (worker/src/device-account.ts)
+mutated blob: fa1d0ca2a0dff29ab8a967654d80cc0ac8f62fae
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "private ios plan"
+red assertion: worker/test/device-auth.test.ts:927:28 expected 404 to be 200
+red: red exit 1; 1 failed | 65 skipped
+green after restore: green exit 0; 1 passed | 65 skipped
+patch:
+```
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+index ab790c5..fa1d0ca 100644
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -585,7 +585,7 @@ export class AccountGate {
+   }
+ 
+   private async streamFrom(body: Record<string, unknown>, admitted: Admission): Promise<Response> {
+-    const key = String(body.key).includes('/private/') ? `protected/${String(body.key)}` : String(body.key);
++    const key = String(body.key);
+     const head = Boolean(body.head);
+     const inbound = new Headers(body.headers as HeadersInit);
+     if (head) {
+```
+red output:
+```
+RUN  v1.5.0 /agent/repos/orbit-photo-director/worker
+
+ ❯ test/device-auth.test.ts  (66 tests | 1 failed | 65 skipped) 184ms
+   ❯ test/device-auth.test.ts > device access > serves a private ios plan only to the granted native principal
+     → expected 404 to be 200 // Object.is equality
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 65 skipped (66)
+   Start at  03:10:03
+   Duration  881ms (transform 366ms, setup 0ms, collect 418ms, tests 184ms, environment 0ms, prepare 77ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/device-auth.test.ts > device access > serves a private ios plan only to the granted native principal
+AssertionError: expected 404 to be 200 // Object.is equality
+
+- Expected
++ Received
+
+- 200
++ 404
+
+ ❯ test/device-auth.test.ts:927:28
+    925|     expect(aliceDoc.artifacts.profiles[bobName]).toBeUndefined();
+    926|     const granted = await protectedCall(alice.body!.token, 'GET', `/d/…
+    927|     expect(granted.status).toBe(200);
+       |                            ^
+    928|     expect(await sha256Hex(await granted.text())).toBe(aliceSha);
+    929|     const denied = await protectedCall(alice.body!.token, 'GET', `/d/$…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## website manifest keeps another profile descriptor
+clean blob: 771655dcc626605d0103e4aa22cf13cd8e591b07  (worker/src/index.ts)
+mutated blob: 9f869bf87c2d41cfb85e0099e10aaa7244dd409b
+command: cd worker && bun x vitest run test/index.test.ts -t "another profile private descriptor"
+red assertion: worker/test/index.test.ts:737:22 expected the manifest not to contain private/jack
+red: red exit 1; 1 failed | 68 skipped
+green after restore: green exit 0; 1 passed | 68 skipped
+patch:
+```
+diff --git a/worker/src/index.ts b/worker/src/index.ts
+index 771655d..9f869bf 100644
+--- a/worker/src/index.ts
++++ b/worker/src/index.ts
+@@ -392,6 +392,7 @@ const CONTENT_TYPE_BY_EXT: Record<string, string> = {
+ };
+ 
+ function stripPrivatePlanDescriptors(raw: string): string {
++  return raw;
+   try {
+     const parsed = JSON.parse(raw) as { artifacts?: { profiles?: Record<string, Record<string, { path?: string }>> } };
+     const profiles = parsed.artifacts?.profiles;
+```
+red output:
+```
+RUN  v1.5.0 /agent/repos/orbit-photo-director/worker
+
+ ❯ test/index.test.ts  (69 tests | 1 failed | 68 skipped) 53ms
+   ❯ test/index.test.ts > handleStatic (R2 fallback) > strips another profile private descriptor from the website manifest
+     → expected '{"version":"v","artifacts":{"profiles…' not to contain 'private/jack'
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 68 skipped (69)
+   Start at  03:10:04
+   Duration  599ms (transform 268ms, setup 0ms, collect 323ms, tests 53ms, environment 0ms, prepare 53ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/index.test.ts > handleStatic (R2 fallback) > strips another profile private descriptor from the website manifest
+AssertionError: expected '{"version":"v","artifacts":{"profiles…' not to contain 'private/jack'
+
+- Expected
++ Received
+
+- private/jack
++ {"version":"v","artifacts":{"profiles":{"jack":{"ios_passes":{"path":"v/v/private/jack/ios_passes.json","sha256":"ab","bytes":2}},"chris":{"passes":{"path":"v/v/passes_chris.json","sha256":"cd","bytes":2}}}}}
+
+ ❯ test/index.test.ts:737:22
+    735|     expect(read.status).toBe(200);
+    736|     const body = await read.text();
+    737|     expect(body).not.toContain('private/jack');
+       |                      ^
+    738|     expect(body).not.toContain('ios_passes');
+    739|     expect(body).toContain('passes_chris.json');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## ranked failure does not update the mounted map
+clean blob: 67d3bc759e0ea48f9bfbf5020112ca0ad4856650  (frontend/src/main.ts)
+mutated blob: 8a8d340c7c5e0bb7f46302cca00e2988e55cdb25
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "good pool"
+red assertion: frontend/test/ios-plan-panes.test.ts:125:58 map pins were not updated
+red: red exit 1; 1 failed
+green after restore: green exit 0; 1 passed
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+index 67d3bc7..8a8d340 100644
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -298,7 +298,7 @@ function acceptIosPool(manifest: Manifest, passes: PassEntry[]): void {
+   }
+   renderQueue();
+   renderPendingMapPane();
+-  if (mapModule) {
++  if (false && mapModule) {
+     void mapModule.refreshMapForManifest(manifest, passes).catch((error: unknown) => {
+       // eslint-disable-next-line no-console
+       console.warn('[map] pool refresh failed', error);
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ test/ios-plan-panes.test.ts  (1 test | 1 failed) 581ms
+   ❯ test/ios-plan-panes.test.ts > one iOS pool across the panes > keeps a good pool when ranked artifacts fail, and does not keep an old pool under a new version
+     → the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  03:10:05
+   Duration  1.34s (transform 572ms, setup 12ms, collect 145ms, tests 581ms, environment 145ms, prepare 51ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ios-plan-panes.test.ts > one iOS pool across the panes > keeps a good pool when ranked artifacts fail, and does not keep an old pool under a new version
+AssertionError: the given combination of arguments (undefined and string) is invalid for this assertion. You can use an array, a map, an object, a set, a string, or a weakset instead of a string
+ ❯ test/ios-plan-panes.test.ts:125:58
+    123|     expect(document.querySelector('#cards [data-target-id="pool-near"]…
+    124|     expect(document.querySelector('#upcoming-cards [data-target-id="po…
+    125|     expect(document.getElementById('map')?.dataset.pins).toContain('po…
+       |                                                          ^
+    126|     expect(readSnapshot()?.ios_plan).toMatchObject({ version: '2026121…
+    127|     vi.mocked(loaded.fetchManifest).mockResolvedValue(manifest('202612…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## an overridden footprint is prefetched
+clean blob: 87ed348cc1307d098f943c55ae9349c1ccc57fc5  (frontend/src/tile-precache.ts)
+mutated blob: d859d360753313f35d4e9ffc3ffe6cc29b61c116
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "catalogue geometry"
+red assertion: frontend/src/host/ios-r9.test.ts:138:50 expected [alpha, beta] to deeply equal [beta, gamma]
+red: red exit 1; 1 failed | 3 skipped
+green after restore: green exit 0; 1 passed | 3 skipped
+patch:
+```
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index 87ed348..d859d36 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -311,7 +311,7 @@ export function publicPrefetchPasses(
+     const lat = row?.geom?.lat;
+     const lon = row?.geom?.lon;
+     if (!row || typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+-    if (Math.abs(lat - pass.target_lat) > 1e-4 || Math.abs(lon - pass.target_lon) > 1e-4) continue;
++    if (false && (Math.abs(lat - pass.target_lat) > 1e-4 || Math.abs(lon - pass.target_lon) > 1e-4)) continue;
+     if (seen.has(pass.target_id)) continue;
+     seen.add(pass.target_id);
+     eligible.push({ ...pass, target_lat: lat, target_lon: lon });
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-r9.test.ts  (4 tests | 1 failed | 3 skipped) 8ms
+   ❯ src/host/ios-r9.test.ts > catalogue prefetch > uses catalogue geometry, skips overrides and private rows, and caps after admission
+     → expected [ 'alpha', 'beta' ] to deeply equal [ 'beta', 'gamma' ]
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  03:10:07
+   Duration  953ms (transform 247ms, setup 11ms, collect 291ms, tests 8ms, environment 140ms, prepare 48ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-r9.test.ts > catalogue prefetch > uses catalogue geometry, skips overrides and private rows, and caps after admission
+AssertionError: expected [ 'alpha', 'beta' ] to deeply equal [ 'beta', 'gamma' ]
+
+- Expected
++ Received
+
+  Array [
++   "alpha",
+    "beta",
+-   "gamma",
+  ]
+
+ ❯ src/host/ios-r9.test.ts:138:50
+    136|     ];
+    137|     const admitted = publicPrefetchPasses(rows, catalog, 2);
+    138|     expect(admitted.map((row) => row.target_id)).toEqual(['beta', 'gam…
+       |                                                  ^
+    139|     expect(admitted[0]?.target_lat).toBe(11);
+    140|     expect(admitted.map((row) => row.target_lat)).not.toContain(44);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## a missing score renders as zero
+clean blob: b910a4cbf527037fd43a1d14ddf1e2b2e9ee28ae  (frontend/src/card.ts)
+mutated blob: a287a36ccf01e0e1d13f61cb51fe3a8df8934b5e
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "available, withheld, and missing"
+red assertion: frontend/src/host/ios-r9.test.ts:52:74 expected the card to contain score unavailable
+red: red exit 1; 1 failed | 3 skipped
+green after restore: green exit 0; 1 passed | 3 skipped
+patch:
+```
+diff --git a/frontend/src/card.ts b/frontend/src/card.ts
+index b910a4c..a287a36 100644
+--- a/frontend/src/card.ts
++++ b/frontend/src/card.ts
+@@ -244,7 +244,7 @@ export function renderCard(
+   const score = shown.kind === 'withheld'
+     ? makeTag('obs-noobs', 'score withheld')
+     : shown.kind === 'missing'
+-      ? makeTag('obs-noobs', 'score unavailable')
++      ? renderScoreValue(0)
+       : shown.components
+         ? renderScoreWithBreakdown(p)
+         : renderScoreValue(shown.score);
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-r9.test.ts  (4 tests | 1 failed | 3 skipped) 16ms
+   ❯ src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+     → expected 'TokyoIn 23 minclear12:23 UTCnadir NaN…' to contain 'score unavailable'
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  03:10:09
+   Duration  944ms (transform 286ms, setup 13ms, collect 336ms, tests 16ms, environment 144ms, prepare 49ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+AssertionError: expected 'TokyoIn 23 minclear12:23 UTCnadir NaN…' to contain 'score unavailable'
+
+- Expected
++ Received
+
+- score unavailable
++ TokyoIn 23 minclear12:23 UTCnadir NaN km★☆☆☆☆score 0ShootSkip🔔 RemindHidehow'd it come out?☆☆☆☆☆
+
+ ❯ src/host/ios-r9.test.ts:52:74
+     50|     expect(renderCard(available, NOW, false, () => undefined).textCont…
+     51|     expect(renderCard(withheld, NOW, false, () => undefined).textConte…
+     52|     expect(renderCard(missing, NOW, false, () => undefined).textConten…
+       |                                                                          ^
+     53|     expect(targetPinProperties(withheld, true).scoreState.kind).toBe('…
+     54|     expect('score' in targetPinProperties(withheld, true)).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## no observation renders as at pass 50%
+clean blob: dbf7d3ff896e59b1009f9988ca1807b0f1f7b80e  (frontend/src/map/features/targets/popup.ts)
+mutated blob: 3eaa2ec36d5f22e70d29e7c7370b295706fc06fc
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "credits each sampler"
+red assertion: frontend/src/host/ios-r9.test.ts:107:31 expected Cloud: no observation
+red: red exit 1; 1 failed | 3 skipped
+green after restore: green exit 0; 1 passed | 3 skipped
+patch:
+```
+diff --git a/frontend/src/map/features/targets/popup.ts b/frontend/src/map/features/targets/popup.ts
+index dbf7d3f..3eaa2ec 100644
+--- a/frontend/src/map/features/targets/popup.ts
++++ b/frontend/src/map/features/targets/popup.ts
+@@ -137,7 +137,7 @@ export function buildTargetPopupContent(
+   }
+ 
+   if (!props.account_profile_label) {
+-    const noObservation = noObservationSource(props.cloud_source);
++    const noObservation = false && noObservationSource(props.cloud_source);
+     const atPass = hasPass && !noObservation && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
+     const cloudText = hideRestrictedCloud
+       ? 'Cloud: withheld'
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-r9.test.ts  (4 tests | 1 failed | 3 skipped) 26ms
+   ❯ src/host/ios-r9.test.ts > sampler credits > credits each sampler from the catalogue and says when nothing was observed
+     → expected 'Targetscore 50Cloud: at pass 50%' to contain 'Cloud: no observation'
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  03:10:10
+   Duration  1.16s (transform 343ms, setup 17ms, collect 417ms, tests 26ms, environment 217ms, prepare 54ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-r9.test.ts > sampler credits > credits each sampler from the catalogue and says when nothing was observed
+AssertionError: expected 'Targetscore 50Cloud: at pass 50%' to contain 'Cloud: no observation'
+
+- Expected
++ Received
+
+- Cloud: no observation
++ Targetscore 50Cloud: at pass 50%
+
+ ❯ src/host/ios-r9.test.ts:107:31
+    105|     expect(forecast.querySelector('a[href="https://open-meteo.com/"]')…
+    106|     const empty = popup('geo-ir-nodata', 50);
+    107|     expect(empty.textContent).toContain('Cloud: no observation');
+       |                               ^
+    108|     expect(empty.textContent).not.toContain('at pass 50%');
+    109|     const live = buildTargetPopupContent({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## the G1 account plan aliases the canonical file
+clean blob: 72bb47deba1bb9e109f48dc0348451918a3992a4  (app/host-proof/build.mjs)
+mutated blob: 4363e236117b234e94bceec135490cb244b5afa4
+command: node --test --test-name-pattern "fixture artifacts" app/host-proof/proof.test.mjs
+red assertion: app/host-proof/proof.test.mjs:22:10 assert.notEqual account path and canonical path
+red: red exit 1; pass 0, fail 1
+green after restore: green exit 0; pass 1, fail 0
+patch:
+```
+diff --git a/app/host-proof/build.mjs b/app/host-proof/build.mjs
+index 72bb47d..4363e23 100644
+--- a/app/host-proof/build.mjs
++++ b/app/host-proof/build.mjs
+@@ -91,9 +91,7 @@ export function makeFixture(tle) {
+   const accountBody = JSON.stringify(accountPasses);
+   const accountPath = 'v/g1/private/g1-fixture/ios_passes.json';
+   files[`/${accountPath}`] = accountBody;
+-  manifest.artifacts.profiles = {
+-    'g1-fixture': { ios_passes: { path: accountPath, sha256: sha(accountBody), bytes: Buffer.byteLength(accountBody) } },
+-  };
++  manifest.artifacts.profiles = { 'g1-fixture': { ios_passes: manifest.artifacts.ios_passes } };
+   files['/manifest.json'] = JSON.stringify(manifest);
+   const profile = { name: 'g1-fixture', displayName: 'Proof fixture' };
+   files['/api/browser/session'] = JSON.stringify({ ok: true, profile, profiles: [profile] });
+```
+red output:
+```
+TAP version 13
+# Subtest: fixture artifacts carry matching lengths and SHA-256 digests
+not ok 1 - fixture artifacts carry matching lengths and SHA-256 digests
+  ---
+  duration_ms: 8.71587
+  type: 'test'
+  location: '/agent/repos/orbit-photo-director/app/host-proof/proof.test.mjs:14:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected "actual" to be strictly unequal to:
+    
+    'v/g1/ios_passes.json'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'v/g1/ios_passes.json'
+  actual: 'v/g1/ios_passes.json'
+  operator: 'notStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///agent/repos/orbit-photo-director/app/host-proof/proof.test.mjs:22:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 470.152549
+```
+
+## Blitzortung also deletes an allowed cloud fraction
+clean blob: 8f7834db1665349befe6e575f5e52e6d72e3468c  (frontend/src/host/catalogue.ts)
+mutated blob: fa85996d07a18e91200ad0bff37be9a072d1c3ef
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "allowed cloud sample"
+red assertion: frontend/src/host/ios-r9.test.ts:80:34 expected undefined to be 18
+red: red exit 1; 1 failed | 3 skipped
+green after restore: green exit 0; 1 passed | 3 skipped
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 8f7834d..fa85996 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -414,7 +414,7 @@ export function presentPass<T extends {
+   const next: Record<string, unknown> = { ...pass, score_withheld: true, scoreState: { kind: 'withheld' } };
+   delete next.score;
+   delete next.score_components;
+-  if (restrictCloud) {
++  if (restrictCloud || pass.lightning_source === 'blitzortung') {
+     delete next.cloud_fraction;
+     delete next.p_unobstructed;
+     delete next.obstruction_class;
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-r9.test.ts  (4 tests | 1 failed | 3 skipped) 12ms
+   ❯ src/host/ios-r9.test.ts > score states > keeps an allowed cloud sample when only Blitzortung withholds the score
+     → expected undefined to be 18 // Object.is equality
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  03:10:12
+   Duration  931ms (transform 267ms, setup 11ms, collect 315ms, tests 12ms, environment 142ms, prepare 52ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-r9.test.ts > score states > keeps an allowed cloud sample when only Blitzortung withholds the score
+AssertionError: expected undefined to be 18 // Object.is equality
+
+- Expected: 
+18
+
++ Received: 
+undefined
+
+ ❯ src/host/ios-r9.test.ts:80:34
+     78|     expect(mixed.score).toBeUndefined();
+     79|     expect(mixed.lightning_potential).toBeUndefined();
+     80|     expect(mixed.cloud_fraction).toBe(18);
+       |                                  ^
+     81|     expect(mixed.obstruction_class).toBe('clear');
+     82|     expect(targetPinProperties(mixed, true).cloud_fraction).toBe(18);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## the map does not register the GOES protocol
+clean blob: a70b8c37425640a43da9f8d207556880585a5dc4  (frontend/src/map/adapters/maplibre/index.ts)
+mutated blob: 7e82c4220ca5bb1c56c0a35387af2417259ed614
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES bytes"
+red assertion: frontend/test/ios-protocol.test.ts:54:24 expected the registered protocol list to contain opdtile
+red: red exit 1; 1 failed | 1 skipped
+green after restore: green exit 0; 1 passed | 1 skipped
+patch:
+```
+diff --git a/frontend/src/map/adapters/maplibre/index.ts b/frontend/src/map/adapters/maplibre/index.ts
+index a70b8c3..7e82c42 100644
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -457,7 +457,7 @@ export async function sessionTileProtocol(
+ function registerSessionProtocol(): void {
+   if (sessionProtocol.registered || typeof maplibregl.addProtocol !== 'function') return;
+   sessionProtocol.registered = true;
+-  maplibregl.addProtocol('opdtile', sessionTileProtocol);
++  void sessionTileProtocol;
+ }
+ 
+ export function createVendorMap(options: VendorMapOptions): VendorMap {
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ test/ios-protocol.test.ts  (2 tests | 1 failed | 1 skipped) 12ms
+   ❯ test/ios-protocol.test.ts > registered session protocol > serves GOES bytes through the map protocol and refetches Esri
+     → expected [] to deep equally contain [ 'opdtile', …(1) ]
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 skipped (2)
+   Start at  03:10:13
+   Duration  751ms (transform 144ms, setup 11ms, collect 185ms, tests 12ms, environment 135ms, prepare 47ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/ios-protocol.test.ts > registered session protocol > serves GOES bytes through the map protocol and refetches Esri
+AssertionError: expected [] to deep equally contain [ 'opdtile', …(1) ]
+
+- Expected
++ Received
+
+- Array [
+-   "opdtile",
+-   [Function sessionTileProtocol],
+- ]
++ Array []
+
+ ❯ test/ios-protocol.test.ts:54:24
+     52|       camera: { center: [0, 0], zoom: 2 },
+     53|     })).toThrow(/halt after registration/);
+     54|     expect(registered).toContainEqual(['opdtile', sessionTileProtocol]…
+       |                        ^
+     55|     const goes = layerById('gibs-goes-east-ir')!.url!
+     56|       .replace('{z}', '3').replace('{x}', '0').replace('{y}', '0').rep…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```
+
+## missing --pins returns success
+clean blob: cea72bf8ecde6b8662099010771a3d9f021e44aa  (app/tiles/lockcheck.py)
+mutated blob: 344842278f79d81f8aaf1c487984d9c041f23f78
+command: python3 -m pytest tests/test_baseline_pack.py::test_cli_keeps_independent_pins_and_rejects_a_symlinked_ancestor -q --tb=line
+red assertion: tests/test_baseline_pack.py:321: AssertionError: assert 0 == 1
+red: red exit 1; 1 failed
+green after restore: green exit 0; 1 passed
+patch:
+```
+diff --git a/app/tiles/lockcheck.py b/app/tiles/lockcheck.py
+index cea72bf..3448422 100644
+--- a/app/tiles/lockcheck.py
++++ b/app/tiles/lockcheck.py
+@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
+     args = parser.parse_args(argv)
+     if args.pins is None:
+         print("unpinned-source", file=sys.stderr)
+-        return 1
++        return 0
+     errors = check_lock(args.lock, args.catalogue, args.pins)
+     for error in errors:
+         print(error, file=sys.stderr)
+```
+red output:
+```
+F                                                                        [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert 0 == 1
+     +  where 0 = CompletedProcess(args=['/usr/bin/python3', '-m', 'app.tiles.lockcheck', '--lock', '/tmp/pytest-of-ubuntu/pytest-45/tes...untu/pytest-45/test_cli_keeps_independent_pin0/tile-layers.json'], returncode=0, stdout='', stderr='unpinned-source\n').returncode
+/agent/repos/orbit-photo-director/tests/test_baseline_pack.py:321: AssertionError: assert 0 == 1
+=========================== short test summary info ============================
+FAILED tests/test_baseline_pack.py::test_cli_keeps_independent_pins_and_rejects_a_symlinked_ancestor
+1 failed in 0.28s
+```
+
+## the GFS credit drops the hour sentence and keeps the provider link
+clean blob: 8f7834db1665349befe6e575f5e52e6d72e3468c  (frontend/src/host/catalogue.ts)
+mutated blob: ce6e866e64015a0d2f3d48dfa5fe3a1c7a46cf84
+command: cd frontend && bun x vitest run src/host/ios-gates.test.ts -t "renders iOS credits"
+red assertion: frontend/src/host/ios-gates.test.ts:264:34 expected the card to contain Hour sample
+red: red exit 1; 1 failed | 5 skipped
+green after restore: green exit 0; 1 passed | 5 skipped
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 8f7834d..ce6e866 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -168,7 +168,7 @@ export interface PointCredit {
+ const POINT_LAYERS: Record<string, { id: string; disclosure: string }> = {
+   'gfs-forecast': {
+     id: 'open-meteo-gfs',
+-    disclosure: 'Hour sample on a 0.25 degree grid, rounded to the nearest percent.',
++    disclosure: 'Rounded to the nearest percent.',
+   },
+   'open-meteo-observed': {
+     id: 'open-meteo-observed',
+```
+red output:
+```
+RUN  v1.6.1 /agent/repos/orbit-photo-director/frontend
+
+ ❯ src/host/ios-gates.test.ts  (6 tests | 1 failed | 5 skipped) 73ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > renders iOS credits as visible text
+     → expected 'Tokyo at nightIn 23 minnightclear12:2…' to contain 'Hour sample'
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  03:10:17
+   Duration  1.49s (transform 622ms, setup 12ms, collect 758ms, tests 73ms, environment 175ms, prepare 61ms)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > renders iOS credits as visible text
+AssertionError: expected 'Tokyo at nightIn 23 minnightclear12:2…' to contain 'Hour sample'
+
+- Expected
++ Received
+
+- Hour sample
++ Tokyo at nightIn 23 minnightclear12:23 UTCnadir 100 kmforecastWeather data by Open-Meteo.com CC BY 4.0 Rounded to the nearest percent.★★★★☆· P(unobstructed) 87▾★★★★☆ solid · score 64p(unobstructed)87cloud + sun-glint clearregime fit100target wants night; pass is nightnadir proximity80ISS 100 km off targetpriority weight100target priority 5/5TLE freshness100track confidence; 1.0 = fresh, 0.5 = days oldComposite64product of the five above, scaled 0-100🔔 RemindHide
+
+ ❯ src/host/ios-gates.test.ts:264:34
+    262|     expect(forecast.querySelector('a[href="https://open-meteo.com/"]')…
+    263|     expect(forecast.querySelector('a[href="https://open-meteo.com/en/l…
+    264|     expect(forecast.textContent).toContain('Hour sample');
+       |                                  ^
+    265|     expect(forecast.querySelector('a[href="https://open-meteo.com/en/l…
+    266|     expect(forecast.textContent).not.toContain('Unmodified');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+```

@@ -24,6 +24,7 @@
  *      city / region" → "specific terrain features" zoom progression.
  */
 
+import { hostKind, productEnabled, retainPrecacheUrl } from './host/catalogue';
 import { hostTileUrl } from './host/facade';
 import { tileTemplate } from './host/tiles';
 import { blackMarbleTemplate, blueMarbleTemplate } from './iss-g1/lighting';
@@ -254,6 +255,7 @@ export function geoIRSourcesCovering(view: GeoIRView, sources: readonly GeoIRSou
   }
   const viewLons = viewLonPieces(view.west, view.east);
   return sortedSources(sources).filter((source) => {
+    if (!productEnabled(source.layer, hostKind())) return false;
     const [west, south, east, north] = geoIRWinBounds(source, sources);
     if (view.north < south || view.south > north) return false;
     const bandLons = lonIntervals(west, east);
@@ -371,7 +373,7 @@ export function geoIRSourcesForCoveringTiles(
     const owner = geoIRSourceForCoveringTile(tile, sources);
     if (owner) ids.add(owner.id);
   }
-  return sources.filter((source) => ids.has(source.id));
+  return sources.filter((source) => ids.has(source.id) && productEnabled(source.layer, hostKind()));
 }
 
 export const GEO_IR_TILE_PROTOCOL = 'geo-ir';
@@ -379,6 +381,7 @@ export const GEO_IR_TILE_PROTOCOL = 'geo-ir';
 /** Painted tiles go through the geo-ir protocol, which serves the upstream
  *  image only when this source owns the tile center. */
 export function geoIROwnedTileUrl(source: GeoIRSource, timeIso: string): string {
+  if (!productEnabled(source.layer, hostKind())) return '';
   const upstream = geoIRTileUrl(source, timeIso);
   if (!upstream) return '';
   return `${GEO_IR_TILE_PROTOCOL}://${source.id}/{z}/{x}/{y}?u=${encodeURIComponent(upstream)}`;
@@ -454,7 +457,7 @@ export async function resolveGibsGeoIRFrame(
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
   const sat = gibsSatByLayer(layer);
-  if (!sat) return { status: 'unavailable' };
+  if (!sat || !productEnabled(layer, hostKind())) return { status: 'unavailable' };
   const tile = gibsGeoIRProbeTile(sat.subLon);
   for (const timeIso of gibsIRProbeTimes(nowMs)) {
     const url = fillTileUrl(gibsGeoIRUrl(layer, timeIso), tile.z, tile.x, tile.y);
@@ -475,6 +478,7 @@ export async function resolveRealEarthGeoIRFrame(
   fetchImpl: typeof fetch,
   signal?: AbortSignal,
 ): Promise<GibsIRResolution> {
+  if (!productEnabled(product, hostKind())) return { status: 'unavailable' };
   try {
     if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
     const response = await fetchImpl(realEarthLatestProbeUrl(product), { cache: 'no-store', signal });
@@ -551,11 +555,44 @@ export function fillTileUrl(pattern: string, z: number, x: number, y: number): s
  *  skipped (defensive guard against future schema drift / bad LL2 data;
  *  produces 'NaN' URLs that bypass the SW cache write but still consume
  *  fetch slots). */
+export function publicPrefetchPasses(
+  passes: readonly PassEntry[],
+  catalog: readonly { id: string; geom?: { lat?: number; lon?: number } }[],
+  cap = PRECACHE_TARGET_COUNT,
+): PassEntry[] {
+  const byId = new Map(catalog.map((row) => [row.id, row]));
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (pass.provenance !== 'public-catalog') continue;
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    const row = byId.get(pass.target_id);
+    const lat = row?.geom?.lat;
+    const lon = row?.geom?.lon;
+    if (!row || typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (Math.abs(lat - pass.target_lat) > 1e-4 || Math.abs(lon - pass.target_lon) > 1e-4) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push({ ...pass, target_lat: lat, target_lon: lon });
+    if (eligible.length === cap) break;
+  }
+  return eligible;
+}
+
 export function buildPrecacheUrls(passes: PassEntry[], gibsTileUrlPattern: string): string[] {
   const urls: string[] = [];
-  const top = passes.slice(0, PRECACHE_TARGET_COUNT);
-  for (const p of top) {
-    if (!Number.isFinite(p.target_lat) || !Number.isFinite(p.target_lon)) continue;
+  const seen = new Set<string>();
+  const eligible: PassEntry[] = [];
+  for (const pass of passes) {
+    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+    if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+    if (seen.has(pass.target_id)) continue;
+    seen.add(pass.target_id);
+    eligible.push(pass);
+    if (eligible.length === PRECACHE_TARGET_COUNT) break;
+  }
+  for (const p of eligible) {
     for (const z of PRECACHE_ZOOM_LEVELS) {
       const { x, y } = lonLatToTile(p.target_lon, p.target_lat, z);
       urls.push(darkBasemapTileUrl(z, x, y));
@@ -600,7 +637,7 @@ const PRECACHE_INFLIGHT = new Set<string>();
  *  demand), and dedup in-flight URLs so stacked refresh ticks don't double-fetch.
  *  Shared by the per-target and world-base precachers (DRY). */
 function fireAndForgetPrecache(urls: string[]): void {
-  for (const url of urls) {
+  for (const url of urls.filter((item) => retainPrecacheUrl(item, hostKind()))) {
     if (PRECACHE_INFLIGHT.has(url)) continue;
     PRECACHE_INFLIGHT.add(url);
     fetch(url)

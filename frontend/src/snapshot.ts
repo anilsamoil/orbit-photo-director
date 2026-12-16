@@ -1,10 +1,9 @@
 import { installedHost } from './host/facade';
-import { SNAPSHOT_KEY } from './host/snapshot-store';
+import { SNAPSHOT_KEY, type IosPoolRecord, type Snapshot } from './host/snapshot-store';
 
-export type { Snapshot } from './host/snapshot-store';
+export type { IosPoolRecord, Snapshot };
 export { SNAPSHOT_KEY };
-
-import type { Snapshot } from './host/snapshot-store';
+export { IOS_POOL_KEY } from './host/snapshot-store';
 
 export function saveSnapshot(snapshot: Snapshot): boolean {
   return installedHost().snapshot.write(snapshot);
@@ -25,3 +24,20 @@ export function clearSnapshot(): void {
 }
 
 export const _clearSnapshotForTests = clearSnapshot;
+
+export function saveIosPool(record: IosPoolRecord): boolean {
+  return installedHost().snapshot.writeIosPool(record);
+}
+
+export function readIosPool(): IosPoolRecord | null {
+  return installedHost().snapshot.readIosPool();
+}
+
+/** A stored pool is usable only for this account, and only when it is not
+ *  older than the manifest being restored. */
+export function applicableIosPool(manifestVersion: string, account: string, profile = account): IosPoolRecord | null {
+  const pool = readIosPool();
+  if (!pool || pool.account !== account || (pool.profile ?? pool.account) !== profile) return null;
+  if (pool.version < manifestVersion || (!pool.manifest && pool.version !== manifestVersion)) return null;
+  return pool;
+}

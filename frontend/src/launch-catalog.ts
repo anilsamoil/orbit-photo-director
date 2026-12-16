@@ -1,3 +1,4 @@
+import { hostKind } from './host/catalogue';
 import { sameOriginFetch, type StringFetch } from './host/facade';
 import { parseLaunchCatalogPointer, type LaunchCatalog, type LaunchCatalogPointer } from './launch-schema';
 import { launchStore, validateLaunchBytes } from './launch-store';
@@ -62,6 +63,7 @@ export class LaunchCatalogStore {
   }
 
   read(now: number): TierCatalog | null {
+    if (hostKind() === 'ios') return null;
     if (!this.held) return null;
     if (this.seen && !samePointer(this.seen, this.held.pointer)) return null;
     return tiersAt(this.held.catalog, now);
@@ -91,6 +93,7 @@ export class LaunchCatalogStore {
   }
 
   refresh(online = true): Promise<void> {
+    if (hostKind() === 'ios') return Promise.resolve();
     if (!online) {
       this.controller?.abort();
       return Promise.resolve();

@@ -1,0 +1,22 @@
+Apply at the repository root. Reverse before the green run.
+File .cursor/skills/verify-opd/scripts/plan-label-verdict.mjs
+Clean blob 0428958ce47f4777893f33dccaa790f2df1b135e
+Mutated blob 71f90412d238444a8d67d5492327a306e326a303
+Test blob .cursor/skills/verify-opd/scripts/plan-label-verdict.test.mjs 30c779bb8541f8024ecffdc9d05508889c86bf74
+Command node --test '--test-name-pattern=the inset audit uses' .cursor/skills/verify-opd/scripts/plan-label-verdict.test.mjs
+Red test .cursor/skills/verify-opd/scripts/plan-label-verdict.test.mjs > the inset audit uses the browser basemap and reference label templates in their own roles
+Assertion .cursor/skills/verify-opd/scripts/plan-label-verdict.test.mjs:37 assert.deepEqual(style.basemap, [layers.find((layer) => layer.id === 'esri-dark').upstream]);
+Failure ERR_ASSERTION
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/.cursor/skills/verify-opd/scripts/plan-label-verdict.mjs
++++ b/.cursor/skills/verify-opd/scripts/plan-label-verdict.mjs
+@@ -136,7 +136,7 @@
+   } });
+   vm.runInContext(compiled, context, { filename: file });
+   return {
+-    basemap: [...module.exports.trackInsetBasemapTiles()],
++    basemap: [...module.exports.trackInsetLabelTiles()],
+     labels: [...module.exports.trackInsetLabelTiles()],
+     layers: [JSON.parse(JSON.stringify(module.exports.countryLabelLayer()))],
+   };

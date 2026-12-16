@@ -1,0 +1,256 @@
+W-40(a) r3 mutant log. Apply with git apply from the repo root. Each patch is against the clean blob named below.
+
+## missing output ignored
+clean blob: b9df3a8cbcc7fca3c2aadb3d29173dfe8364855e  (app/tiles/lockcheck.py)
+command: python3 -m pytest tests/test_baseline_pack.py::test_lock_rejects_a_missing_output_and_a_bad_source -q --tb=short
+patch:
+```
+diff --git a/app/tiles/lockcheck.py b/app/tiles/lockcheck.py
+index b9df3a8..188b292 100644
+--- a/app/tiles/lockcheck.py
++++ b/app/tiles/lockcheck.py
+@@ -75,7 +75,6 @@ def check_lock(lock_path: Path, catalogue_path: Path | None = None) -> list[str]
+             found.append("esri-forbidden")
+             continue
+         if not path.is_file():
+-            found.append("missing-file")
+             continue
+         blob = path.read_bytes()
+         if hashlib.sha256(blob).hexdigest() != asset["sha256"] or len(blob) != asset["bytes"]:
+```
+red output:
+```
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_____________ test_lock_rejects_a_missing_output_and_a_bad_source ______________
+tests/test_baseline_pack.py:102: in test_lock_rejects_a_missing_output_and_a_bad_source
+    assert check_lock(lock_path) == ["missing-file"]
+E   AssertionError: assert [] == ['missing-file']
+E     
+E     Right contains one more item: 'missing-file'
+E     Use -v to get more diff
+=========================== short test summary info ============================
+FAILED tests/test_baseline_pack.py::test_lock_rejects_a_missing_output_and_a_bad_source
+1 failed in 1.00s
+```
+
+## presentPass returns the raw pass
+clean blob: 58367f8a50d693fc755826d207a301700fc5c546  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "withholds restricted"
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 58367f8..3e1d695 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -146,7 +146,7 @@ export function presentPass<T extends {
+   lightning_potential?: number;
+   flash_rate_per_min?: number;
+ }>(pass: T, host: HostKind): T {
+-  if (host !== 'ios') return pass;
++  if (host !== 'ios' || true) return pass;
+   const next: T = { ...pass };
+   if (restrictedCloudSource(pass.cloud_source)) {
+     delete next.score;
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "withholds restricted"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director-w40/frontend
+
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 6ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+     → expected 91 to be undefined
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > withholds restricted scores and Blitzortung before a view can read them
+AssertionError: expected 91 to be undefined
+ ❯ src/host/ios-gates.test.ts:168:26
+    166|     expect(presentPass(raw, 'browser').lightning_potential).toBe(0.8);
+    167|     const hidden = presentPass(raw, 'ios');
+    168|     expect(hidden.score).toBeUndefined();
+       |                          ^
+    169|     expect(hidden.cloud_fraction).toBeUndefined();
+    170|     expect(hidden.lightning_potential).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  00:02:31
+   Duration  751ms (transform 231ms, setup 9ms, collect 284ms, tests 6ms, environment 110ms, prepare 39ms)
+
+error: script "test" exited with code 1
+```
+
+## zoom match always fails
+clean blob: 58367f8a50d693fc755826d207a301700fc5c546  (frontend/src/host/catalogue.ts)
+command: cd frontend && bun run test -- src/host/catalogue.test.ts -t "bundles the three"
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 58367f8..4df9e23 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -182,7 +182,7 @@ function filledZoom(url: string, template: string): number | undefined {
+     return name === 'z' || name === 'x' || name === 'y' ? '(\\d+)' : '([^/?&#]+)';
+   }).join('');
+   const matched = new RegExp(`^${pattern}(?:$|[.?&#])`).exec(url);
+-  if (!matched) return undefined;
++  if (!matched || true) return undefined;
+   const zoomAt = names.indexOf('z');
+   if (zoomAt < 0) return undefined;
+   return Number(matched[zoomAt + 1]);
+```
+red output:
+```
+$ vitest run src/host/catalogue.test.ts -t "bundles the three"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director-w40/frontend
+
+ ❯ src/host/catalogue.test.ts  (3 tests | 1 failed | 2 skipped) 7ms
+   ❯ src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+     → expected undefined to be 'blue-marble-earth-pack' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/catalogue.test.ts > tile catalogue flags > bundles the three baseline assets and keeps GOES in the session
+AssertionError: expected undefined to be 'blue-marble-earth-pack' // Object.is equality
+
+- Expected: 
+"blue-marble-earth-pack"
+
++ Received: 
+undefined
+
+ ❯ src/host/catalogue.test.ts:85:33
+     83|     const z3 = marble.replace('{z}', '3').replace('{y}', '1').replace(…
+     84|     const otherMatrix = z8.replace('GoogleMapsCompatible_Level8', 'Goo…
+     85|     expect(layerForUrl(z8)?.id).toBe('blue-marble-earth-pack');
+       |                                 ^
+     86|     expect(layerForUrl(z3)?.id).toBe('blue-marble-baseline');
+     87|     expect(layerForUrl(otherMatrix)).toBeUndefined();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  00:02:33
+   Duration  502ms (transform 51ms, setup 10ms, collect 34ms, tests 7ms, environment 107ms, prepare 39ms)
+
+error: script "test" exited with code 1
+```
+
+## LL2 refresh gate forced off
+clean blob: fc3ae456ebcb70fff7b72a425be84c45933cceab  (frontend/src/launch-store.ts)
+command: cd frontend && bun run test -- src/host/ios-gates.test.ts -t "does not fetch or restore LL2"
+patch:
+```
+diff --git a/frontend/src/launch-store.ts b/frontend/src/launch-store.ts
+index fc3ae45..e2086c4 100644
+--- a/frontend/src/launch-store.ts
++++ b/frontend/src/launch-store.ts
+@@ -127,7 +127,7 @@ export class LaunchStore {
+     return this.restored;
+   }
+   refresh(online = true): Promise<void> {
+-    if (hostKind() === 'ios') {
++    if (false && hostKind() === 'ios') {
+       this.publish({ artifact: null, pointer: null, availability: 'unavailable' });
+       return Promise.resolve();
+     }
+```
+red output:
+```
+$ vitest run src/host/ios-gates.test.ts -t "does not fetch or restore LL2"
+
+ RUN  v1.6.1 /agent/repos/orbit-photo-director-w40/frontend
+
+ ❯ src/host/ios-gates.test.ts  (5 tests | 1 failed | 4 skipped) 6ms
+   ❯ src/host/ios-gates.test.ts > iOS consumer gates > does not fetch or restore LL2 on iOS, and still loads it in the browser
+     → expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "/launch/latest.json",
+      Object {
+        "cache": "no-store",
+        "credentials": "same-origin",
+        "redirect": "error",
+        "signal": AbortSignal {
+          "aborted": false,
+          "onabort": null,
+          "reason": null,
+          Symbol(listeners): Object {
+            "bubbling": Map {},
+            "capturing": Map {},
+          },
+          Symbol(listenerOptions): Object {
+            "bubbling": Map {},
+            "capturing": Map {},
+          },
+        },
+      },
+    ]
+
+
+Number of calls: 1
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/host/ios-gates.test.ts > iOS consumer gates > does not fetch or restore LL2 on iOS, and still loads it in the browser
+AssertionError: expected "spy" to not be called at all, but actually been called 1 times
+
+Received: 
+
+  1st spy call:
+
+    Array [
+      "/launch/latest.json",
+      Object {
+        "cache": "no-store",
+        "credentials": "same-origin",
+        "redirect": "error",
+        "signal": AbortSignal {
+          "aborted": false,
+          "onabort": null,
+          "reason": null,
+          Symbol(listeners): Object {
+            "bubbling": Map {},
+            "capturing": Map {},
+          },
+          Symbol(listenerOptions): Object {
+            "bubbling": Map {},
+            "capturing": Map {},
+          },
+        },
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/host/ios-gates.test.ts:141:26
+    139|     const catalog = new LaunchCatalogStore(iosFetch as unknown as type…
+    140|     await catalog.refresh(true);
+    141|     expect(iosFetch).not.toHaveBeenCalled();
+       |                          ^
+    142|     expect(reads.filter((key) => key.startsWith('opd-launch'))).toEqua…
+    143|     expect(store.getState().artifact).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  00:02:34
+   Duration  750ms (transform 234ms, setup 11ms, collect 286ms, tests 6ms, environment 109ms, prepare 39ms)
+
+error: script "test" exited with code 1
+```
+

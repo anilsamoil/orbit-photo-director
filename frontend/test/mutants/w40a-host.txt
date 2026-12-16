@@ -1,0 +1,357 @@
+W-40(a) Host integration. Apply each patch separately at the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve all context lines. The recorded hashes are Git blobs.
+
+## 1 Show disabled GEO IR products in the style
+file: frontend/src/tile-precache.ts
+clean blob: c6a14a3a42c61d4f12b4632577d0ef27ec592bac
+mutated blob: 033e00c9ed3968099bad2bcfcd393922a2daee2b
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'leaves disabled disks empty' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > leaves disabled disks empty and rejects probes and held frames for those products
+assertion: frontend/test/ios-protocol.test.ts:176 expect(Object.keys(style.sources).filter((id) => id.startsWith('geo-ir-'))).toEqual([west.sourceId, east.sourceId]);
+failure: expected [ 'geo-ir-goes-west', …(4) ] to deeply equal [ 'geo-ir-goes-west', …(1) ]
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index c6a14a3a42c61d4f12b4632577d0ef27ec592bac..033e00c9ed3968099bad2bcfcd393922a2daee2b 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -383,3 +383,3 @@
+ export function geoIROwnedTileUrl(source: GeoIRSource, timeIso: string): string {
+-  if (!productEnabled(source.layer, hostKind())) return '';
++  if (!productEnabled(source.layer, 'browser')) return '';
+   const upstream = geoIRTileUrl(source, timeIso);
+## 2 Select a disabled owner for a visible tile
+file: frontend/src/tile-precache.ts
+clean blob: c6a14a3a42c61d4f12b4632577d0ef27ec592bac
+mutated blob: 73404bea2cbce1ade59e8f6f79de30fff5733746
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'leaves disabled disks empty' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > leaves disabled disks empty and rejects probes and held frames for those products
+assertion: frontend/test/ios-protocol.test.ts:185 expect(geoIRSourcesForCoveringTiles([tile])).toEqual([]);
+failure: expected [ { id: 'meteosat-0', …(6) } ] to deeply equal []
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index c6a14a3a42c61d4f12b4632577d0ef27ec592bac..73404bea2cbce1ade59e8f6f79de30fff5733746 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -375,3 +375,3 @@
+   }
+-  return sources.filter((source) => ids.has(source.id) && productEnabled(source.layer, hostKind()));
++  return sources.filter((source) => ids.has(source.id));
+ }
+## 3 Include a disabled source in the view
+file: frontend/src/tile-precache.ts
+clean blob: c6a14a3a42c61d4f12b4632577d0ef27ec592bac
+mutated blob: 53307a9309854042a245d97ec63c345ecfbef7eb
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'leaves disabled disks empty' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > leaves disabled disks empty and rejects probes and held frames for those products
+assertion: frontend/test/ios-protocol.test.ts:179 expect(geoIRSourcesCovering({ west: -179, east: 179, south: -20, north: 20 })).toEqual([west, east]);
+failure: expected [ { id: 'goes-west', …(6) }, …(4) ] to deeply equal [ { id: 'goes-west', …(6) }, …(1) ]
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index c6a14a3a42c61d4f12b4632577d0ef27ec592bac..53307a9309854042a245d97ec63c345ecfbef7eb 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -257,3 +257,3 @@
+   return sortedSources(sources).filter((source) => {
+-    if (!productEnabled(source.layer, hostKind())) return false;
++    if (!productEnabled(source.layer, 'browser')) return false;
+     const [west, south, east, north] = geoIRWinBounds(source, sources);
+## 4 Probe a disabled GIBS layer and reuse a held frame
+file: frontend/src/tile-precache.ts
+clean blob: c6a14a3a42c61d4f12b4632577d0ef27ec592bac
+mutated blob: 5254632f8d13b0a7ec7523239d4a8fec82bdaf84
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'leaves disabled disks empty' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > leaves disabled disks empty and rejects probes and held frames for those products
+assertion: frontend/test/ios-protocol.test.ts:188 expect(await resolve(source.layer, NOW, held, request)).toEqual({ status: 'unavailable' });
+failure: expected { status: 'held', …(2) } to deeply equal { status: 'unavailable' }
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index c6a14a3a42c61d4f12b4632577d0ef27ec592bac..5254632f8d13b0a7ec7523239d4a8fec82bdaf84 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -459,3 +459,3 @@
+   const sat = gibsSatByLayer(layer);
+-  if (!sat || !productEnabled(layer, hostKind())) return { status: 'unavailable' };
++  if (!sat) return { status: 'unavailable' };
+   const tile = gibsGeoIRProbeTile(sat.subLon);
+## 5 Probe disabled RealEarth layers and reuse a held frame
+file: frontend/src/tile-precache.ts
+clean blob: c6a14a3a42c61d4f12b4632577d0ef27ec592bac
+mutated blob: adfdd56b998bffeb8d012b08ba998fbcad09d003
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'leaves disabled disks empty' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > leaves disabled disks empty and rejects probes and held frames for those products
+assertion: frontend/test/ios-protocol.test.ts:188 expect(await resolve(source.layer, NOW, held, request)).toEqual({ status: 'unavailable' });
+failure: expected { status: 'held', …(2) } to deeply equal { status: 'unavailable' }
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+index c6a14a3a42c61d4f12b4632577d0ef27ec592bac..adfdd56b998bffeb8d012b08ba998fbcad09d003 100644
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -480,3 +480,3 @@
+ ): Promise<GibsIRResolution> {
+-  if (!productEnabled(product, hostKind())) return { status: 'unavailable' };
++  if (!productEnabled(product, 'browser')) return { status: 'unavailable' };
+   try {
+## 6 Admit the wrong coordinate or a duplicate probe parameter
+file: frontend/src/host/geo-ir.ts
+clean blob: 9fd60178e19eca3dcd1981a31c3b92a11f1f940e
+mutated blob: 348408fd48a0184cc00810519bd1b49bfca86880
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'accepts only exact GOES probe tiles' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > accepts only exact GOES probe tiles with no-store and the caller signal
+assertion: frontend/test/ios-protocol.test.ts:208 await expect(async () => fetchGeoIR(bad, { cache: 'no-store', signal })).rejects.toThrow();
+failure: promise resolved "Response{ body: null, …(8), …(2) }" instead of rejecting
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/geo-ir.ts b/frontend/src/host/geo-ir.ts
+index 9fd60178e19eca3dcd1981a31c3b92a11f1f940e..348408fd48a0184cc00810519bd1b49bfca86880 100644
+--- a/frontend/src/host/geo-ir.ts
++++ b/frontend/src/host/geo-ir.ts
+@@ -22,3 +22,3 @@
+     const tile = fillTileUrl(gibsGeoIRUrl(source.layer, time), z, x, y);
+-    return url === tile + '?' + GIBS_IR_PROBE_QUERY && iosTileRequest(tile, 'ios') !== null;
++    return url.startsWith(GIBS) && iosTileRequest(tile, 'ios') !== null;
+   });
+## 7 Accept a request without explicit no-store
+file: frontend/src/host/geo-ir.ts
+clean blob: 9fd60178e19eca3dcd1981a31c3b92a11f1f940e
+mutated blob: 88ea323fca49db175500c299ee97c3b035a0061d
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'accepts only exact GOES probe tiles' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > accepts only exact GOES probe tiles with no-store and the caller signal
+assertion: frontend/test/ios-protocol.test.ts:210 await expect(async () => fetchGeoIR(probe, { signal })).rejects.toThrow();
+failure: promise resolved "Response{ body: null, …(8), …(2) }" instead of rejecting
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/geo-ir.ts b/frontend/src/host/geo-ir.ts
+index 9fd60178e19eca3dcd1981a31c3b92a11f1f940e..88ea323fca49db175500c299ee97c3b035a0061d 100644
+--- a/frontend/src/host/geo-ir.ts
++++ b/frontend/src/host/geo-ir.ts
+@@ -32,3 +32,3 @@
+   if (hostKind() === 'ios') {
+-    if (init?.cache !== 'no-store' || !isIosProbe(input)) throw new Error('geo-ir probe not admitted');
++    if (!isIosProbe(input)) throw new Error('geo-ir probe not admitted');
+     return fetch(input, { cache: 'no-store', signal: init.signal });
+## 8 Bypass iOS session admission for owned tiles
+file: frontend/src/host/geo-ir.ts
+clean blob: 9fd60178e19eca3dcd1981a31c3b92a11f1f940e
+mutated blob: 8e66d8491abd4155d438dee8d8f67ffbbf4c6bce
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'loads owned GOES tiles' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > loads owned GOES tiles through the installed protocol and bounded iOS session only
+assertion: frontend/test/ios-protocol.test.ts:237 expect(transport.mock.calls[0]![1]).toEqual({ cache: 'no-store', headers: { 'Cache-Control': 'no-store' }, signal: controller.signal });
+failure: expected { signal: AbortSignal{ …(3), …(2) } } to deeply equal { cache: 'no-store', …(2) }
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/geo-ir.ts b/frontend/src/host/geo-ir.ts
+index 9fd60178e19eca3dcd1981a31c3b92a11f1f940e..8e66d8491abd4155d438dee8d8f67ffbbf4c6bce 100644
+--- a/frontend/src/host/geo-ir.ts
++++ b/frontend/src/host/geo-ir.ts
+@@ -43,3 +43,3 @@
+   }
+-  if (hostKind() !== 'ios') return fetch(input, init);
++  if (input.startsWith(GIBS)) return fetch(input, init);
+   const request = await iosMapRequest(input, 'Tile', 'ios');
+## 9 Keep expired imagery for another millisecond
+file: frontend/src/host/catalogue.ts
+clean blob: 50084e898d2c255862ee84306a9957bd01ebc5e5
+mutated blob: 7a589112af89584d25fa92faeee2e563b5e06a7d
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'loads owned GOES tiles' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > loads owned GOES tiles through the installed protocol and bounded iOS session only
+assertion: frontend/test/ios-protocol.test.ts:246 expect(transport).toHaveBeenCalledTimes(2);
+failure: expected "spy" to be called 2 times, but got 1 times
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 50084e898d2c255862ee84306a9957bd01ebc5e5..7a589112af89584d25fa92faeee2e563b5e06a7d 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -122,3 +122,3 @@
+     const hit = SESSION_TILES.get(url);
+-    if (hit && nowMs - hit.at < SESSION_TILE_MS) {
++    if (hit && nowMs - hit.at <= SESSION_TILE_MS) {
+       SESSION_TILES.delete(url);
+## 10 Allow a ninth tile into the session cache
+file: frontend/src/host/catalogue.ts
+clean blob: 50084e898d2c255862ee84306a9957bd01ebc5e5
+mutated blob: 977ee051bc873af34ea80c8cbac8c373c051d55d
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'loads owned GOES tiles' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > loads owned GOES tiles through the installed protocol and bounded iOS session only
+assertion: frontend/test/ios-protocol.test.ts:249 expect(transport).toHaveBeenCalledTimes(11);
+failure: expected "spy" to be called 11 times, but got 10 times
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 50084e898d2c255862ee84306a9957bd01ebc5e5..977ee051bc873af34ea80c8cbac8c373c051d55d 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -97,3 +97,3 @@
+ const SESSION_TILES = new Map<string, { blob: Blob; at: number }>();
+-const SESSION_TILE_LIMIT = 8;
++const SESSION_TILE_LIMIT = 9;
+ const SESSION_TILE_MS = 30 * 60 * 1000;
+## 11 Admit bytes cancelled during body consumption
+file: frontend/src/host/catalogue.ts
+clean blob: 50084e898d2c255862ee84306a9957bd01ebc5e5
+mutated blob: c2933226056fab66b3228502fabd545ddd532d54
+test blob: 453fef615abf7d292d6997161eaabf7ae5e78905 (frontend/test/ios-protocol.test.ts)
+command: cd frontend && bun run test test/ios-protocol.test.ts -t 'never caches a tile cancelled' --reporter=verbose
+red test: test/ios-protocol.test.ts > iOS GEO IR ownership and transport > never caches a tile cancelled during response body consumption
+assertion: frontend/test/ios-protocol.test.ts:268 await expect(loadIosTile(url, 'ios', transport, NOW, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+failure: promise resolved "Blob{ type: '', …(1) }" instead of rejecting
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+index 50084e898d2c255862ee84306a9957bd01ebc5e5..c2933226056fab66b3228502fabd545ddd532d54 100644
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -132,3 +132,2 @@
+   const blob = await response.blob();
+-  if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+   if (session) {
+## 12 Use the versioned website cache for a profile pool
+file: frontend/src/manifest.ts
+clean blob: 5239506e7cd90fe0db0231c0b4053c2a1ea27879
+mutated blob: 09feed741d987773af18a2cfe68ee0b101bd7774
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'verifies the installed descriptor' --reporter=verbose
+red test: src/host/ios-r8.test.ts > account plan bytes > verifies the installed descriptor for the signed-in account and not another
+assertion: frontend/src/host/ios-r8.test.ts:189 expect(transport.mock.calls[1]?.[1]?.cache).toBe('no-store');
+failure: expected 'force-cache' to be 'no-store' // Object.is equality
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/manifest.ts b/frontend/src/manifest.ts
+index 5239506e7cd90fe0db0231c0b4053c2a1ea27879..09feed741d987773af18a2cfe68ee0b101bd7774 100644
+--- a/frontend/src/manifest.ts
++++ b/frontend/src/manifest.ts
+@@ -151,3 +151,3 @@
+   const mixed = name === 'passes' || name === 'top5' || name === 'top_24h' || name === 'status' || name === 'ios_passes';
+-  const cache = hostKind() === 'ios' && mixed ? 'no-store' : 'force-cache';
++  const cache = hostKind() === 'ios' && mixed ? 'force-cache' : 'force-cache';
+   const resp = await withNetworkTransport(() => hostRequest(url, { cache }));
+## 13 Ignore a digest mismatch on the selected pool
+file: frontend/src/manifest.ts
+clean blob: 5239506e7cd90fe0db0231c0b4053c2a1ea27879
+mutated blob: 230c32854245e1a65d8a0eb2116e653750973b9e
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'verifies the installed descriptor' --reporter=verbose
+red test: src/host/ios-r8.test.ts > account plan bytes > verifies the installed descriptor for the signed-in account and not another
+assertion: frontend/src/host/ios-r8.test.ts:191 await expect(fetchIosPasses(manifest, '', 'g1-fixture')).rejects.toThrow(/sha256 mismatch/);
+failure: promise resolved "[ { …(8) }, …(1) ]" instead of rejecting
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/manifest.ts b/frontend/src/manifest.ts
+index 5239506e7cd90fe0db0231c0b4053c2a1ea27879..230c32854245e1a65d8a0eb2116e653750973b9e 100644
+--- a/frontend/src/manifest.ts
++++ b/frontend/src/manifest.ts
+@@ -177,3 +177,3 @@
+     const actual = hexDigest(actualBuf);
+-    if (actual !== expected) {
++    if (name !== 'ios_passes' && actual !== expected) {
+       throw new Error(
+## 14 Allow an account to inherit the previous profile pool
+file: frontend/src/snapshot.ts
+clean blob: f7a1dc616cb21fd6bb2af73a9834fdd9d0d0699f
+mutated blob: 9f4d6fc46f1a678b3a73383101326a4faf2c730f
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'moves a verified account off the legacy key' --reporter=verbose
+red test: src/host/ios-r8.test.ts > snapshot account migration > moves a verified account off the legacy key and drops the source when the rewrite fails
+assertion: frontend/src/host/ios-r8.test.ts:262 expect(applicableIosPool(pool.version, pool.account, 'other')).toBeNull();
+failure: expected { version: '20241017T120000Z', …(3) } to be null
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/snapshot.ts b/frontend/src/snapshot.ts
+index f7a1dc616cb21fd6bb2af73a9834fdd9d0d0699f..9f4d6fc46f1a678b3a73383101326a4faf2c730f 100644
+--- a/frontend/src/snapshot.ts
++++ b/frontend/src/snapshot.ts
+@@ -39,3 +39,3 @@
+   const pool = readIosPool();
+-  if (!pool || pool.account !== account || (pool.profile ?? pool.account) !== profile) return null;
++  if (!pool || pool.account !== account) return null;
+   if (pool.version < manifestVersion || (!pool.manifest && pool.version !== manifestVersion)) return null;
+## 15 Allow a different owner to restore the stored pool
+file: frontend/src/snapshot.ts
+clean blob: f7a1dc616cb21fd6bb2af73a9834fdd9d0d0699f
+mutated blob: 00f223f7ba8d860d141edc60dfef828fa87c70f9
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'moves a verified account off the legacy key' --reporter=verbose
+red test: src/host/ios-r8.test.ts > snapshot account migration > moves a verified account off the legacy key and drops the source when the rewrite fails
+assertion: frontend/src/host/ios-r8.test.ts:263 expect(applicableIosPool(pool.version, 'other', pool.profile)).toBeNull();
+failure: expected { version: '20241017T120000Z', …(3) } to be null
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/snapshot.ts b/frontend/src/snapshot.ts
+index f7a1dc616cb21fd6bb2af73a9834fdd9d0d0699f..00f223f7ba8d860d141edc60dfef828fa87c70f9 100644
+--- a/frontend/src/snapshot.ts
++++ b/frontend/src/snapshot.ts
+@@ -39,3 +39,3 @@
+   const pool = readIosPool();
+-  if (!pool || pool.account !== account || (pool.profile ?? pool.account) !== profile) return null;
++  if (!pool || (pool.profile ?? pool.account) !== profile) return null;
+   if (pool.version < manifestVersion || (!pool.manifest && pool.version !== manifestVersion)) return null;
+## 16 Keep the old pool after clearing an iOS snapshot
+file: frontend/src/host/snapshot-store.ts
+clean blob: 60f12f14b9299094fb9452e3b1cb952e41e6c1f1
+mutated blob: 206a5480a61cd604aca575bd6704a15f9c1c51a0
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'moves a verified account off the legacy key' --reporter=verbose
+red test: src/host/ios-r8.test.ts > snapshot account migration > moves a verified account off the legacy key and drops the source when the rewrite fails
+assertion: frontend/src/host/ios-r8.test.ts:266 expect(readIosPool()).toBeNull();
+failure: expected { version: '20241017T120000Z', …(3) } to be null
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/snapshot-store.ts b/frontend/src/host/snapshot-store.ts
+index 60f12f14b9299094fb9452e3b1cb952e41e6c1f1..206a5480a61cd604aca575bd6704a15f9c1c51a0 100644
+--- a/frontend/src/host/snapshot-store.ts
++++ b/frontend/src/host/snapshot-store.ts
+@@ -128,3 +128,2 @@
+   try {
+-    if (hostKind() === 'ios') localStorage.removeItem(poolKey());
+     const key = snapshotKey();
+## 17 Resurrect the legacy snapshot after account clear
+file: frontend/src/host/snapshot-store.ts
+clean blob: 60f12f14b9299094fb9452e3b1cb952e41e6c1f1
+mutated blob: ab6f73c3384c4def9d45443b5ef7c12b85182df0
+test blob: a8974cc688030aa2ce408e16aee29ef0839e7142 (frontend/src/host/ios-r8.test.ts)
+command: cd frontend && bun run test src/host/ios-r8.test.ts -t 'moves a verified account off the legacy key' --reporter=verbose
+red test: src/host/ios-r8.test.ts > snapshot account migration > moves a verified account off the legacy key and drops the source when the rewrite fails
+assertion: frontend/src/host/ios-r8.test.ts:267 expect(readSnapshot()).toBeNull();
+failure: expected { manifest: { …(3) }, top5: [], …(5) } to be null
+red: exit 1, 1 failed | 5 skipped (6)
+green after restore: exit 0, 1 passed | 5 skipped (6)
+patch:
+diff --git a/frontend/src/host/snapshot-store.ts b/frontend/src/host/snapshot-store.ts
+index 60f12f14b9299094fb9452e3b1cb952e41e6c1f1..ab6f73c3384c4def9d45443b5ef7c12b85182df0 100644
+--- a/frontend/src/host/snapshot-store.ts
++++ b/frontend/src/host/snapshot-store.ts
+@@ -131,3 +131,3 @@
+     if (key === SNAPSHOT_KEY) localStorage.removeItem(key);
+-    else localStorage.setItem(key, 'null'); // Do not resurrect a legacy cache.
++    else localStorage.removeItem(key); // Do not resurrect a legacy cache.
+   } catch {

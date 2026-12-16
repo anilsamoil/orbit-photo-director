@@ -1,4 +1,5 @@
 import { wrapLon } from '../../../geo';
+import { ingestPasses } from '../../../host/catalogue';
 import { sameOriginFetch, type StringFetch } from '../../../host/facade';
 import { openLaunchDetails, renderLegacyLaunchCard } from '../../../launch-card';
 import { launchCatalog, subscribeLaunchSlots } from '../../../launch-catalog';
@@ -294,7 +295,7 @@ export function noteLaunchCore(core: MapCore | null): void {
 }
 
 export function setLaunchPasses(passes: PassEntry[]): void {
-  state.passes = passes;
+  state.passes = ingestPasses(passes);
 }
 
 function nowMs(): number {

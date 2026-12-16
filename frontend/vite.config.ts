@@ -162,7 +162,7 @@ export default defineConfig({
     // Replace only the bootstrap call, never the adapter, facade, or their dependencies.
     alias: [{ find: /^(?:\.\/|\.\.\/src\/)host\/install-browser$/, replacement: resolve(__dirname, 'test/install-browser.ts') }],
     setupFiles: ['test/setup.ts'],
-    include: ['test/**/*.test.ts', 'src/map/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'src/map/**/*.test.ts', 'src/host/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html'],

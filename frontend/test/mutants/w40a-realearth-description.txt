@@ -1,0 +1,201 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob af9716ab2886cf81121e21ba749b697a5df75b80
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'describes stamped Met11 only on the reviewed row and grid' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > describes stamped Met11 only on the reviewed row and grid
+❯ src/host/catalogue.test.ts:139:34
+Assertion frontend/src/host/catalogue.test.ts:139:34 expect(layerForUrl(stamped)).toBe(row);
+AssertionError: expected undefined to be { id: 'realearth-meteosat-ir', …(11) } // Object.is equality
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -82,3 +82,3 @@
+     const descriptive = stamped && layer.id === 'realearth-meteosat-ir' && !layer.enabled_on_ios;
+-    const tile = filledTile(descriptive ? stamped : url, layer.url);
++    const tile = filledTile(url, layer.url);
+     return tile !== undefined && zoomFits(layer, tile.z);
+Entry 2
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 6e6990ea4af8e3045ea9c3135b4c816853887bd7
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'describes stamped Met11 only on the reviewed row and grid' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > describes stamped Met11 only on the reviewed row and grid
+❯ src/host/catalogue.test.ts:142:65
+Assertion frontend/src/host/catalogue.test.ts:142:65 expect(layerForUrl(stamped, [{ ...row, id: 'unrelated' }])).toBeUndefined();
+AssertionError: expected { id: 'unrelated', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -81,3 +81,3 @@
+     if (!layer.url) return false;
+-    const descriptive = stamped && layer.id === 'realearth-meteosat-ir' && !layer.enabled_on_ios;
++    const descriptive = stamped && !layer.enabled_on_ios;
+     const tile = filledTile(descriptive ? stamped : url, layer.url);
+Entry 3
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 8dc0a3ce4cac35fb406e3f8fe060533afd11f5ba
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'describes stamped Met11 only on the reviewed row and grid' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > describes stamped Met11 only on the reviewed row and grid
+❯ src/host/catalogue.test.ts:144:56
+Assertion frontend/src/host/catalogue.test.ts:144:56 expect(layerForUrl(stamped.replace('z=6', 'z=7'))).toBeUndefined();
+AssertionError: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -83,3 +83,3 @@
+     const tile = filledTile(descriptive ? stamped : url, layer.url);
+-    return tile !== undefined && zoomFits(layer, tile.z);
++    return tile !== undefined && (descriptive || zoomFits(layer, tile.z));
+   });
+Entry 4
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob f68b8688c906143ff81e4c13692465d7ee2a89f6
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'rejects invalid Met11 timestamps and noncanonical image coordinates' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > rejects invalid Met11 timestamps and noncanonical image coordinates
+❯ src/host/catalogue.test.ts:149:77
+Assertion frontend/src/host/catalogue.test.ts:149:77 expect(layerForUrl(stamped.replace('20240229_235959', stamp)), stamp).toBeUndefined();
+AssertionError: 20260229_235959: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -72,3 +72,3 @@
+   const ms = Date.parse(iso);
+-  if (!Number.isFinite(ms) || new Date(ms).toISOString() !== iso) return undefined;
++  if (!Number.isFinite(ms)) return undefined;
+   return MET11_IMAGE + match[7] + '&_v=' + iso;
+Entry 5
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob d9940370871fe479c2c6f05ba015d806075bbf62
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'rejects invalid Met11 timestamps and noncanonical image coordinates' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > rejects invalid Met11 timestamps and noncanonical image coordinates
+❯ src/host/catalogue.test.ts:157:45
+Assertion frontend/src/host/catalogue.test.ts:157:45 expect(layerForUrl(invalid), invalid).toBeUndefined();
+AssertionError: https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20240229_235959&x=63&y=63&z=06: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -69,3 +69,3 @@
+   const match = /^_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(&x=\d+&y=\d+&z=\d+)$/.exec(url.slice(MET11_IMAGE.length));
+-  if (!match || /=0\d/.test(match[7]!)) return undefined;
++  if (!match) return undefined;
+   const iso = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}.000Z`;
+Entry 6
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 37f4395a810a04c1554d9e36adf8b18375a1aeb1
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'rejects invalid Met11 timestamps and noncanonical image coordinates' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > rejects invalid Met11 timestamps and noncanonical image coordinates
+❯ src/host/catalogue.test.ts:157:45
+Assertion frontend/src/host/catalogue.test.ts:157:45 expect(layerForUrl(invalid), invalid).toBeUndefined();
+AssertionError: https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20240229_235959&x=64&y=63&z=6: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -591,3 +591,3 @@
+   const count = 2 ** z;
+-  if (z < 0 || z > 30 || x < 0 || y < 0 || x >= count || y >= count) return undefined;
++  if (z < 0 || z > 30 || x < 0 || y < 0 || x > count || y >= count) return undefined;
+   return { z, x, y };
+Entry 7
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob ea3681a1c6d69b4b279c5396a37083502d089519
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'rejects invalid Met11 timestamps and noncanonical image coordinates' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > rejects invalid Met11 timestamps and noncanonical image coordinates
+❯ src/host/catalogue.test.ts:157:45
+Assertion frontend/src/host/catalogue.test.ts:157:45 expect(layerForUrl(invalid), invalid).toBeUndefined();
+AssertionError: https://realearth.ssec.wisc.edu/api/image?products=Met11-SEVIRI-FD-BAND09-enh_20240229_235959&x=63&y=64&z=6: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -591,3 +591,3 @@
+   const count = 2 ** z;
+-  if (z < 0 || z > 30 || x < 0 || y < 0 || x >= count || y >= count) return undefined;
++  if (z < 0 || z > 30 || x < 0 || y < 0 || x >= count || y > count) return undefined;
+   return { z, x, y };
+Entry 8
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 0236dfbd2c0b79eaa6eae2339b56b2e5848208da
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'rejects invalid Met11 timestamps and noncanonical image coordinates' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > rejects invalid Met11 timestamps and noncanonical image coordinates
+❯ src/host/catalogue.test.ts:157:45
+Assertion frontend/src/host/catalogue.test.ts:157:45 expect(layerForUrl(invalid), invalid).toBeUndefined();
+AssertionError: https://realearth.ssec.wisc.edu/api/image?products=Met12-SEVIRI-FD-BAND09-enh_20240229_235959&x=63&y=63&z=6: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -67,3 +67,3 @@
+ function stampedMet11Lookup(url: string): string | undefined {
+-  if (!url.startsWith(MET11_IMAGE + '_')) return undefined;
++  if (!url.includes('SEVIRI-FD-BAND09-enh_')) return undefined;
+   const match = /^_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(&x=\d+&y=\d+&z=\d+)$/.exec(url.slice(MET11_IMAGE.length));
+Entry 9
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 93b617aecd61cd9117631e8d51a3448cad439587
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'does not inherit legacy rights for stamped Met11 after a flag change' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > does not inherit legacy rights for stamped Met11 after a flag change
+❯ src/host/catalogue.test.ts:186:36
+Assertion frontend/src/host/catalogue.test.ts:186:36 expect(layerForUrl(stamped)).toBeUndefined();
+AssertionError: expected { id: 'realearth-meteosat-ir', …(11) } to be undefined
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -81,3 +81,3 @@
+     if (!layer.url) return false;
+-    const descriptive = stamped && layer.id === 'realearth-meteosat-ir' && !layer.enabled_on_ios;
++    const descriptive = stamped && layer.id === 'realearth-meteosat-ir';
+     const tile = filledTile(descriptive ? stamped : url, layer.url);
+Entry 10
+Source frontend/src/host/catalogue.ts
+Clean blob 187ee12c0ee01f14550d2eef75f08957c023f8fe
+Mutated blob 245a4a59724f6bf4531aed55f2d22f12c92b26f7
+Test blob cd34f4a13f68f4fde93421710ad6dd9ebd65976a
+Command cd frontend && bun --no-install run test src/host/catalogue.test.ts -t 'does not inherit legacy rights for stamped Met11 after a flag change' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+src/host/catalogue.test.ts > resolved iOS tile products > does not inherit legacy rights for stamped Met11 after a flag change
+❯ src/host/catalogue.test.ts:190:45
+Assertion frontend/src/host/catalogue.test.ts:190:45 expect(iosMayRequest(stamped, 'ios')).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+Red exit 1 Tests  1 failed | 11 skipped (12)
+Green exit 0 Tests  1 passed | 11 skipped (12)
+Patch follows
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -621,3 +621,2 @@
+   if (host !== 'ios') return true;
+-  if (stampedMet11Lookup(url)) return false;
+   const layer = layerForUrl(url);

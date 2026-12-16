@@ -25,6 +25,27 @@ beforeEach(async () => {
 });
 
 describe('targets', () => {
+  it('replaces the previous pins with the current pool', () => {
+    const vendor = createVendorDouble();
+    const clock = createClock(() => NOW);
+    const core = createMapCore(vendor, clock);
+    api().bindTargetsClock(clock);
+    api().noteTargetCore(core);
+    api().setTargetPasses([{
+      target_id: 'old-pin', target_name: 'Old', target_lat: 1, target_lon: 2,
+      closest_approach: '2026-05-04T12:20:00Z', nadir_distance_km: 10, score: 10,
+    } as PassEntry]);
+    api().refreshTargetsSource();
+    api().setTargetPasses([{
+      target_id: 'new-pin', target_name: 'New', target_lat: 3, target_lon: 4,
+      closest_approach: '2026-05-04T12:30:00Z', nadir_distance_km: 10, score: 20,
+    } as PassEntry]);
+    api().refreshTargetsSource();
+    const source = vendor.sources.get('targets');
+    if (!source || source.type !== 'geojson' || typeof source.data === 'string') throw new Error('targets source missing');
+    expect(source.data.features.map((feature) => feature.properties?.target_id)).toEqual(['new-pin']);
+  });
+
   it('writes an in-window pass pin from the cached passes', () => {
     const vendor = createVendorDouble();
     const clock = createClock(() => NOW);

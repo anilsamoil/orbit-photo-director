@@ -18,7 +18,7 @@ export function buildPayload(
   action: CalibAction,
   targetId: string,
   passTimeIso: string,
-  scoreAtTime: number,
+  scoreAtTime?: number,
   targetName?: string,
 ): CalibPayload {
   const profile = getAccountProfile()?.name ?? getCurrentProfile()?.name ?? DEFAULT_PROFILE_NAME;
@@ -27,7 +27,7 @@ export function buildPayload(
     ...(targetName ? { target_name: targetName } : {}),
     pass_time: passTimeIso,
     action,
-    score_at_time: scoreAtTime,
+    ...(typeof scoreAtTime === 'number' ? { score_at_time: scoreAtTime } : {}),
     profile,
   };
 }

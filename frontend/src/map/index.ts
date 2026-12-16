@@ -1,9 +1,10 @@
 import type { InsetHandle } from '../insets/host';
+import { hostKind, ingestPasses, layerById, selectIosPool, shownAttribution } from '../host/catalogue';
 import { hostTileUrl } from '../host/facade';
 import { tileLayer, tileTemplate } from '../host/tiles';
 import type { TileLayerId } from '../host/types';
 import type { Manifest, PassEntry, Track } from '../types';
-import { fetchArtifact } from '../manifest';
+import { fetchArtifact, fetchIosPasses } from '../manifest';
 import { loadTrackedRecords } from '../tracked';
 import { createVendorMap } from './adapters/maplibre';
 import { createIssRenderer } from './adapters/maplibre/iss-view';
@@ -216,33 +217,33 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
     tiles: [dark],
     tileSize: 256,
     maxzoom: 16,
-    attribution: tileLayer('esri-dark').attribution,
+    attribution: shownAttribution('esri-dark-gray', tileLayer('esri-dark').attribution),
   };
   if (clouds) sources['gibs-clouds'] = {
     type: 'raster',
     tiles: [clouds],
     tileSize: 256,
     maxzoom: GIBS_MAX_ZOOM,
-    attribution: 'Imagery from <a href="https://earthdata.nasa.gov">NASA GIBS</a>',
+    attribution: shownAttribution('gibs-viirs-true-color', 'Imagery from <a href="https://earthdata.nasa.gov">NASA GIBS</a>'),
   };
   if (imagery) sources['esri-imagery'] = {
     type: 'raster',
     tiles: [imagery],
     tileSize: 256,
     maxzoom: 19,
-    attribution: tileLayer('esri-imagery').attribution,
+    attribution: layerById('esri-world-imagery')!.attribution,
   };
   if (coast) sources['ne-coastline'] = {
     type: 'geojson',
     data: coast,
-    attribution: 'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
+    attribution: shownAttribution('natural-earth-lines-labels', 'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>'),
   };
   if (night) sources['viirs-night-lights'] = {
     type: 'raster',
     tiles: [night],
     tileSize: 256,
     maxzoom: VIIRS_BLACK_MARBLE_MAX_ZOOM,
-    attribution: 'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)',
+    attribution: shownAttribution('black-marble-2016-baseline', 'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016)'),
   };
   const frame = geoIRTimeForNow();
   for (const source of GEO_IR_SOURCES) {
@@ -256,7 +257,10 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
       minzoom: 0,
       maxzoom: GIBS_GEO_IR_MAX_ZOOM,
       bounds: [west, south, east, north],
-      attribution: tileLayer(source.feed === 'realearth' ? 'realearth-geo-ir' : 'gibs-geo-ir').attribution,
+      attribution: shownAttribution(
+        'gibs-' + source.id + '-ir',
+        tileLayer(source.feed === 'realearth' ? 'realearth-geo-ir' : 'gibs-geo-ir').attribution,
+      ),
     };
   }
   if (labels) sources['esri-labels-reference'] = {
@@ -264,7 +268,7 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
     tiles: [labels],
     tileSize: 256,
     maxzoom: 19,
-    attribution: tileLayer('esri-labels').attribution,
+    attribution: shownAttribution('esri-reference-labels', tileLayer('esri-labels').attribution),
   };
   const layers: LayerSpec[] = [
     {
@@ -310,17 +314,32 @@ export function buildStyle(dateIso = yesterdayIso()): StyleSpec {
   };
 }
 
-export async function renderMap(manifest: Manifest): Promise<void> {
+const mapRender: { generation: number; loading: Promise<void> | null; mounted: boolean } = {
+  generation: 0, loading: null, mounted: false,
+};
+
+export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] | null): Promise<void> {
   const container = document.getElementById('map');
   if (!container) return;
 
   const profileName = parseProfileFromURL(window.location.href);
-  const passes = await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
-  const track = await fetchArtifact<Track>(manifest, 'track');
-  const trackedRecords = await loadTrackedRecords(manifest);
+  const ios = hostKind() === 'ios';
+  const generation = ++mapRender.generation;
+  let passes: PassEntry[];
+  let track: Track | null = null;
+  if (ios) {
+    const pool = restoredPool !== undefined ? restoredPool : await fetchIosPasses(manifest, '', profileName);
+    if (generation !== mapRender.generation) return;
+    passes = selectIosPool(ingestPasses(pool ?? []), clock.now()).map;
+    container.dataset.passPool = pool === null ? 'unavailable' : passes.length === 0 ? 'empty' : 'ready';
+  } else {
+    passes = await fetchArtifact<PassEntry[]>(manifest, 'passes', '', profileName);
+    track = await fetchArtifact<Track>(manifest, 'track');
+    if (generation !== mapRender.generation) return;
+  }
+  const tracked = loadTrackedRecords(manifest);
   setBasemapManifest(manifest);
 
-  const isFirstInit = !core;
   if (!core) {
     const dateIso = yesterdayIso();
     const vendor = createVendorMap({
@@ -331,15 +350,33 @@ export async function renderMap(manifest: Manifest): Promise<void> {
     core = createMapCore(vendor, clock);
     setCloudTileDate(dateIso);
     attachBasemap(core);
-    await vendor.whenLoaded();
+    mapRender.loading = vendor.whenLoaded();
+  }
+  if (mapRender.loading) {
+    await mapRender.loading;
+    mapRender.loading = null;
+    if (generation !== mapRender.generation) return;
   }
   noteTargetCore(core);
   noteLaunchCore(core);
   noteFollowCore(core);
-  core.setTrack(track);
-  setScrubTrack(track);
   setTargetPasses(passes);
   setLaunchPasses(passes);
+  if (ios) {
+    refreshTargetsSource();
+    if (!core.hasLayer('targets-layer')) {
+      core.ensureLayer(targetsLayer());
+      bindTargetInteractions(core);
+    }
+    track = await fetchArtifact<Track>(manifest, 'track').catch(() => null);
+    if (generation !== mapRender.generation) return;
+  }
+  const trackedRecords = await tracked;
+  if (generation !== mapRender.generation) return;
+  const isFirstInit = !mapRender.mounted;
+  mapRender.mounted = true;
+  core.setTrack(track);
+  setScrubTrack(track);
 
   const legendPanel = document.getElementById('map-legend-panel');
   if (legendPanel) ensureImageryDateBadge(legendPanel, manifest);
@@ -348,7 +385,7 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   refreshMyTargetsSource();
   core.ensureLayer(myTargetsCasingLayer());
   core.ensureLayer(myTargetsLayer());
-  refreshTargetsSource();
+  if (!ios) refreshTargetsSource();
   if (!core.hasLayer('targets-layer')) {
     core.ensureLayer(targetsLayer());
     bindTargetInteractions(core);
@@ -401,9 +438,9 @@ export async function renderMap(manifest: Manifest): Promise<void> {
   if (isFirstInit) applyInitialBearing();
 }
 
-export async function refreshMapForManifest(manifest: Manifest): Promise<void> {
+export async function refreshMapForManifest(manifest: Manifest, pool?: PassEntry[] | null): Promise<void> {
   if (!core) return;
-  await renderMap(manifest);
+  await renderMap(manifest, pool);
 }
 
 export function _setCurrentTrackForTest(track: Track | null): void {

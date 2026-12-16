@@ -1,5 +1,4 @@
 import type { CalibPayload } from '../types';
-import type { Snapshot } from './snapshot-store';
 import type { Host, TileLayerId } from './types';
 
 export type HostRequestInit = RequestInit;
@@ -12,7 +11,7 @@ export interface HostPort {
   request(path: string, init?: HostRequestInit): Promise<Response>;
   online(): boolean;
   probe(): Promise<boolean>;
-  snapshot: { read(): Snapshot | null; write(snapshot: Snapshot): boolean; clear(): void };
+  snapshot: Host['snapshot'];
   outbox: {
     enqueue(payload: CalibPayload): Promise<void>;
     submit(payload: CalibPayload, baseUrl?: string): Promise<{ ok: true } | { ok: false; reason: string }>;

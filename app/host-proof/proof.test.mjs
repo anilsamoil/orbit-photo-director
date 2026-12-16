@@ -9,13 +9,28 @@ import test from 'node:test';
 import { Window } from '../../frontend/node_modules/happy-dom/lib/index.js';
 import { build } from '../../frontend/node_modules/vite/dist/node/index.js';
 import { issCameraHold, makeFixture, tilePNG } from './build.mjs';
-import { BODY, BRIDGE_REQUESTS, CHECKS, TAB_STORAGE_KEY, TILE_COLORS, createProof, measureTiles, verifyEcho, verifyMove, verifyPixels, verifyRecovery, verifyRelaunch, verifyStress, withDeadline } from './probes.mjs';
+import { accountEvidence, accountResponse, BODY, BRIDGE_REQUESTS, CHECKS, TAB_STORAGE_KEY, TILE_COLORS, createProof, measureTiles, verifyEcho, verifyMove, verifyPixels, verifyRecovery, verifyRelaunch, verifyStress, withDeadline } from './probes.mjs';
 
 test('fixture artifacts carry matching lengths and SHA-256 digests', () => {
   const { files } = makeFixture(['synthetic line 1', 'synthetic line 2']);
   const manifest = JSON.parse(files['/manifest.json']);
-  assert.equal(Object.keys(manifest.artifacts).length, 6);
-  for (const { path, bytes, sha256 } of Object.values(manifest.artifacts)) {
+  const profiles = manifest.artifacts.profiles;
+  const fileArtifacts = Object.fromEntries(Object.entries(manifest.artifacts).filter(([name]) => name !== 'profiles'));
+  assert.equal(Object.keys(fileArtifacts).length, 7);
+  assert.ok(fileArtifacts.ios_passes);
+  const accountPlan = profiles['g1-fixture'].ios_passes;
+  assert.notEqual(accountPlan.path, fileArtifacts.ios_passes.path);
+  assert.equal(accountPlan.path, 'v/g1/private/g1-fixture/ios_passes.json');
+  const passes = JSON.parse(files[`/${accountPlan.path}`]);
+  const now = Date.parse('2026-11-10T00:30:00Z');
+  assert.deepEqual(passes.map((row) => row.target_id), ['g1-account', 'g1-account-later']);
+  assert.ok(passes.every((row) => Date.parse(row.closest_approach) > now));
+  assert.deepEqual(passes.map((row) => Date.parse(row.closest_approach) - now <= 90 * 60_000), [true, false]);
+  const ranked = ['/v/g1/ios_passes.json', '/v/g1/top5.json', '/v/g1/top_24h.json', '/v/g1/passes.json']
+    .flatMap((path) => JSON.parse(files[path]).map((row) => row.target_id));
+  assert.equal(ranked.includes('g1-account'), false);
+  assert.equal(ranked.includes('g1-account-later'), false);
+  for (const { path, bytes, sha256 } of [...Object.values(fileArtifacts), accountPlan]) {
     assert.equal(Buffer.byteLength(files[`/${path}`]), bytes);
     assert.equal(createHash('sha256').update(files[`/${path}`]).digest('hex'), sha256);
   }
@@ -292,6 +307,45 @@ function createProofHarness(t, origin = 'capacitor://localhost') {
   };
   return { fixture, offline, workers, makeProof, contextEvent };
 }
+
+test('selected native check 6 requires the delivered private GET, digest and both time windows', async (t) => {
+  const { makeProof, fixture } = createProofHarness(t);
+  const proof = makeProof(false);
+  proof.expectsAccountPlan = true;
+  const root = new Window().document;
+  root.body.innerHTML = `
+    <div id="cards"><div data-target-id="g1-account"><span class="card-name">Account proof target</span></div></div>
+    <div id="upcoming-cards"><div data-target-id="g1-account-later"><span class="card-name">Account later target</span></div></div>`;
+  const manifest = JSON.parse(fixture.files['/manifest.json']);
+  const path = '/v/g1/private/g1-fixture/ios_passes.json';
+  const url = new URL(path, 'capacitor://localhost/');
+  const response = new Response(fixture.files[path]);
+  const delivered = await accountResponse('GET', url, response);
+  assert.equal(await response.text(), fixture.files[path]);
+  const check = async (receipt) => {
+    proof.fixtureReady = Promise.resolve().then(() => {
+      proof.fixtureEvidence = { accountPlan: accountEvidence(receipt, manifest, root) };
+    });
+    return proof.runCheck(6);
+  };
+  const success = await check(delivered);
+  assert.equal(success.status, 'pass');
+  assert.equal(success.evidence.accountPlan.path, path);
+  assert.equal(success.evidence.accountPlan.digest, createHash('sha256').update(fixture.files[path]).digest('hex'));
+  assert.equal((await check({ ...delivered, method: 'POST' })).status, 'fail');
+  assert.equal((await check({ ...delivered, path: '/v/g1/ios_passes.json' })).status, 'fail');
+  assert.equal((await check(await accountResponse('GET', url, new Response('[]')))).status, 'fail');
+  const queue = root.getElementById('cards');
+  const later = root.getElementById('upcoming-cards').firstElementChild;
+  queue.append(later.cloneNode(true));
+  assert.equal((await check(delivered)).status, 'fail', 'later card must stay out of Queue');
+  queue.lastElementChild.remove();
+  later.remove();
+  assert.equal((await check(delivered)).status, 'fail', 'later card must appear in Upcoming');
+  root.getElementById('upcoming-cards').append(later);
+  queue.firstElementChild.remove();
+  assert.equal((await check(delivered)).status, 'fail', 'near card must appear in Queue');
+});
 
 test('GPU-free proof keeps native checks and relaunch available with no renderer', async (t) => {
   const { makeProof } = createProofHarness(t);

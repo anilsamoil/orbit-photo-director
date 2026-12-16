@@ -1,4 +1,5 @@
 import { isTleStale } from '../../../banner';
+import { appendPointCredit, hostKind, noObservationSource, pointCredit, presentPass, readScoreState, restrictedCloudSource, type PresentedScore } from '../../../host/catalogue';
 import { categoryPaint } from '../../../category-style';
 import { liveIssPositionSGP4 } from '../../../iss-sgp4';
 import { findUpcomingPasses } from '../../../pin-drop';
@@ -11,6 +12,8 @@ export interface TargetPopupProps {
   target_id?: string;
   target_name?: string;
   score?: number;
+  score_withheld?: boolean;
+  scoreState?: PresentedScore;
   closest_approach?: string;
   cloud_fraction?: number;
   cloud_source?: string;
@@ -99,9 +102,17 @@ export function buildTargetPopupContent(
   }
 
   const hasPass = props.has_pass === true;
+  const hideRestrictedCloud = hostKind() === 'ios' && restrictedCloudSource(props.cloud_source);
 
   if (hasPass) {
-    addRow('map-popup-score', `score ${Math.round(props.score ?? 0)}`, 'font-weight:700;margin-top:2px');
+    const scoreState = readScoreState(props);
+    if (scoreState.kind === 'withheld' || hideRestrictedCloud) {
+      addRow('map-popup-score', 'score withheld', 'font-weight:700;margin-top:2px');
+    } else if (scoreState.kind === 'available') {
+      addRow('map-popup-score', `score ${Math.round(scoreState.score)}`, 'font-weight:700;margin-top:2px');
+    } else {
+      addRow('map-popup-score', 'score unavailable', 'font-weight:700;margin-top:2px');
+    }
     if (props.closest_approach) {
       const passMs = Date.parse(props.closest_approach);
       if (Number.isFinite(passMs)) {
@@ -126,8 +137,19 @@ export function buildTargetPopupContent(
   }
 
   if (!props.account_profile_label) {
-    const atPass = hasPass && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
-    addRow('map-popup-weather', atPass != null ? `Cloud: at pass ${atPass}%` : 'Cloud: checking now…', 'margin-top:2px');
+    const noObservation = noObservationSource(props.cloud_source);
+    const atPass = hasPass && !noObservation && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
+    const cloudText = hideRestrictedCloud
+      ? 'Cloud: withheld'
+      : noObservation
+        ? 'Cloud: no observation'
+        : atPass != null ? `Cloud: at pass ${atPass}%` : 'Cloud: checking now…';
+    addRow('map-popup-weather', cloudText, 'margin-top:2px');
+    const weather = body.querySelector<HTMLElement>('.map-popup-weather');
+    if (hostKind() === 'ios' && weather && !hideRestrictedCloud && !noObservation && atPass != null) {
+      const credit = pointCredit(props.cloud_source);
+      if (credit) appendPointCredit(weather, credit);
+    }
   }
 
   if (typeof props.shot_count === 'number' && props.shot_count > 0) {
@@ -203,13 +225,28 @@ export function patchPopupWeather(
 ): void {
   const row = body.querySelector<HTMLElement>('.map-popup-weather');
   if (!row) return;
-  const atPass = props.has_pass === true && typeof props.cloud_fraction === 'number' ? Math.round(props.cloud_fraction) : null;
+  const shown = presentPass(props, hostKind());
+  const noObservation = noObservationSource(shown.cloud_source);
+  const atPass = shown.has_pass === true && !noObservation && typeof shown.cloud_fraction === 'number'
+    ? Math.round(shown.cloud_fraction)
+    : null;
   const parts: string[] = [];
   if (nowPct != null) parts.push(`now ${nowPct}%`);
-  if (atPass != null) parts.push(`at pass ${atPass}%`);
+  if (noObservation) parts.push('no observation');
+  else if (atPass != null) parts.push(`at pass ${atPass}%`);
   if (parts.length === 0) {
     row.remove();
     return;
   }
-  row.textContent = `Cloud: ${parts.join(' · ')}`;
+  row.replaceChildren();
+  row.append(document.createTextNode(`Cloud: ${parts.join(' · ')}`));
+  if (hostKind() !== 'ios') return;
+  if (nowPct != null) {
+    const observed = pointCredit('open-meteo-observed');
+    if (observed) appendPointCredit(row, observed);
+  }
+  if (atPass != null && !noObservation) {
+    const credit = pointCredit(shown.cloud_source);
+    if (credit) appendPointCredit(row, credit);
+  }
 }

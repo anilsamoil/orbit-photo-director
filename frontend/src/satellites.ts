@@ -1,3 +1,4 @@
+import { hostKind, iosMayRequest } from './host/catalogue';
 import { tleEpochMs } from './iss-sgp4';
 import { rememberIssTle } from './iss-tle';
 import { reentered, type TrackedLookup, type TrackedRecord } from './tracked';
@@ -260,6 +261,7 @@ type Reply =
   | { kind: 'error'; cause: AskFailure };
 
 async function ask({ feed, url }: Query): Promise<Reply> {
+  if (!iosMayRequest(url, hostKind())) return { kind: 'error', cause: 'network' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {

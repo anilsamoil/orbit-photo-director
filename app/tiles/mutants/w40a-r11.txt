@@ -1,0 +1,1232 @@
+W-40(a) r11. Each patch applies separately from the repository root. Run the recorded command before and after restoring the clean source. Python uses the project virtual environment with pytest. Earlier rounds retain their original evidence.
+
+## Second principal reaches storage for the same private body before denial
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec  (worker/src/device-auth.ts)
+mutated blob: bd97a854e1477bb377e057358cf0ba57575d7f81
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "private ios plan"
+red test: test/device-auth.test.ts > device access > serves a private ios plan only to the granted native principal
+assertion: worker/test/device-auth.test.ts:940 expect(gets.filter((key) => key === 'manifest.json' || key.startsWith('protected/'))).toEqual([]);
+failure: expected [ 'manifest.json', …(1) ] to deeply equal []
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -888,7 +888,6 @@
+   if (!match?.[1] || !match[2] || match[2].includes('..') || match[2].includes('//') || match[2].includes('\\')) return empty(404);
+   const siteKey = `v/${match[1]}/${match[2]}`;
+   const scoped = scopedProfile(siteKey);
+-  if (scoped && scoped !== device.account.profile.name) return empty(404);
+   const headers: Record<string, string> = {};
+   const matchHeader = request.headers.get('if-none-match');
+   const modifiedSince = request.headers.get('if-modified-since');
+```
+
+## website HEAD drops the projected validator
+clean blob: 1da1a3930da188df0b52b93281c36a910f4924c7  (worker/src/index.ts)
+mutated blob: 85c21ff786be3c2ff4c977564413919166b0f813
+command: cd worker && bun x vitest run test/index.test.ts -t "another profile private descriptor"
+red test: test/index.test.ts > handleStatic (R2 fallback) > strips another profile private descriptor from the website manifest
+assertion: worker/test/index.test.ts:747 expect(head.headers.get('etag')).toBe(read.headers.get('etag'));
+failure: expected null to be '"7cd92c77439981761dc54a8b3ee98856d6c8…' // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/index.ts b/worker/src/index.ts
+--- a/worker/src/index.ts
++++ b/worker/src/index.ts
+@@ -806,6 +806,7 @@
+       // `/` to `index.html`. Returns 404 if the object doesn't exist in R2.
+       response = await handleStatic(url.pathname, env);
+       if (request.method === 'HEAD') {
++        response.headers.delete('etag');
+         response = new Response(null, { status: response.status, headers: response.headers });
+       }
+     } else {
+```
+
+## website manifest etag is the raw object validator
+clean blob: 1da1a3930da188df0b52b93281c36a910f4924c7  (worker/src/index.ts)
+mutated blob: 6a891eee71ea5768ebe2524f56275d620ea3ed23
+command: cd worker && bun x vitest run test/index.test.ts -t "another profile private descriptor"
+red test: test/index.test.ts > handleStatic (R2 fallback) > strips another profile private descriptor from the website manifest
+assertion: worker/test/index.test.ts:750 expect(read.headers.get('etag')).toBe(`"${expected}"`);
+failure: expected '"manifest.json-etag"' to be '"7cd92c77439981761dc54a8b3ee98856d6c8…' // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/index.ts b/worker/src/index.ts
+--- a/worker/src/index.ts
++++ b/worker/src/index.ts
+@@ -440,7 +440,7 @@
+       headers: {
+         'content-type': 'application/json',
+         'cache-control': cacheControlFor(key, obj.httpMetadata?.cacheControl),
+-        etag: await projectedEtag(text),
++        etag: obj.httpEtag,
+       },
+     });
+   }
+```
+
+## cold start does not store the pool
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: 4ba17a5e7e4cb3286adc8a7f625ce1de405fc570
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "cold-start"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > saves a cold-start pool without a track and restores only the matching account
+assertion: frontend/test/ios-plan-panes.test.ts:169 expect(readIosPool()).toMatchObject({ version: '20261211T040000Z', state: 'ready', account: '' });
+failure: expected null to match object { version: '20261211T040000Z', …(2) }
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -337,7 +337,6 @@
+   }
+   currentManifest = manifest;
+   currentIosPasses = passes;
+-  saveIosPool(poolRecord(manifest, passes));
+   renderQueue();
+   renderPendingMapPane();
+   if (mapModule) {
+```
+
+## an unavailable pool is presented as an ordinary empty queue
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: 619f8cc639f5d1ad4ba02b9009078f7e7df92192
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "good pool"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > keeps a good pool when ranked artifacts fail, and does not keep an old pool under a new version
+assertion: frontend/test/ios-plan-panes.test.ts:139 expect(document.getElementById('empty')?.textContent).toBe('The complete pass list is unavailable.');
+failure: expected 'No passes in the next 90 minutes.' to be 'The complete pass list is unavailable.' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -733,7 +733,7 @@
+   const queueFilter = getQueueFilter();
+   const hidden = currentProfile?.removedCuratedIds ?? [];
+   const iosQueue = hostKind() === 'ios' ? iosQueuePasses(currentIosPasses, now) : null;
+-  if (hostKind() === 'ios' && iosQueue === null) {
++  if (hostKind() === 'ios' && iosQueue === null && false) {
+     cards.replaceChildren();
+     empty.textContent = 'The complete pass list is unavailable.';
+     empty.hidden = false;
+```
+
+## a same-version pool recovery is skipped
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: 5e9dbbdfbfd81a65e9d0ec85a60f1bcf3fb4d0ce
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "good pool"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > keeps a good pool when ranked artifacts fail, and does not keep an old pool under a new version
+assertion: frontend/test/ios-plan-panes.test.ts:146 expect(readIosPool()?.state).toBe('empty');
+failure: expected 'unavailable' to be 'empty' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -501,7 +501,7 @@
+       || storedPool?.profile !== (profileName ?? account)
+       || JSON.stringify(storedPool?.passes) !== JSON.stringify(currentIosPasses ?? undefined)
+     );
+-    if (poolChanged && !currentlyOffline) {
++    if (poolChanged && isNewer && !currentlyOffline) {
+       saveIosPool(poolRecord(manifest, poolState === 'unavailable' ? null : currentIosPasses));
+     }
+     if ((isNewer || poolChanged) && !currentlyOffline) {
+```
+
+## signed-in prefetch uses the profile pool
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: b31397f5ac0786e86a3302d72c3b7454e71c3fa4
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "signed-in canonical"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > dispatches the signed-in canonical plan and not a private or unclassified row
+assertion: frontend/test/ios-plan-panes.test.ts:343 expect(tiles.precacheTilesForTargets).toHaveBeenCalledTimes(1);
+failure: expected "precacheTilesForTargets" to be called 1 times, but got 0 times
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -546,7 +546,7 @@
+       renderQueue();
+       if (!currentlyOffline) {
+         const canonical = await canonicalTask;
+-        if (canonical.ok && canonical.value) await prefetchVerified(manifest, ingestPasses(canonical.value), account, profileName);
++        if (canonical.ok && canonical.value) await prefetchVerified(manifest, currentIosPasses ?? [], account, profileName);
+       }
+     }
+ 
+```
+
+## prefetch cap is applied before admission finishes
+clean blob: 6419ef6c842165084e2034a854406b89c9c186ef  (frontend/src/tile-precache.ts)
+mutated blob: 0040caa2b3975305efae60b8dde742e18b5c0b66
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "caps after admission"
+red test: src/host/ios-r9.test.ts > catalogue prefetch > uses catalogue geometry, skips overrides and private rows, and caps after admission
+assertion: frontend/src/host/ios-r9.test.ts:207 expect(admitted.map((row) => row.target_id)).toEqual(['beta', 'gamma']);
+failure: expected [ 'beta', 'gamma', 'delta' ] to deeply equal [ 'beta', 'gamma' ]
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -317,7 +317,6 @@
+     if (seen.has(pass.target_id)) continue;
+     seen.add(pass.target_id);
+     eligible.push({ ...pass, target_lat: lat, target_lon: lon });
+-    if (eligible.length === cap) break;
+   }
+   return eligible;
+ }
+```
+
+## a malformed available score falls back to the raw scalar
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 886e4575a097a49c69bb42873140040874bef89d
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "available, withheld, and missing"
+red test: src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+assertion: frontend/src/host/ios-r9.test.ts:71 expect(readScoreState({ score: 72, scoreState: { kind: 'available', score: '72' } }).kind).toBe('missing');
+failure: expected 'available' to be 'missing' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -392,7 +392,7 @@
+   if (kind === 'missing') return { kind: 'missing' };
+   if (kind === 'available') {
+     const score = finiteScore((state as { score?: unknown }).score);
+-    if (score === undefined) return { kind: 'missing' };
++    if (score === undefined) return finiteScore(record.score) === undefined ? { kind: 'missing' } : { kind: 'available', score: finiteScore(record.score)! };
+     const supplied = (state as { components?: unknown }).components;
+     const components = scoreComponents(supplied);
+     if (supplied !== undefined && !components) return { kind: 'missing' };
+```
+
+## a withheld flag still publishes the raw score
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: ec93289322aa2eec71b0ba00ceb1c1672dca9d80
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "available, withheld, and missing"
+red test: src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+assertion: frontend/src/host/ios-r9.test.ts:68 expect(readScoreState({ score: 72, score_withheld: true }).kind).toBe('withheld');
+failure: expected 'available' to be 'withheld' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -376,7 +376,6 @@
+   )) {
+     return { kind: 'withheld' };
+   }
+-  if (record.score_withheld === true) return { kind: 'withheld' };
+   if (!Object.prototype.hasOwnProperty.call(record, 'scoreState')) {
+     const raw = finiteScore(record.score);
+     if (raw === undefined) return { kind: 'missing' };
+```
+
+## an unknown score kind falls back to the raw scalar
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: d0a4ec32fa18dac95c0330996bd80b33bd46f7e7
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "available, withheld, and missing"
+red test: src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+assertion: frontend/src/host/ios-r9.test.ts:70 expect(readScoreState({ score: 72, scoreState: { kind: 'unknown' } }).kind).toBe('missing');
+failure: expected 'available' to be 'missing' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -398,7 +398,7 @@
+     if (supplied !== undefined && !components) return { kind: 'missing' };
+     return { kind: 'available', score, components };
+   }
+-  return { kind: 'missing' };
++  return { kind: 'available', score: Number(record.score) };
+ }
+ 
+ export function restrictedCloudSource(source: string | undefined): boolean {
+```
+
+## a legacy map hit without a discriminator loses its score
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 37f1e2dbfe2becdede634a27d5c6d8ffdf550217
+command: cd frontend && bun x vitest run test/map-tap.test.ts -t "merge-dedups"
+red test: test/map-tap.test.ts > pickTargetAtTap > merge-dedups a personal-target-with-a-pass across both layers into one hit
+assertion: frontend/test/map-tap.test.ts:56 expect(hit!.props.score).toBe(72);
+failure: expected undefined to be 72 // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -379,8 +379,7 @@
+   if (record.score_withheld === true) return { kind: 'withheld' };
+   if (!Object.prototype.hasOwnProperty.call(record, 'scoreState')) {
+     const raw = finiteScore(record.score);
+-    if (raw === undefined) return { kind: 'missing' };
+-    return { kind: 'available', score: raw, components: scoreComponents(record.score_components) };
++    return { kind: 'missing' };
+   }
+   let state = record.scoreState;
+   if (typeof state === 'string') {
+```
+
+## a map tap drops the cloud source before the credit is built
+clean blob: 6a5a7d1bd6788448c8ba43f99b7f89e2751dcd88  (frontend/src/map/features/targets/index.ts)
+mutated blob: 5f9133c94348ddafff1ecd6749f5d4ce1122402d
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "credits each sampler"
+red test: src/host/ios-r9.test.ts > sampler credits > credits each sampler from the catalogue and says when nothing was observed
+assertion: frontend/src/host/ios-r9.test.ts:164 expect(tapped.textContent).toContain('NASA GIBS');
+failure: expected 'Eastscore 72Cloud: at pass 22%' to contain 'NASA GIBS'
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/map/features/targets/index.ts b/frontend/src/map/features/targets/index.ts
+--- a/frontend/src/map/features/targets/index.ts
++++ b/frontend/src/map/features/targets/index.ts
+@@ -329,7 +329,7 @@
+     scoreState,
+     closest_approach: text('closest_approach'),
+     cloud_fraction: num('cloud_fraction'),
+-    cloud_source: text('cloud_source'),
++    cloud_source: undefined,
+     pass_regime: text('pass_regime'),
+     obstruction_class: text('obstruction_class'),
+     sample_time: merged.sample_time === null ? null : text('sample_time'),
+```
+
+## live weather replaces the at-pass observation gap
+clean blob: 09d85145b0c9b2506b12bfa40576171ea2d29e7b  (frontend/src/map/features/targets/popup.ts)
+mutated blob: efe3f30b5449a135daeaffb09c0784c5f538dce2
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "keeps the at-pass state"
+red test: src/host/ios-r9.test.ts > sampler credits > keeps the at-pass state after a live weather reading
+assertion: frontend/src/host/ios-r9.test.ts:183 expect(body.textContent).toContain(gap ? 'no observation' : 'at pass 22%');
+failure: expected 'gibs-no-obsscore 50Cloud: now 15%Weat…' to contain 'no observation'
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/map/features/targets/popup.ts b/frontend/src/map/features/targets/popup.ts
+--- a/frontend/src/map/features/targets/popup.ts
++++ b/frontend/src/map/features/targets/popup.ts
+@@ -232,7 +232,7 @@
+     : null;
+   const parts: string[] = [];
+   if (nowPct != null) parts.push(`now ${nowPct}%`);
+-  if (noObservation) parts.push('no observation');
++  if (noObservation && nowPct == null) parts.push('no observation');
+   else if (atPass != null) parts.push(`at pass ${atPass}%`);
+   if (parts.length === 0) {
+     row.remove();
+```
+
+## the account plan no longer keeps pass order across 90 minutes
+clean blob: 72bb47deba1bb9e109f48dc0348451918a3992a4  (app/host-proof/build.mjs)
+mutated blob: 578c0f36e94da6d2501adef2ceac9610b655123d
+command: node --test --test-name-pattern "fixture artifacts" app/host-proof/proof.test.mjs
+red test: fixture artifacts carry matching lengths and SHA-256 digests
+assertion: app/host-proof/proof.test.mjs:26 assert.deepEqual(passes.map((row) => row.target_id), ['g1-account', 'g1-account-later']);
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/build.mjs b/app/host-proof/build.mjs
+--- a/app/host-proof/build.mjs
++++ b/app/host-proof/build.mjs
+@@ -85,8 +85,8 @@
+     artifacts: Object.fromEntries(Object.entries(files).map(([path, body]) => [path.split('/').at(-1).replace('.json', ''), { path: path.slice(1), sha256: sha(body), bytes: Buffer.byteLength(body) }])),
+   };
+   const accountPasses = [
++    { ...pass, target_id: 'g1-account-later', target_name: 'Account later target', closest_approach: iso(120 * 60_000) },
+     { ...pass, target_id: 'g1-account', target_name: 'Account proof target', closest_approach: iso(30 * 60_000) },
+-    { ...pass, target_id: 'g1-account-later', target_name: 'Account later target', closest_approach: iso(120 * 60_000) },
+   ];
+   const accountBody = JSON.stringify(accountPasses);
+   const accountPath = 'v/g1/private/g1-fixture/ios_passes.json';
+```
+
+## the account plan descriptor digest does not match the body
+clean blob: 72bb47deba1bb9e109f48dc0348451918a3992a4  (app/host-proof/build.mjs)
+mutated blob: 0ce87be4c271e2f5926fe6536378aeae2355a30c
+command: node --test --test-name-pattern "fixture artifacts" app/host-proof/proof.test.mjs
+red test: fixture artifacts carry matching lengths and SHA-256 digests
+assertion: app/host-proof/proof.test.mjs:35 assert.equal(createHash('sha256').update(files[`/${path}`]).digest('hex'), sha256);
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/build.mjs b/app/host-proof/build.mjs
+--- a/app/host-proof/build.mjs
++++ b/app/host-proof/build.mjs
+@@ -92,7 +92,7 @@
+   const accountPath = 'v/g1/private/g1-fixture/ios_passes.json';
+   files[`/${accountPath}`] = accountBody;
+   manifest.artifacts.profiles = {
+-    'g1-fixture': { ios_passes: { path: accountPath, sha256: sha(accountBody), bytes: Buffer.byteLength(accountBody) } },
++    'g1-fixture': { ios_passes: { path: accountPath, sha256: sha(accountBody + 'x'), bytes: Buffer.byteLength(accountBody) } },
+   };
+   files['/manifest.json'] = JSON.stringify(manifest);
+   const profile = { name: 'g1-fixture', displayName: 'Proof fixture' };
+```
+
+## the inset does not fetch its glyph
+clean blob: 861799895b12ec0584000d9ca9ff97f40ab553a2  (frontend/src/map/adapters/maplibre/track-inset.ts)
+mutated blob: d36ed0547ee4e30cbf9b84369b85c32302569db6
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "inset glyph"
+red test: test/ios-protocol.test.ts > registered session protocol > fetches the inset glyph and asks the map for the coastline
+assertion: frontend/test/ios-protocol.test.ts:62 expect(fetches).toContain(INSET_GLYPH_RANGE);
+failure: expected [ '/missing-glyph' ] to include '/glyphs/Open%20Sans%20Regular/0-255.p…'
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/map/adapters/maplibre/track-inset.ts b/frontend/src/map/adapters/maplibre/track-inset.ts
+--- a/frontend/src/map/adapters/maplibre/track-inset.ts
++++ b/frontend/src/map/adapters/maplibre/track-inset.ts
+@@ -281,7 +281,7 @@
+   let removed = false;
+   let freed = false;
+   let openTimer = 0;
+-  void fetch(INSET_GLYPH_RANGE)
++  void fetch('/missing-glyph')
+     .then(async (response) => {
+       if (!response.ok) return;
+       const bytes = await response.arrayBuffer();
+```
+
+## the main map coastline path is not the bundled resource
+clean blob: 0cdcba77c7af9e69e727a4c03fe1b3e90e14fcb2  (frontend/src/map/index.ts)
+mutated blob: 4111a6aa5dea62b5e6e13f36f51876a6c0ea4bae
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "inset glyph"
+red test: test/ios-protocol.test.ts > registered session protocol > fetches the inset glyph and asks the map for the coastline
+assertion: frontend/test/ios-protocol.test.ts:70 expect(coastline).toBe('/ne_110m_coastline.geojson');
+failure: expected '/wrong-coastline.geojson' to be '/ne_110m_coastline.geojson' // Object.is equality
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -253,7 +253,7 @@
+         
+         
+         type: 'geojson',
+-        data: catalogueTileTemplate('natural-earth-lines-labels'),
++        data: '/wrong-coastline.geojson',
+         attribution: shownAttribution(
+           'natural-earth-lines-labels',
+           'Coastlines: <a href="https://www.naturalearthdata.com/">Natural Earth</a>',
+```
+
+## a session tile is fetched again instead of reused
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 6033a3e3b249bf3b77838bc7b64a2e921a8d4a6d
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES and Esri"
+red test: test/ios-protocol.test.ts > registered session protocol > serves GOES and Esri through the registered map protocol
+assertion: frontend/test/ios-protocol.test.ts:123 expect(fetches.filter((url) => url === goes)).toEqual([goes]);
+failure: expected [ …(2) ] to deeply equal [ Array(1) ]
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -119,7 +119,7 @@
+   const session = host === 'ios' && layerForUrl(url)?.storage_policy === 'session';
+   if (session) {
+     const hit = SESSION_TILES.get(url);
+-    if (hit && nowMs - hit.at < SESSION_TILE_MS) {
++    if (false && hit && nowMs - hit.at < SESSION_TILE_MS) {
+       SESSION_TILES.delete(url);
+       SESSION_TILES.set(url, hit);
+       return hit.blob;
+```
+
+## a session tile is reused after its retention window
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 8d716e016c154c1d28969eb5b1f796fc432d17fe
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES and Esri"
+red test: test/ios-protocol.test.ts > registered session protocol > serves GOES and Esri through the registered map protocol
+assertion: frontend/test/ios-protocol.test.ts:126 expect(fetches.filter((url) => url === goes)).toEqual([goes, goes]);
+failure: expected [ Array(1) ] to deeply equal [ …(2) ]
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -95,7 +95,7 @@
+ 
+ const SESSION_TILES = new Map<string, { blob: Blob; at: number }>();
+ const SESSION_TILE_LIMIT = 8;
+-const SESSION_TILE_MS = 30 * 60 * 1000;
++const SESSION_TILE_MS = 24 * 60 * 60 * 1000;
+ 
+ export const BLACK_MARBLE_IDS = ['black-marble-2016-baseline', 'black-marble-2016-earth-pack'] as const;
+ 
+```
+
+## session tiles are not evicted under cache pressure
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: cf3fe6e523e7f499036c3a02996ada7725b509b5
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES and Esri"
+red test: test/ios-protocol.test.ts > registered session protocol > serves GOES and Esri through the registered map protocol
+assertion: frontend/test/ios-protocol.test.ts:133 expect(fetches.filter((url) => url === goes).length).toBe(before + 1);
+failure: expected 2 to be 3 // Object.is equality
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -94,7 +94,7 @@
+ }
+ 
+ const SESSION_TILES = new Map<string, { blob: Blob; at: number }>();
+-const SESSION_TILE_LIMIT = 8;
++const SESSION_TILE_LIMIT = 100;
+ const SESSION_TILE_MS = 30 * 60 * 1000;
+ 
+ export const BLACK_MARBLE_IDS = ['black-marble-2016-baseline', 'black-marble-2016-earth-pack'] as const;
+```
+
+## an online Esri tile is kept in the session cache
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: af904a9a962d444903171c73c8494919a65a1b8d
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES and Esri"
+red test: test/ios-protocol.test.ts > registered session protocol > serves GOES and Esri through the registered map protocol
+assertion: frontend/test/ios-protocol.test.ts:136 expect(fetches.filter((url) => url === esri)).toEqual([esri, esri]);
+failure: expected [ Array(1) ] to deeply equal [ …(2) ]
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -116,7 +116,7 @@
+   if (signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+   const request = iosTileRequest(url, host);
+   if (!request) return null;
+-  const session = host === 'ios' && layerForUrl(url)?.storage_policy === 'session';
++  const session = host === 'ios' && (layerForUrl(url)?.storage_policy === 'session' || layerForUrl(url)?.storage_policy === 'online');
+   if (session) {
+     const hit = SESSION_TILES.get(url);
+     if (hit && nowMs - hit.at < SESSION_TILE_MS) {
+```
+
+## an in-flight GOES fetch ignores cancellation
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 6040627f9f2ee86006d8baf20f9514e1dd21f50f
+command: cd frontend && bun x vitest run test/ios-protocol.test.ts -t "GOES and Esri"
+red test: test/ios-protocol.test.ts > registered session protocol > serves GOES and Esri through the registered map protocol
+assertion: frontend/test/ios-protocol.test.ts:146 expect(fetchSignal).toBe(controller.signal);
+failure: expected undefined to be AbortSignal{ aborted: false, …(2), …(2) } // Object.is equality
+red: exit 1; 1 failed | 1 skipped (2)
+green after restore: exit 0; 1 passed | 1 skipped (2)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -126,7 +126,7 @@
+     }
+     if (hit) SESSION_TILES.delete(url);
+   }
+-  const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers, signal });
++  const response = await fetchImpl(request.url, { cache: 'no-store', headers: request.headers });
+   if (!response.ok) return null;
+   const blob = await response.blob();
+   if (session) {
+```
+
+## Rclone commits before the protected manifest
+clean blob: 2abb5b76838c1d2840e418b0483e3d3e05648dbd  (scripts/deploy.sh)
+mutated blob: c4625fdecebd5308fe91246bdefc008661860db6
+command: python -m pytest -q --tb=line tests/test_publish_order.py::test_rclone_activates_the_pointer_after_the_current_bodies
+red test: tests/test_publish_order.py::test_rclone_activates_the_pointer_after_the_current_bodies
+assertion: tests/test_publish_order.py:105 assert body < protected < public
+failure: assert 3 < 2
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/scripts/deploy.sh b/scripts/deploy.sh
+--- a/scripts/deploy.sh
++++ b/scripts/deploy.sh
+@@ -64,11 +64,11 @@
+ 
+ # The public version selects both projections. Commit it only after staging
+ # the matching protected manifest, even for ticks with no private profiles.
++rclone copyto "$STAGE/manifest.json" "$REMOTE/manifest.json" \
++  --header-upload "Cache-Control: public, max-age=10" \
++  $VERBOSE_FLAG
+ rclone copyto "$STAGE/protected/manifest.json" "$REMOTE/protected/v/$VERSION/manifest.json" \
+   --header-upload "Cache-Control: private, no-store" \
+-  $VERBOSE_FLAG
+-rclone copyto "$STAGE/manifest.json" "$REMOTE/manifest.json" \
+-  --header-upload "Cache-Control: public, max-age=10" \
+   $VERBOSE_FLAG
+ 
+ # NOTE: pruning is intentionally NOT done in this deploy step.
+```
+
+## a tick with no private profile leaves the old protected pointer
+clean blob: 294f0cc1716a7620aff8a0bf570b108016fc4515  (generator/manifest.py)
+mutated blob: ac976d361a652035d7e5ecd73a0583b8f9caed45
+command: python -m pytest tests/test_ios_candidates.py::test_a_tick_without_a_private_profile_replaces_the_protected_pointer -q --tb=line
+red test: tests/test_ios_candidates.py::test_a_tick_without_a_private_profile_replaces_the_protected_pointer
+assertion: tests/test_ios_candidates.py:79 assert protected["version"] == website["version"] == "20241017T130000Z"
+failure: AssertionError: assert '20241017T120000Z' == '20241017T130000Z'
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/generator/manifest.py b/generator/manifest.py
+--- a/generator/manifest.py
++++ b/generator/manifest.py
+@@ -160,7 +160,8 @@
+     protected_path = protected_dir / "manifest.json"
+     protected_tmp = protected_path.with_suffix(".json.tmp")
+     protected_tmp.write_text(json.dumps(protected, indent=2, sort_keys=True))
+-    protected_tmp.replace(protected_path)
++    if protected_profiles:
++        protected_tmp.replace(protected_path)
+     return manifest_path
+ 
+ 
+```
+
+## pruning skips the protected version prefix
+clean blob: 874cf4ed3681faa7e52c3f21d7131aabfa4afa06  (scripts/prune_versions.sh)
+mutated blob: 1460b1ba11313439f7eb9f654dc78e8777787768
+command: python -m pytest tests/test_publish_order.py::test_prune_covers_the_protected_prefix_and_keeps_the_current_version -q --tb=line
+red test: tests/test_publish_order.py::test_prune_covers_the_protected_prefix_and_keeps_the_current_version
+assertion: tests/test_publish_order.py:172 assert "delete r2:test-bucket/protected/v/" in log
+failure: AssertionError: assert 'delete r2:test-bucket/protected/v/' in 'cat r2:test-bucket/manifest.json\ndelete r2:test-bucket/v/ --min-age 6h --use-se
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/scripts/prune_versions.sh b/scripts/prune_versions.sh
+--- a/scripts/prune_versions.sh
++++ b/scripts/prune_versions.sh
+@@ -39,11 +39,6 @@
+   --use-server-modtime \
+   --exclude "${CURRENT_VERSION}/**" \
+   $VERBOSE_FLAG || true
+-rclone delete "$REMOTE/protected/v/" \
+-  --min-age "${KEEP_HOURS}h" \
+-  --use-server-modtime \
+-  --exclude "${CURRENT_VERSION}/**" \
+-  $VERBOSE_FLAG || true
+ 
+ # 3. Empty leftover directory entries (rclone leaves dir markers on some backends).
+ rclone rmdirs "$REMOTE/v/" --leave-root $VERBOSE_FLAG 2>/dev/null || true
+```
+
+## revocation during a protected read still releases headers
+clean blob: 4058109ce13bbada5d1ca1001197d5bd57b46a33  (worker/src/device-account.ts)
+mutated blob: 7554adc83cf337a07b51f91ecc06455d5a5b0947
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "protected GET, HEAD"
+red test: test/device-auth.test.ts > device access > rechecks admission before protected GET, HEAD, and conditional headers
+assertion: worker/test/device-auth.test.ts:998 expect(admitted.status).toBe(404);
+failure: expected 200 to be 404 // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -568,7 +568,7 @@
+       } catch {
+         return this.denial(503);
+       }
+-      if (!described?.httpEtag || !this.matches(admitted)) return this.denial(404);
++      if (!described?.httpEtag) return this.denial(404);
+       return await this.describedResponse(inbound, described, null, admitted);
+     }
+     let object: R2ObjectBody | null;
+```
+
+## Skip admission after conditional cancellation
+clean blob: 4058109ce13bbada5d1ca1001197d5bd57b46a33  (worker/src/device-account.ts)
+mutated blob: 443a4e76624d79b5f42a700023a483cd39cf3776
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "revocation during conditional cancellation"
+red test: test/device-auth.test.ts > device access > denies protected headers after revocation during conditional cancellation
+assertion: worker/test/device-auth.test.ts:1040 expect(result.status).toBe(404);
+failure: expected 304 to be 404 // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -623,7 +623,6 @@
+       : notModifiedSince(inbound.get('if-modified-since'), described.uploaded);
+     if (unchanged) {
+       await cancelBody(object);
+-      if (!this.matches(admitted)) return this.denial(404);
+       return new Response(null, { status: 304, headers });
+     }
+     if (!object) return new Response(null, { status: 200, headers });
+```
+
+## Skip admission after awaiting the first chunk
+clean blob: 4058109ce13bbada5d1ca1001197d5bd57b46a33  (worker/src/device-account.ts)
+mutated blob: f95012155d7f25c539eee8bfccbfe1250cc87866
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "revocation during first chunk"
+red test: test/device-auth.test.ts > device access > denies protected headers after revocation during first chunk
+assertion: worker/test/device-auth.test.ts:1040 expect(result.status).toBe(404);
+failure: expected 200 to be 404 // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/device-account.ts b/worker/src/device-account.ts
+--- a/worker/src/device-account.ts
++++ b/worker/src/device-account.ts
+@@ -635,10 +635,6 @@
+       await reader.cancel().catch(() => {});
+       return this.denial(503);
+     }
+-    if (!this.matches(admitted)) {
+-      await reader.cancel().catch(() => {});
+-      return this.denial(404);
+-    }
+     return new Response(this.guardedReader(reader, admitted, staged), { status: 200, headers });
+   }
+ 
+```
+
+## Accept a non-GET request
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: 910f018252f38cbaea62248f641d10ea790856a8
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:335 assert.equal((await check({ ...delivered, method: 'POST' })).status, 'fail');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -587,7 +587,7 @@
+         if (proof.expectsAccountPlan) {
+           await proof.fixtureReady;
+           const plan = proof.fixtureEvidence?.accountPlan;
+-          requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
++          requireValue(plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+           requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+```
+
+## Accept a different local plan path
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: 33f216c7589c7e8a44692f4ccfc7db24a83349af
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:336 assert.equal((await check({ ...delivered, path: '/v/g1/ios_passes.json' })).status, 'fail');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -587,7 +587,7 @@
+         if (proof.expectsAccountPlan) {
+           await proof.fixtureReady;
+           const plan = proof.fixtureEvidence?.accountPlan;
+-          requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
++          requireValue(plan?.method === 'GET' && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+           requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+```
+
+## Accept corrupted delivered bytes
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: 60640651f692581027ee1eebf8ec80e614156154
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:337 assert.equal((await check(await accountResponse('GET', url, new Response('[]')))).status, 'fail');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -588,7 +588,6 @@
+           await proof.fixtureReady;
+           const plan = proof.fixtureEvidence?.accountPlan;
+           requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+-          requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+           requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
+```
+
+## Accept an absent near Queue card
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: 7c648bed2d5a07e3fb801793502e30f0caf2eb58
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:347 assert.equal((await check(delivered)).status, 'fail', 'near card must appear in Queue');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -589,7 +589,6 @@
+           const plan = proof.fixtureEvidence?.accountPlan;
+           requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+           requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+-          requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+           requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
+         }
+```
+
+## Accept a later card inside Queue
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: dc353e775c40697cb6e8377f48632e819bd9eff8
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:341 assert.equal((await check(delivered)).status, 'fail', 'later card must stay out of Queue');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -590,7 +590,6 @@
+           requireValue(plan?.method === 'GET' && plan.path === ACCOUNT_PATH && plan.declaredPath === ACCOUNT_PATH, 'Private plan request was not recorded');
+           requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+-          requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+           requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
+         }
+         const plugin = native();
+```
+
+## Accept a missing Upcoming card
+clean blob: a7c50a2bb1a284368329100ccd441da745ab5403  (app/host-proof/probes.mjs)
+mutated blob: 032ff901c0cc6734ba53c31f0835e2e59bd3b595
+command: node --test --test-name-pattern "selected native check 6" app/host-proof/proof.test.mjs
+red test: selected native check 6 requires the delivered private GET, digest and both time windows
+assertion: app/host-proof/proof.test.mjs:344 assert.equal((await check(delivered)).status, 'fail', 'later card must appear in Upcoming');
+failure: ERR_ASSERTION
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/app/host-proof/probes.mjs b/app/host-proof/probes.mjs
+--- a/app/host-proof/probes.mjs
++++ b/app/host-proof/probes.mjs
+@@ -591,7 +591,6 @@
+           requireValue(/^[a-f0-9]{64}$/.test(plan.digest) && plan.digest === plan.expectedDigest, 'Private plan digest does not match the descriptor');
+           requireValue(plan.queueCard === 'Account proof target', 'Near account card is not in Queue');
+           requireValue(plan.laterInQueue === false, 'Later account card is in Queue');
+-          requireValue(plan.upcomingCard === 'Account later target', 'Later account card is not in Upcoming');
+         }
+         const plugin = native();
+         const verbs = [];
+```
+
+## Keep old mounted pins while track is pending
+clean blob: 0cdcba77c7af9e69e727a4c03fe1b3e90e14fcb2  (frontend/src/map/index.ts)
+mutated blob: 7a92d3189bbfe14b868e95cd6ebf483f1b47781f
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "updates actual mounted"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > updates actual mounted pins, both panes and storage while track is blocked and across same-version recovery
+assertion: frontend/test/ios-plan-panes.test.ts:211 expect(ids()).toEqual(['near', 'later']);
+failure: expected [ 'old' ] to deeply equal [ 'near', 'later' ]
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -427,7 +427,7 @@
+   setTargetPasses(passes);
+   setLaunchPasses(passes);
+   if (ios) {
+-    refreshTargetsSource();
++    if (!mapRender.mounted) refreshTargetsSource();
+     if (!core.hasLayer('targets-layer')) {
+       core.ensureLayer(targetsLayer());
+       bindTargetInteractions(core);
+```
+
+## Skip pool-only recovery without a ranked snapshot
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: 1942f38c51cff822ccd5b9b028834736498cc56d
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "updates actual mounted"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > updates actual mounted pins, both panes and storage while track is blocked and across same-version recovery
+assertion: frontend/test/ios-plan-panes.test.ts:217 expect(main.bootFromSnapshot()).toBe(true);
+failure: expected false to be true // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -797,7 +797,7 @@
+   const account = accountName();
+   const profile = currentProfile?.name ?? account;
+   const pool = hostKind() === 'ios' ? applicableIosPool(snap?.manifest.version ?? '', account, profile) : null;
+-  if (pool?.manifest && (!snap || pool.version > snap.manifest.version)) {
++  if (pool?.manifest && snap && pool.version > snap.manifest.version) {
+     currentManifest = pool.manifest;
+     currentTop5 = [];
+     currentTop24h = [];
+```
+
+## Commit a superseded profile read
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: de39b1a0200548dc1b0cb1e3c75eaa7617fd8cc5
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "discards a completed"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > discards a completed pool read after the selected profile changes
+assertion: frontend/test/ios-plan-panes.test.ts:301 expect(readIosPool()).toBeNull();
+failure: expected { version: '20261211T010000Z', …(5) } to be null
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -319,7 +319,6 @@
+ 
+ function acceptsRefresh(manifest: Manifest, account: string, profile?: string): boolean {
+   if (hostKind() !== 'ios') return true;
+-  if (accountName() !== account || currentProfile?.name !== profile) return false;
+   const stored = readIosPool();
+   if (stored?.account === account && (stored.profile ?? account) === (profile ?? account)
+     && stored.version > manifest.version) return false;
+```
+
+## Superseding cold render skips vendor readiness
+clean blob: 0cdcba77c7af9e69e727a4c03fe1b3e90e14fcb2  (frontend/src/map/index.ts)
+mutated blob: 2fb12beaabe9f4cc18f7d7a4d9411119cc198f2e
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "waits for the shared"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > waits for the shared vendor load and mounts once for the newest cold render
+assertion: frontend/test/ios-plan-panes.test.ts:271 expect(vendor.getSource('targets')).toBeUndefined();
+failure: expected { …(3) } to be undefined
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -416,7 +416,7 @@
+     attachBasemap(core);
+     mapRender.loading = vendor.whenLoaded();
+   }
+-  if (mapRender.loading) {
++  if (mapRender.loading && generation === 1) {
+     await mapRender.loading;
+     mapRender.loading = null;
+     if (generation !== mapRender.generation) return;
+```
+
+## Admit a present null discriminator
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 6c730f213eaebf6379790c390219f14bdc191031
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "available, withheld, and missing"
+red test: src/host/ios-r9.test.ts > score states > shows available, withheld, and missing on the card, pin, and popup
+assertion: frontend/src/host/ios-r9.test.ts:69 expect(readScoreState({ score: 72, scoreState: null }).kind).toBe('missing');
+failure: expected 'available' to be 'missing' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -386,7 +386,8 @@
+   if (typeof state === 'string') {
+     try { state = JSON.parse(state); } catch { return { kind: 'missing' }; }
+   }
+-  if (state === null || typeof state !== 'object') return { kind: 'missing' };
++  if (state === null) return { kind: 'available', score: Number(record.score) };
++  if (typeof state !== 'object') return { kind: 'missing' };
+   const kind = (state as { kind?: unknown }).kind;
+   if (kind === 'withheld') return { kind: 'withheld' };
+   if (kind === 'missing') return { kind: 'missing' };
+```
+
+## Admit invalid explicit components
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 40e2b04d4b45c1c1c8b03de36199cb90d6287a97
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "uses only the decoded"
+red test: src/host/ios-r9.test.ts > score states > uses only the decoded score and components through ingestion, cards and Map hits
+assertion: frontend/src/host/ios-r9.test.ts:99 expect(presentPass(source, 'ios').scoreState.kind).toBe('missing');
+failure: expected 'available' to be 'missing' // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -395,7 +395,6 @@
+     if (score === undefined) return { kind: 'missing' };
+     const supplied = (state as { components?: unknown }).components;
+     const components = scoreComponents(supplied);
+-    if (supplied !== undefined && !components) return { kind: 'missing' };
+     return { kind: 'available', score, components };
+   }
+   return { kind: 'missing' };
+```
+
+## Display stale raw score components
+clean blob: 7f0542c4436ee1a02a5df898b392c6ae54d8cd38  (frontend/src/card.ts)
+mutated blob: cc2c2af27379514fdf6b3f2665fbb92f14ecb242
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "uses only the decoded"
+red test: src/host/ios-r9.test.ts > score states > uses only the decoded score and components through ingestion, cards and Map hits
+assertion: frontend/src/host/ios-r9.test.ts:89 expect(card.querySelector('.score-breakdown')?.textContent).toContain('87');
+failure: expected '★★★☆☆ worth knowing · score 41p(unobs…' to contain '87'
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/card.ts b/frontend/src/card.ts
+--- a/frontend/src/card.ts
++++ b/frontend/src/card.ts
+@@ -248,7 +248,7 @@
+       ? makeTag('obs-noobs', 'score unavailable')
+       : shown.components && p.score_components
+         ? renderScoreWithBreakdown({
+-          ...p, score: shown.score, score_components: shown.components,
++          ...p, score: shown.score, score_components: p.score_components,
+           p_unobstructed: shown.components.p_unobstructed,
+         })
+         : renderScoreValue(shown.score);
+```
+
+## Keep a conflicting raw score through ingestion
+clean blob: 05a3adb75782263c6dd9f4591b757c6d8cbcceb2  (frontend/src/host/catalogue.ts)
+mutated blob: 5cbd63fe183a0e753bedd0dc1d818fe8e15a893a
+command: cd frontend && bun x vitest run src/host/ios-r9.test.ts -t "uses only the decoded"
+red test: src/host/ios-r9.test.ts > score states > uses only the decoded score and components through ingestion, cards and Map hits
+assertion: frontend/src/host/ios-r9.test.ts:85 expect(row.score).toBe(41);
+failure: expected 99 to be 41 // Object.is equality
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/host/catalogue.ts b/frontend/src/host/catalogue.ts
+--- a/frontend/src/host/catalogue.ts
++++ b/frontend/src/host/catalogue.ts
+@@ -452,7 +452,7 @@
+   const scored = readScoreState(pass, host);
+   const restrictCloud = host === 'ios' && restrictedCloudSource(pass.cloud_source);
+   if (scored.kind === 'available') {
+-    return { ...pass, scoreState: scored, score: scored.score, score_components: scored.components as T['score_components'] };
++    return { ...pass, scoreState: scored, score: pass.score, score_components: scored.components as T['score_components'] };
+   }
+   const next: Record<string, unknown> = { ...pass, scoreState: scored };
+   if (scored.kind === 'withheld') next.score_withheld = true;
+```
+
+## Dispatch private and unclassified rows from canonical input
+clean blob: 6419ef6c842165084e2034a854406b89c9c186ef  (frontend/src/tile-precache.ts)
+mutated blob: 7adec0b1267b50dc46e333b4a308751d944764f4
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "signed-in canonical"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > dispatches the signed-in canonical plan and not a private or unclassified row
+assertion: frontend/test/ios-plan-panes.test.ts:346 expect(ids).toEqual(['public-row', 'second', 'third']);
+failure: expected [ 'unclassified', 'override', …(1) ] to deeply equal [ 'public-row', 'second', 'third' ]
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -306,7 +306,6 @@
+   const seen = new Set<string>();
+   const eligible: PassEntry[] = [];
+   for (const pass of passes) {
+-    if (pass.provenance !== 'public-catalog') continue;
+     if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+     if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+     const row = byId.get(pass.target_id);
+```
+
+## Burn the prefetch version on a failed catalogue read
+clean blob: 8c807d24f6d29653523422635452d6f62f060a92  (frontend/src/main.ts)
+mutated blob: df550d2122339d839079c30b55fc10340a1a8b4f
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "signed-in canonical"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > dispatches the signed-in canonical plan and not a private or unclassified row
+assertion: frontend/test/ios-plan-panes.test.ts:343 expect(tiles.precacheTilesForTargets).toHaveBeenCalledTimes(1);
+failure: expected "precacheTilesForTargets" to be called 1 times, but got 0 times
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -312,7 +312,7 @@
+   const catalog = await fetchCuratedTargets(manifest).catch(() => []);
+   if (!acceptsRefresh(manifest, account, profile)) return;
+   const admitted = publicPrefetchPasses(selectIosPool(passes, Date.now()).queue, catalog);
+-  if (!admitted.length || currentManifest?.version !== manifest.version || !isOnline()) return;
++  if (!admitted.length) { lastPrefetchedVersion = manifest.version; return; }
+   precacheTilesForTargets(admitted, gibsTrueColorUrl(yesterdayIso()));
+   lastPrefetchedVersion = manifest.version;
+ }
+```
+
+## Wrangler commits before the protected manifest
+clean blob: dba81036795556f99a7dfe0670a4917a7d691a5a  (scripts/deploy_wrangler.sh)
+mutated blob: fc0abad8298e99bd1377ea6a760e9fc6d449f2c7
+command: python -m pytest -q --tb=line tests/test_publish_order.py::test_wrangler_strips_forecast_from_both_pointers_after_the_bodies
+red test: tests/test_publish_order.py::test_wrangler_strips_forecast_from_both_pointers_after_the_bodies
+assertion: tests/test_publish_order.py:152 assert body < pointer < len(lines) - 1
+failure: AssertionError: assert 3 < (4 - 1)
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/scripts/deploy_wrangler.sh b/scripts/deploy_wrangler.sh
+--- a/scripts/deploy_wrangler.sh
++++ b/scripts/deploy_wrangler.sh
+@@ -45,11 +45,11 @@
+     --cache-control "private, no-store" --remote >/dev/null
+ done < "$STAGE/private.list"
+ 
++wrangler r2 object put "$BUCKET/manifest.json" \
++  --file "$STAGE/manifest.json" --content-type "application/json" \
++  --cache-control "public, max-age=10" --remote >/dev/null
+ wrangler r2 object put "$BUCKET/protected/v/$VERSION/manifest.json" \
+   --file "$STAGE/protected/manifest.json" --content-type "application/json" \
+   --cache-control "private, no-store" --remote >/dev/null
+-wrangler r2 object put "$BUCKET/manifest.json" \
+-  --file "$STAGE/manifest.json" --content-type "application/json" \
+-  --cache-control "public, max-age=10" --remote >/dev/null
+ 
+ echo "==> Deploy complete. Version: $VERSION"
+```
+
+## Publish a same-length corrupt private body
+clean blob: 4a1996e4cc107c959bcba6300be992f6a794f11d  (scripts/stage_plan.py)
+mutated blob: 3fd3ceba9a8e64b17c6a183a10ea68d08b0cbdc0
+command: python -m pytest -q --tb=line tests/test_publish_order.py::test_rclone_refuses_an_incomplete_body_and_a_lost_listing
+red test: tests/test_publish_order.py::test_rclone_refuses_an_incomplete_body_and_a_lost_listing
+assertion: tests/test_publish_order.py:137 assert corrupt.returncode != 0
+failure: AssertionError: assert 0 != 0
+red: exit 1; 1 failed, 0 passed
+green after restore: exit 0; 1 passed, 0 failed
+patch:
+```
+diff --git a/scripts/stage_plan.py b/scripts/stage_plan.py
+--- a/scripts/stage_plan.py
++++ b/scripts/stage_plan.py
+@@ -49,7 +49,6 @@
+         shutil.copyfile(source, dest)
+         if (
+             dest.stat().st_size != entry["bytes"]
+-            or hashlib.sha256(dest.read_bytes()).hexdigest() != entry["sha256"]
+         ):
+             raise ValueError("artifact byte length or digest mismatch")
+ 
+```
+
+## Admit a nonfinite target coordinate
+clean blob: 6419ef6c842165084e2034a854406b89c9c186ef  (frontend/src/tile-precache.ts)
+mutated blob: 9d27277cbef1d9933297501c5b0f2ddfc7c25847
+command: cd frontend && bun x vitest run test/ios-plan-panes.test.ts -t "signed-in canonical"
+red test: test/ios-plan-panes.test.ts > one iOS pool across the panes > dispatches the signed-in canonical plan and not a private or unclassified row
+assertion: frontend/test/ios-plan-panes.test.ts:346 expect(ids).toEqual(['public-row', 'second', 'third']);
+failure: expected [ 'nan', 'public-row', 'second' ] to deeply equal [ 'public-row', 'second', 'third' ]
+red: exit 1; 1 failed | 5 skipped (6)
+green after restore: exit 0; 1 passed | 5 skipped (6)
+patch:
+```
+diff --git a/frontend/src/tile-precache.ts b/frontend/src/tile-precache.ts
+--- a/frontend/src/tile-precache.ts
++++ b/frontend/src/tile-precache.ts
+@@ -307,7 +307,6 @@
+   const eligible: PassEntry[] = [];
+   for (const pass of passes) {
+     if (pass.provenance !== 'public-catalog') continue;
+-    if (!Number.isFinite(pass.target_lat) || !Number.isFinite(pass.target_lon)) continue;
+     if (pass.target_id.startsWith('personal:') || pass.target_id.startsWith('launch:')) continue;
+     const row = byId.get(pass.target_id);
+     const lat = row?.geom?.lat;
+```
+
+## Second principal receives success on the same private artifact
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec  (worker/src/device-auth.ts)
+mutated blob: fbb76150eaad1781656e53551cac8c05f5161fa7
+command: cd worker && bun x vitest run test/device-auth.test.ts -t "private ios plan"
+red test: test/device-auth.test.ts > device access > serves a private ios plan only to the granted native principal
+assertion: worker/test/device-auth.test.ts:935 expect(bobDenied.status).toBe(404);
+failure: expected 200 to be 404 // Object.is equality
+red: exit 1; 1 failed | 68 skipped (69)
+green after restore: exit 0; 1 passed | 68 skipped (69)
+patch:
+```
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -888,7 +888,7 @@
+   if (!match?.[1] || !match[2] || match[2].includes('..') || match[2].includes('//') || match[2].includes('\\')) return empty(404);
+   const siteKey = `v/${match[1]}/${match[2]}`;
+   const scoped = scopedProfile(siteKey);
+-  if (scoped && scoped !== device.account.profile.name) return empty(404);
++  if (scoped && scoped !== device.account.profile.name) return empty(200);
+   const headers: Record<string, string> = {};
+   const matchHeader = request.headers.get('if-none-match');
+   const modifiedSince = request.headers.get('if-modified-since');
+```

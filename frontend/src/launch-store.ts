@@ -1,3 +1,4 @@
+import { hostKind } from './host/catalogue';
 import { sameOriginFetch, type StringFetch } from './host/facade';
 import { parseLaunchArtifact, parseLaunchPointer, type LaunchArtifact, type LaunchCatalog, type LaunchPointer } from './launch-schema';
 
@@ -68,7 +69,10 @@ export class LaunchStore {
   private clockKey = '';
   private observedPointer: LaunchPointer | null = null;
   constructor(private fetcher: StringFetch = sameOriginFetch) {}
-  getState(): LaunchState { return this.state; }
+  getState(): LaunchState {
+    if (hostKind() === 'ios') return freeze({ artifact: null, pointer: null, availability: 'unavailable' });
+    return this.state;
+  }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -98,6 +102,11 @@ export class LaunchStore {
     }
   }
   restore(): Promise<void> {
+    if (hostKind() === 'ios') {
+      this.restored = Promise.resolve();
+      this.publish({ artifact: null, pointer: null, availability: 'unavailable' });
+      return this.restored;
+    }
     if (this.restored) return this.restored;
     this.restored = (async () => {
       try {
@@ -119,6 +128,10 @@ export class LaunchStore {
     return this.restored;
   }
   refresh(online = true): Promise<void> {
+    if (hostKind() === 'ios') {
+      this.publish({ artifact: null, pointer: null, availability: 'unavailable' });
+      return Promise.resolve();
+    }
     if (online !== this.latestOnline) this.onlineIntent += 1;
     this.latestOnline = online;
     if (!online && this.inFlight) {

@@ -363,3 +363,12 @@ describe('resolveRealEarthGeoIRFrame', () => {
     });
   });
 });
+
+describe('infrared product identity', () => {
+  it('never rewrites a different product into a known GIBS layer', () => {
+    for (const name of ['GOES-East', 'GOES-West', 'Himawari']) {
+      const layer = name + '_other_product';
+      expect(gibsGeoIRUrl(layer, '2026-06-21T17:30:00Z')).toContain('/best/' + layer + '/default/');
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import { hostKind } from './host/catalogue';
 import { hostRequest } from './host/facade';
 import { NetworkTransportError } from './network-probe';
 import type {
@@ -138,8 +139,18 @@ export async function fetchArtifact<T>(
   if (!entry) {
     throw new Error(`manifest has no artifact "${name}"`);
   }
+  return readManifestEntry<T>(entry, name, baseUrl);
+}
+
+export async function readManifestEntry<T>(
+  entry: ArtifactEntry,
+  name: string,
+  baseUrl = '',
+): Promise<T> {
   const url = `${baseUrl}/${entry.path}`;
-  const resp = await withNetworkTransport(() => hostRequest(url, { cache: 'force-cache' })); // versioned path → safe to cache long
+  const mixed = name === 'passes' || name === 'top5' || name === 'top_24h' || name === 'status' || name === 'ios_passes';
+  const cache = hostKind() === 'ios' && mixed ? 'no-store' : 'force-cache';
+  const resp = await withNetworkTransport(() => hostRequest(url, { cache }));
   if (!resp.ok) {
     throw new Error(`artifact ${name} fetch failed: ${resp.status}`);
   }
@@ -196,6 +207,24 @@ export async function fetchTop24h(
 ): Promise<PassEntry[]> {
   if (!resolveArtifactEntry(manifest, 'top_24h', profileName)) return [];
   return fetchArtifact<PassEntry[]>(manifest, 'top_24h', baseUrl, profileName);
+}
+
+export async function fetchIosPasses(
+  manifest: Manifest,
+  baseUrl = '',
+  profileName?: string,
+): Promise<PassEntry[] | null> {
+  if (profileName) {
+    const profiles = manifest.artifacts.profiles;
+    const block = profiles && typeof profiles === 'object' && !('path' in profiles)
+      ? (profiles as Record<string, { ios_passes?: ArtifactEntry }>)[profileName]
+      : undefined;
+    const entry = block?.ios_passes;
+    if (!entry || !('path' in entry) || !entry.sha256) return null;
+    return readManifestEntry<PassEntry[]>(entry, 'ios_passes', baseUrl);
+  }
+  if (!resolveArtifactEntry(manifest, 'ios_passes')) return null;
+  return fetchArtifact<PassEntry[]>(manifest, 'ios_passes', baseUrl);
 }
 
 /** Cupola keepsake windows — daylit + low-cloud + land/ocean-mix moments for

@@ -1,6 +1,6 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import { fetchGeoIR } from '../../../host/geo-ir';
+import { fetchGeoIRTile } from '../../../host/geo-ir';
 import { assertCatalogueTiles } from '../../../host/tiles';
 import {
   GEO_IR_SOURCES,
@@ -113,5 +113,5 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch, activeTemplate?:
 }
 
 export function registerGeoIRTileProtocol(activeTemplate: ActiveTemplate): void {
-  addProtocol(GEO_IR_TILE_PROTOCOL, createGeoIRTileHandler(fetchGeoIR, activeTemplate));
+  addProtocol(GEO_IR_TILE_PROTOCOL, createGeoIRTileHandler(fetchGeoIRTile, activeTemplate));
 }

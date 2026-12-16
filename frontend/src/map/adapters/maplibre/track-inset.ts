@@ -3,6 +3,7 @@ import { hostRequest, hostTileUrl } from '../../../host/facade';
 import { tileTemplate } from '../../../host/tiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
+import { catalogueTileTemplate, hostKind, iosMapRequest, shownAttribution } from '../../../host/catalogue';
 import { insetTrackBounds, type LonLat } from '../../../insets/bounds';
 import { PLAN_RASTER_NAME_ZOOM, PLAN_WORLD_LABEL_ZOOM, PLAN_WORLD_PLACES, planTier, type PlanPlace } from '../../../insets/plan-labels';
 import { terminatorNightPolygonFeatures } from '../../../terminator';
@@ -21,6 +22,10 @@ export function trackInsetLabelTiles(): string[] {
 }
 
 const ESRI_LABEL_TILES = trackInsetLabelTiles();
+if (ESRI_DARK_TILES[0] !== catalogueTileTemplate('esri-dark-gray')
+    || ESRI_LABEL_TILES[0] !== catalogueTileTemplate('esri-reference-labels')) {
+  throw new Error('inset tiles drifted from the catalogue');
+}
 
 type RasterInk = { service: string; box: readonly number[]; ink?: readonly number[] };
 
@@ -43,7 +48,8 @@ const INSET_BASEMAP_MAX_ZOOM = 20;
 const INSET_LABEL_MAX_ZOOM = 19;
 
 const INSET_GLYPHS = '/glyphs/{fontstack}/{range}.pbf';
-const INSET_GLYPH_RANGE = '/glyphs/Open%20Sans%20Regular/0-255.pbf';
+export const INSET_GLYPH_RANGE = '/glyphs/Open%20Sans%20Regular/0-255.pbf';
+export const INSET_COASTLINE = '/ne_110m_coastline.geojson';
 
 /** A 274px column needs a zoom below 0 to hold one orbit. */
 const INSET_MIN_ZOOM = -2;
@@ -216,8 +222,9 @@ export function planShouldRefit(freed: boolean, trackDirty: boolean, sizeChanged
 export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement): TrackInset {
   const map: MapLibreMap = new Map({
     container: frame,
+    transformRequest: (url: string, resourceType?: string) => iosMapRequest(url, resourceType),
     interactive: true,
-    attributionControl: false,
+    attributionControl: hostKind() === 'ios' ? { compact: false } : false,
     fadeDuration: 0,
     minZoom: INSET_MIN_ZOOM,
     maxZoom: INSET_MAX_ZOOM,
@@ -236,9 +243,21 @@ export function createTrackInset(frame: HTMLElement, markerElement: HTMLElement)
       version: 8,
       glyphs: INSET_GLYPHS,
       sources: {
-        'inset-basemap': { type: 'raster', tiles: ESRI_DARK_TILES, tileSize: 256, maxzoom: INSET_BASEMAP_MAX_ZOOM },
+        'inset-basemap': {
+          type: 'raster',
+          tiles: ESRI_DARK_TILES,
+          tileSize: 256,
+          maxzoom: INSET_BASEMAP_MAX_ZOOM,
+          ...(hostKind() === 'ios' ? { attribution: shownAttribution('esri-dark-gray', '') } : {}),
+        },
         'inset-night': { type: 'geojson', data: EMPTY },
-        'inset-labels': { type: 'raster', tiles: ESRI_LABEL_TILES, tileSize: 256, maxzoom: INSET_LABEL_MAX_ZOOM },
+        'inset-labels': {
+          type: 'raster',
+          tiles: ESRI_LABEL_TILES,
+          tileSize: 256,
+          maxzoom: INSET_LABEL_MAX_ZOOM,
+          ...(hostKind() === 'ios' ? { attribution: shownAttribution('esri-reference-labels', '') } : {}),
+        },
         'inset-world-names': { type: 'geojson', data: collection(PLAN_WORLD_PLACES) },
         'inset-countries': { type: 'geojson', data: collection(planTier(0)) },
         'inset-track': { type: 'geojson', data: EMPTY },

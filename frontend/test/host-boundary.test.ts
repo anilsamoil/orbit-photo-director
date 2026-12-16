@@ -160,7 +160,7 @@ describe('host boundary', () => {
         calls.push(path);
         return new Response('{}', { status: 200 });
       },
-      snapshot: { read: () => snapshot as never, write: () => true, clear() {} },
+      snapshot: { ...browserHost.snapshot, read: () => snapshot as never, write: () => true, clear() {} },
     });
     try {
       await hostRequest('/manifest.json');
