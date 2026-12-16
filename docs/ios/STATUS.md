@@ -2,6 +2,19 @@
 
 Kept by the organizer. Short enough to read on a phone.
 
+## December 16, 2026
+
+**G1 Ground is closed on the reduced matrix. G2 is open.** G2 needs an installed offline candidate in the hosted simulators. Physical recovery follows at G3. Ground device registration and the current build’s expiration date still need confirmation.
+
+- [W-10](https://github.com/anilsamoil/orbit-photo-director/pull/417) passed the iPhone and iPad host checks. [W-30](https://github.com/anilsamoil/orbit-photo-director/pull/413) saves plans. [W-31](https://github.com/anilsamoil/orbit-photo-director/pull/423) preserves a queued shot and rating across restarts.
+- [W-40(a)](https://github.com/anilsamoil/orbit-photo-director/pull/414) supplies the rights catalogue and publication launcher. The W-40(b) map pack passed local checks. CI still needs to verify the release assets.
+- [W-63](https://github.com/anilsamoil/orbit-photo-director/pull/430) tests an older installation that never reported its build. An unreadable update leaves the saved plan inactive and preserves a queued shot and rating. W-70 must record each actual release candidate’s contract.
+- The [sharing coordinator](https://github.com/anilsamoil/orbit-photo-director/pull/424) remains behind closed routes. The native bridge and live log delivery are open.
+
+The owner approves the privacy page and W-21 deployment separately and starts the signed workflow. See [owner steps](OWNER_STEPS.md) and [acceptance gates](WORK_PLAN.md#gates).
+
+## Ground evidence and prior decisions
+
 Last updated: 2026-12-03
 
 - **G0 device registration unverified.** The developer membership is active, the app record exists, and the three signing secrets were verified in `ios-release` at 17:20 UTC on 2026-11-26. Confirm at least one ground device is registered before dispatch. [Owner steps](OWNER_STEPS.md#4-a-ground-tester)
