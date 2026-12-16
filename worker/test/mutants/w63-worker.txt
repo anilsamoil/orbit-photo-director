@@ -1,0 +1,221 @@
+W-63 synthetic older Worker contract. Apply each patch separately from the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve blank context lines. All hashes are Git blobs. Each command runs against local fixture data.
+
+## 1 Omit epoch from the public ISS response
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: 4bbe88c3a33a85fb709c820855e52c212f43ae08
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'reads the complete public ISS response without a build header' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > reads the complete public ISS response without a build header
+assertion: worker/test/ios-compatibility.test.ts:55 expect(Object.hasOwn(body, field), source + ' missing ' + field).toBe(true);
+failure: snap-synthetic-1 /d/public/iss-elements.json missing epoch: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..4bbe88c3a33a85fb709c820855e52c212f43ae08 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1099,3 +1099,5 @@
+     if (origin && PUBLIC_ORIGINS.has(origin)) headers.set('access-control-allow-origin', origin);
+-    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
++    const reduced = await new Response(obj.body).json<Record<string, unknown>>();
++    delete reduced.epoch;
++    return new Response(request.method === 'HEAD' ? null : JSON.stringify(reduced), { status: 200, headers });
+   } catch {
+## 2 Omit source from the public ISS response
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: 02669da9365e8763f8534567b4f5b84f0e7f9d45
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'reads the complete public ISS response without a build header' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > reads the complete public ISS response without a build header
+assertion: worker/test/ios-compatibility.test.ts:55 expect(Object.hasOwn(body, field), source + ' missing ' + field).toBe(true);
+failure: snap-synthetic-1 /d/public/iss-elements.json missing source: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..02669da9365e8763f8534567b4f5b84f0e7f9d45 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1099,3 +1099,5 @@
+     if (origin && PUBLIC_ORIGINS.has(origin)) headers.set('access-control-allow-origin', origin);
+-    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
++    const reduced = await new Response(obj.body).json<Record<string, unknown>>();
++    delete reduced.source;
++    return new Response(request.method === 'HEAD' ? null : JSON.stringify(reduced), { status: 200, headers });
+   } catch {
+## 3 Omit line1 from the public ISS response
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: 59c5639cc49ebdb53136c7d2a328de0751821baf
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'reads the complete public ISS response without a build header' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > reads the complete public ISS response without a build header
+assertion: worker/test/ios-compatibility.test.ts:55 expect(Object.hasOwn(body, field), source + ' missing ' + field).toBe(true);
+failure: snap-synthetic-1 /d/public/iss-elements.json missing line1: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..59c5639cc49ebdb53136c7d2a328de0751821baf 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1099,3 +1099,5 @@
+     if (origin && PUBLIC_ORIGINS.has(origin)) headers.set('access-control-allow-origin', origin);
+-    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
++    const reduced = await new Response(obj.body).json<Record<string, unknown>>();
++    delete reduced.line1;
++    return new Response(request.method === 'HEAD' ? null : JSON.stringify(reduced), { status: 200, headers });
+   } catch {
+## 4 Omit line2 from the public ISS response
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: d7929486ea69f9813552624e78a08681ba3175e3
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'reads the complete public ISS response without a build header' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > reads the complete public ISS response without a build header
+assertion: worker/test/ios-compatibility.test.ts:55 expect(Object.hasOwn(body, field), source + ' missing ' + field).toBe(true);
+failure: snap-synthetic-1 /d/public/iss-elements.json missing line2: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..d7929486ea69f9813552624e78a08681ba3175e3 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1099,3 +1099,5 @@
+     if (origin && PUBLIC_ORIGINS.has(origin)) headers.set('access-control-allow-origin', origin);
+-    return new Response(request.method === 'HEAD' ? null : obj.body, { status: 200, headers });
++    const reduced = await new Response(obj.body).json<Record<string, unknown>>();
++    delete reduced.line2;
++    return new Response(request.method === 'HEAD' ? null : JSON.stringify(reduced), { status: 200, headers });
+   } catch {
+## 5 Require a build report for a previously public request
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: 67c26637d9435ae6e900b40efdcdf437b8f6f541
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'reads the complete public ISS response without a build header' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > reads the complete public ISS response without a build header
+assertion: worker/test/ios-compatibility.test.ts:84 expect(response.status).toBe(elements.status);
+failure: expected 401 to be 200 // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..67c26637d9435ae6e900b40efdcdf437b8f6f541 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -1091,2 +1091,3 @@
+   try {
++    if (!request.headers.has('x-opd-build')) return empty(401);
+     const obj = await env.SITE.get('public/iss-elements.json');
+## 6 Return the wrong status for the protected manifest
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: ff2a14ff858188bda2e69bdf0d76ff55e0d69731
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t d/manifest.json --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > denies unenrolled 'GET' '/d/manifest.json' without accessing plan bytes
+assertion: worker/test/ios-compatibility.test.ts:99 expect(response.status).toBe(denied.status);
+failure: expected 404 to be 401 // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..ff2a14ff858188bda2e69bdf0d76ff55e0d69731 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -193,3 +193,3 @@
+ function empty(status: number): Response {
+-  return new Response(null, { status, headers: { 'cache-control': 'private, no-store' } });
++  return new Response(null, { status: status === 401 ? 404 : status, headers: { 'cache-control': 'private, no-store' } });
+ }
+## 7 Drop the private response cache directive
+file: worker/src/device-auth.ts
+clean blob: 30c3ce48e3605577b67d18fecd563fe9351a61ec
+mutated blob: 40ee96a42735ab0c8998eff6687187f937eea22c
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t d/manifest.json --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > denies unenrolled 'GET' '/d/manifest.json' without accessing plan bytes
+assertion: worker/test/ios-compatibility.test.ts:100 expect(response.headers.get('cache-control')).toBe('private, no-store');
+failure: expected 'no-store' to be 'private, no-store' // Object.is equality
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/worker/src/device-auth.ts b/worker/src/device-auth.ts
+index 30c3ce48e3605577b67d18fecd563fe9351a61ec..40ee96a42735ab0c8998eff6687187f937eea22c 100644
+--- a/worker/src/device-auth.ts
++++ b/worker/src/device-auth.ts
+@@ -193,3 +193,3 @@
+ function empty(status: number): Response {
+-  return new Response(null, { status, headers: { 'cache-control': 'private, no-store' } });
++  return new Response(null, { status, headers: { 'cache-control': 'no-store' } });
+ }
+## 8 Change the retained build to an enrolled installation
+file: tests/fixtures/ios/snap-synthetic-1/worker.json
+clean blob: 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064
+mutated blob: 391be84ce01993ae965cba1db2453445fd02ec0f
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'checks superseded contracts' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > checks superseded contracts even when no installation reported a build
+assertion: worker/test/ios-compatibility.test.ts:70 expect(contract).toMatchObject({ superseded: true, enrolled: false, reported_build_number: null });
+failure: expected { build: 'snap-synthetic-1', …(6) } to match object { superseded: true, …(2) }
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/worker.json b/tests/fixtures/ios/snap-synthetic-1/worker.json
+index 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064..391be84ce01993ae965cba1db2453445fd02ec0f 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/worker.json
++++ b/tests/fixtures/ios/snap-synthetic-1/worker.json
+@@ -3,3 +3,3 @@
+   "superseded": true,
+-  "enrolled": false,
++  "enrolled": true,
+   "reported_build_number": null,
+## 9 Remove the extra grant from the unreadable session example
+file: tests/fixtures/ios/snap-synthetic-1/worker.json
+clean blob: 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064
+mutated blob: 62143de547e5aa22d31284985b5e48b7a979614c
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'retains separate W-72 recovery samples' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > retains separate W-72 recovery samples for a changed grant and an unreadable acknowledgment
+assertion: worker/test/ios-compatibility.test.ts:109 expect(session).toEqual({
+failure: expected { path: '/d/session', …(3) } to deeply equal { path: '/d/session', …(3) }
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/worker.json b/tests/fixtures/ios/snap-synthetic-1/worker.json
+index 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064..62143de547e5aa22d31284985b5e48b7a979614c 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/worker.json
++++ b/tests/fixtures/ios/snap-synthetic-1/worker.json
+@@ -73,6 +73,2 @@
+             "displayName": "Fixture"
+-          },
+-          {
+-            "name": "extra",
+-            "displayName": "Extra"
+           }
+## 10 Make the unreadable log response acknowledge the write
+file: tests/fixtures/ios/snap-synthetic-1/worker.json
+clean blob: 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064
+mutated blob: 6a7b227d1dc802c62cf5ada0846d92093b90633a
+test blob: da109d0e7534ddf58d6bd904845324622ab46c83 (worker/test/ios-compatibility.test.ts)
+command: cd worker && bun run test test/ios-compatibility.test.ts -t 'retains separate W-72 recovery samples' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-compatibility.test.ts > W-63 snap-synthetic-1 > retains separate W-72 recovery samples for a changed grant and an unreadable acknowledgment
+assertion: worker/test/ios-compatibility.test.ts:114 expect(log).toEqual({ path: '/d/api/log', status: 200, readable: { ok: true }, unreadable: {} });
+failure: expected { path: '/d/api/log', …(3) } to deeply equal { path: '/d/api/log', …(3) }
+red: exit 1, 1 failed | 10 skipped (11)
+green after restore: exit 0, 1 passed | 10 skipped (11)
+patch:
+diff --git a/tests/fixtures/ios/snap-synthetic-1/worker.json b/tests/fixtures/ios/snap-synthetic-1/worker.json
+index 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064..6a7b227d1dc802c62cf5ada0846d92093b90633a 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/worker.json
++++ b/tests/fixtures/ios/snap-synthetic-1/worker.json
+@@ -87,3 +87,3 @@
+       },
+-      "unreadable": {}
++      "unreadable": { "ok": true }
+     }

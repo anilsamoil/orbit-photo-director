@@ -1,0 +1,61 @@
+W-63 synthetic old build | Swift Testing
+Each patch applies at the repository root. Retain the one-space context lines.
+Run from app/OPDKit on macOS with the Swift Testing plug-in from the app README.
+
+===== 01-update-needed =====
+function: oldBuildRecoversAfterMissingTrack
+case: snap-synthetic-1 requires an update for missing track and recovers pending logs on restart
+mutated blob: bbb6d2f0f0495dd54b5b4288784a75ca28b7f31f  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+blob: 108e22670a442bc5ac0f7dd3ad83dd0838f7541c  app/OPDKit/Sources/OPDKit/SyncEngine.swift
+test blob: 55bfeb343fe5064ec2f1f5668d2ace207ae2eb45  app/OPDKit/Tests/OPDKitTests/OldBuildTests.swift
+command: swift test --disable-xctest -j 4 -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing --filter oldBuildRecoversAfterMissingTrack
+red exit: 1
+red count: 1
+red issues: 1
+red: OldBuildTests.swift:33 Expectation failed: #expect(result == .rejected(reason: "missing-field", updateNeeded: true, activation: activation))
+green exit: 0
+green count: 1
+green: oldBuildRecoversAfterMissingTrack passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/SyncEngine.swift b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+index 108e22670a442bc5ac0f7dd3ad83dd0838f7541c..bbb6d2f0f0495dd54b5b4288784a75ca28b7f31f 100644
+--- a/app/OPDKit/Sources/OPDKit/SyncEngine.swift
++++ b/app/OPDKit/Sources/OPDKit/SyncEngine.swift
+@@ -183,7 +183,7 @@
+   ) async throws -> SyncOutcome {
+     let write = try await store.failAttempt(attempt, activation, account, rejection)
+     if write == .superseded { return .discardedStaleActivation(activation: activation) }
+-    return .rejected(reason: redactedReason(rejection.reason), updateNeeded: rejection.updateNeeded, activation: activation)
++    return .rejected(reason: redactedReason(rejection.reason), updateNeeded: false, activation: activation)
+   }
+ 
+   private func transportFailure(
+
+===== 02-rating-link =====
+function: oldBuildRecoversAfterMissingTrack
+case: snap-synthetic-1 requires an update for missing track and recovers pending logs on restart
+mutated blob: a97621c6b9d4d5dc8e6e61fde41df6d500b151ae  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+blob: 47ddb5a4f02aee31872b8ffa9b42718086b34361  app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+test blob: 55bfeb343fe5064ec2f1f5668d2ace207ae2eb45  app/OPDKit/Tests/OPDKitTests/OldBuildTests.swift
+command: swift test --disable-xctest -j 4 -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing --filter oldBuildRecoversAfterMissingTrack
+red exit: 1
+red count: 1
+red issues: 1
+red: OldBuildTests.swift:62 Expectation failed: #expect(rated.action == .rating(stars: 4, obstruction: true, reference: "verified-" + shot.uuidString))
+green exit: 0
+green count: 1
+green: oldBuildRecoversAfterMissingTrack passed after source restoration
+----- patch -----
+diff --git a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+index 47ddb5a4f02aee31872b8ffa9b42718086b34361..a97621c6b9d4d5dc8e6e61fde41df6d500b151ae 100644
+--- a/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
++++ b/app/OPDKit/Sources/OPDKit/OutboxEntry.swift
+@@ -163,7 +163,7 @@
+   mutating func attach(_ reference: String) {
+     guard let original = request, case .rating(let stars, let obstruction, nil) = original.action else { return }
+     request = .rating(id: id, scope: scope, source: original.source, stars: stars,
+-                      obstruction: obstruction, reference: reference)
++                      obstruction: obstruction, reference: "different")
+   }
+ }
+ 

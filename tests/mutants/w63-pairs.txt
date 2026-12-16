@@ -1,0 +1,81 @@
+W-63 retained build inventory
+Patches apply from repository root. Keep one-space blank context lines.
+
+===== 01 =====
+case: tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+mutated blob: e4d6060255bdeb7ef4839ffd3e8deb88610d67e6  tests/fixtures/ios/snap-synthetic-1/worker.json
+blob: 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064  tests/fixtures/ios/snap-synthetic-1/worker.json
+test blob: 70d65bc619e3572bb9a3321392b9687c81b53d8a  tests/test_ios_build_inventory.py
+command: python -m pytest -q tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+red exit: 1
+red count: 1
+red: tests/test_ios_build_inventory.py:20 assert type(plan[key]) is type(routes[key]) and plan[key] == routes[key], (
+AssertionError: snap-synthetic-1 inconsistent reported_build_number
+green exit: 0
+green count: 1
+----- patch -----
+diff --git a/tests/fixtures/ios/snap-synthetic-1/worker.json b/tests/fixtures/ios/snap-synthetic-1/worker.json
+index 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064..e4d6060255bdeb7ef4839ffd3e8deb88610d67e6 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/worker.json
++++ b/tests/fixtures/ios/snap-synthetic-1/worker.json
+@@ -2,7 +2,7 @@
+   "build": "snap-synthetic-1",
+   "superseded": true,
+   "enrolled": false,
+-  "reported_build_number": null,
++  "reported_build_number": "42",
+   "public_elements": {
+     "path": "/d/public/iss-elements.json",
+     "status": 200,
+
+===== 02 =====
+case: tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+mutated blob: c46175d68aa370f1ddcad2f284a56f96c3435e60  tests/fixtures/ios/snap-synthetic-1/artifacts.json
+blob: 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9  tests/fixtures/ios/snap-synthetic-1/artifacts.json
+test blob: 70d65bc619e3572bb9a3321392b9687c81b53d8a  tests/test_ios_build_inventory.py
+command: python -m pytest -q tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+red exit: 1
+red count: 1
+red: tests/test_ios_build_inventory.py:19 assert key in plan and key in routes, f"{build.name} missing {key}"
+AssertionError: snap-synthetic-1 missing superseded
+green exit: 0
+green count: 1
+----- patch -----
+diff --git a/tests/fixtures/ios/snap-synthetic-1/artifacts.json b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+index 8f1ff0a7bb84ef12279b3cb3cb3c1b0c910f01f9..c46175d68aa370f1ddcad2f284a56f96c3435e60 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/artifacts.json
++++ b/tests/fixtures/ios/snap-synthetic-1/artifacts.json
+@@ -1,6 +1,5 @@
+ {
+   "build": "snap-synthetic-1",
+-  "superseded": true,
+   "enrolled": false,
+   "reported_build_number": null,
+   "manifest": {
+
+===== 03 =====
+case: tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+mutated blob: 6e5daa8e9051668ce14192970e37721d89fc01a0  tests/fixtures/ios/snap-synthetic-1/worker.json
+blob: 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064  tests/fixtures/ios/snap-synthetic-1/worker.json
+test blob: 70d65bc619e3572bb9a3321392b9687c81b53d8a  tests/test_ios_build_inventory.py
+command: python -m pytest -q tests/test_ios_build_inventory.py::test_ios_build_contracts_are_paired
+red exit: 1
+red count: 1
+red: tests/test_ios_build_inventory.py:20 assert type(plan[key]) is type(routes[key]) and plan[key] == routes[key], (
+AssertionError: snap-synthetic-1 inconsistent enrolled
+green exit: 0
+green count: 1
+----- patch -----
+diff --git a/tests/fixtures/ios/snap-synthetic-1/worker.json b/tests/fixtures/ios/snap-synthetic-1/worker.json
+index 78a66c13f0b3f8d28ce6aed3d42bbddd8f6b6064..6e5daa8e9051668ce14192970e37721d89fc01a0 100644
+--- a/tests/fixtures/ios/snap-synthetic-1/worker.json
++++ b/tests/fixtures/ios/snap-synthetic-1/worker.json
+@@ -1,7 +1,7 @@
+ {
+   "build": "snap-synthetic-1",
+   "superseded": true,
+-  "enrolled": false,
++  "enrolled": 0,
+   "reported_build_number": null,
+   "public_elements": {
+     "path": "/d/public/iss-elements.json",
