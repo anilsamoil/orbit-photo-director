@@ -1,0 +1,69 @@
+## 1 Read the dock before its captured height is published
+file: frontend/test/map-time-skip-safe-area.test.ts
+clean blob: 640c3e36305cfc87d33eabbd5570fd7c97bfa912
+mutated blob: 6e54b58a5f87546bae731f21c5343adebe600676
+test blob: 640c3e36305cfc87d33eabbd5570fd7c97bfa912 (frontend/test/map-time-skip-safe-area.test.ts)
+command: cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t "430x400 recovery after resize short"
+red test: trusted time controls Chrome > keeps every time step onscreen and out of the banner at '430x400 recovery after resize short' [legend=true]
+assertion: frontend/test/map-time-skip-safe-area.test.ts:291 expect(firstHeight).not.toBeNull();
+mutated line: 297
+error: expected null not to be null
+red test: trusted time controls WebKit > keeps every time step onscreen and out of the banner at '430x400 recovery after resize short' [legend=true]
+assertion: frontend/test/map-time-skip-safe-area.test.ts:291 expect(firstHeight).not.toBeNull();
+mutated line: 297
+error: expected null not to be null
+red: exit 1, 2 failed, 136 unselected
+green after restore: exit 0, 2 passed, 136 unselected
+patch:
+diff --git a/frontend/test/map-time-skip-safe-area.test.ts b/frontend/test/map-time-skip-safe-area.test.ts
+index 640c3e36305cfc87d33eabbd5570fd7c97bfa912..6e54b58a5f87546bae731f21c5343adebe600676 100644
+--- a/frontend/test/map-time-skip-safe-area.test.ts
++++ b/frontend/test/map-time-skip-safe-area.test.ts
+@@ -228,5 +228,5 @@ for (const engine of [
+             probe.disconnect();
+             const dock = document.querySelector('.map-control-dock')!;
+-            dock.setAttribute('data-first-height', String(dock.getBoundingClientRect().height));
++            dock.setAttribute('data-pending-height', String(dock.getBoundingClientRect().height));
+           });
+           probe.observe(document.querySelector('#shotlist-bar')!, { box: 'border-box' });
+@@ -288,5 +288,11 @@ for (const engine of [
+         // The observer can publish after the layout snapshot. Its first sample is
+         // immutable, and even a zero-height sample must match this selector.
+-        const firstHeight = await page.locator('.map-control-dock[data-first-height]').getAttribute('data-first-height');
++        const pending = page.locator('.map-control-dock[data-pending-height]');
++        const sample = await pending.getAttribute('data-pending-height');
++        expect(Number(sample)).toBeGreaterThanOrEqual(44);
++        const firstRead = page.locator('.map-control-dock').getAttribute('data-first-height');
++        await pending.evaluate(dock => dock.setAttribute('data-first-height', dock.getAttribute('data-pending-height')!));
++        const firstHeight = await firstRead;
++        console.log('PROBE',JSON.stringify({sample, firstHeight, live: measurements.dock.height}));
+         expect(firstHeight).not.toBeNull();
+         expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
+## 2 Report a collapsed first frame even when the live dock has recovered
+file: frontend/test/map-time-skip-safe-area.test.ts
+clean blob: 640c3e36305cfc87d33eabbd5570fd7c97bfa912
+mutated blob: 06a6d05d1305040d0152e50a4bfa238245b2a24d
+test blob: 640c3e36305cfc87d33eabbd5570fd7c97bfa912 (frontend/test/map-time-skip-safe-area.test.ts)
+command: cd frontend && bun run test test/map-time-skip-safe-area.test.ts -t "430x400 recovery after resize short"
+red test: trusted time controls Chrome > keeps every time step onscreen and out of the banner at '430x400 recovery after resize short' [legend=true]
+assertion: frontend/test/map-time-skip-safe-area.test.ts:292 expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
+mutated line: 292
+error: expected 0 to be greater than or equal to 44
+red test: trusted time controls WebKit > keeps every time step onscreen and out of the banner at '430x400 recovery after resize short' [legend=true]
+assertion: frontend/test/map-time-skip-safe-area.test.ts:292 expect(Number(firstHeight)).toBeGreaterThanOrEqual(44);
+mutated line: 292
+error: expected 0 to be greater than or equal to 44
+red: exit 1, 2 failed, 136 unselected
+green after restore: exit 0, 2 passed, 136 unselected
+patch:
+diff --git a/frontend/test/map-time-skip-safe-area.test.ts b/frontend/test/map-time-skip-safe-area.test.ts
+index 640c3e36305cfc87d33eabbd5570fd7c97bfa912..06a6d05d1305040d0152e50a4bfa238245b2a24d 100644
+--- a/frontend/test/map-time-skip-safe-area.test.ts
++++ b/frontend/test/map-time-skip-safe-area.test.ts
+@@ -228,5 +228,5 @@ for (const engine of [
+             probe.disconnect();
+             const dock = document.querySelector('.map-control-dock')!;
+-            dock.setAttribute('data-first-height', String(dock.getBoundingClientRect().height));
++            dock.setAttribute('data-first-height', '0');
+           });
+           probe.observe(document.querySelector('#shotlist-bar')!, { box: 'border-box' });

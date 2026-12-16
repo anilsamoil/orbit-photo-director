@@ -85,7 +85,8 @@ jobs:
           - id: iphone-17-pro
             device: iPhone 17 Pro
     env:
-      DESTINATION: platform=iOS Simulator,name=${{ matrix.device }},OS=26.5
+      SIMULATOR_NAME: ${{ matrix.device }}
+      SIMULATOR_OS: '26.5'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -96,14 +97,13 @@ jobs:
           set -euo pipefail
           {
             printf 'ImageOS=%s\nImageVersion=%s\n' "$ImageOS" "$ImageVersion"
-            printf 'Destination=%s\n' "$DESTINATION"
+            printf 'Simulator=%s\niOS=%s\n' "$SIMULATOR_NAME" "$SIMULATOR_OS"
             sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
             version=$(xcodebuild -version)
             printf '%s\n' "$version"
             test "$version" = $'Xcode 26.6\nBuild version 17F113'
             swift --version
             xcrun simctl list runtimes
-            xcrun simctl list devices available
           } 2>&1 | tee "$RUNNER_TEMP/ios-environment.txt"
       - name: Prepare bundled placeholder
         run: python3 app/scripts/prepare-ios.py
@@ -112,12 +112,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          simulator=$(xcrun simctl list devices available --json | python3 -c '
+          import json, os, sys
+          runtime = "com.apple.CoreSimulator.SimRuntime.iOS-" + os.environ["SIMULATOR_OS"].replace(".", "-")
+          devices = json.load(sys.stdin)["devices"].get(runtime, [])
+          matching = [d["udid"] for d in devices if d["name"] == os.environ["SIMULATOR_NAME"]]
+          if len(matching) != 1 or not matching[0]:
+              sys.exit("Expected one available simulator with a device identifier")
+          print(matching[0])
+          ')
+          if ! xcrun simctl bootstatus "$simulator" -b >/dev/null 2>&1; then
+            echo "::error::Could not boot $SIMULATOR_NAME on $SIMULATOR_OS"
+            exit 1
+          fi
           xcodebuild test \
             -project app/ios/App/App.xcodeproj \
             -scheme App \
             -configuration Debug \
             -onlyUsePackageVersionsFromResolvedFile \
-            -destination "$DESTINATION" \
+            -destination "platform=iOS Simulator,name=$SIMULATOR_NAME,OS=$SIMULATOR_OS" \
             -destination-timeout 60 \
             -only-testing:AppUITests/LaunchTests \
             -parallel-testing-enabled NO \
