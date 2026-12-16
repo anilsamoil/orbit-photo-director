@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, type Page, type Route } from 'playwright';
 
 import { gibsIRProbeTimes } from '../src/tile-precache';
+import { dispatchAdapterTransport } from './adapter-transport';
 import { chromiumExecutablePath } from './chromium-executable';
 import { geoIrFixtureFails } from './geo-ir-owner-gate-fixture';
 import { viteBoundPort } from './geo-ir-owner-gate-port';
@@ -46,10 +47,10 @@ const MANIFEST = {
   build_version: '2.0.0.0',
   freshness: { tle_hours: 1, cloud_hours: 1, ok: true },
   artifacts: {
-    passes: { path: 'passes.json', sha256: '', bytes: 2 },
-    track: { path: 'track.json', sha256: '', bytes: 2 },
-    top5: { path: 'top5.json', sha256: '', bytes: 2 },
-    top_24h: { path: 'top_24h.json', sha256: '', bytes: 2 },
+    passes: { path: 'v/fixture/passes.json', sha256: '', bytes: 2 },
+    track: { path: 'v/fixture/track.json', sha256: '', bytes: 2 },
+    top5: { path: 'v/fixture/top5.json', sha256: '', bytes: 2 },
+    top_24h: { path: 'v/fixture/top_24h.json', sha256: '', bytes: 2 },
   },
 };
 
@@ -161,7 +162,7 @@ async function startFrontend(registerStop: (stop: () => Promise<void>) => void):
       const fetchBudget = Math.min(1_500, remaining());
       if (fetchBudget <= 0) break;
       try {
-        const response = await fetch(`${origin}/${marker}`, { signal: AbortSignal.timeout(fetchBudget) });
+        const response = await dispatchAdapterTransport(`${origin}/${marker}`, { signal: AbortSignal.timeout(fetchBudget) });
         marked = response.ok && (await response.text()) === marker;
       } catch {
         marked = false;
@@ -212,11 +213,11 @@ async function fulfillIr(route: Route, requests: Fulfilled[]): Promise<void> {
     await route.fulfill({ json: MANIFEST });
     return;
   }
-  if (parsed.pathname === '/passes.json' || parsed.pathname === '/top5.json' || parsed.pathname === '/top_24h.json' || parsed.pathname === '/cupola_windows.json') {
+  if (parsed.pathname === '/v/fixture/passes.json' || parsed.pathname === '/v/fixture/top5.json' || parsed.pathname === '/v/fixture/top_24h.json' || parsed.pathname === '/cupola_windows.json') {
     await route.fulfill({ json: [] });
     return;
   }
-  if (parsed.pathname === '/track.json') {
+  if (parsed.pathname === '/v/fixture/track.json') {
     await route.fulfill({ json: TRACK });
     return;
   }

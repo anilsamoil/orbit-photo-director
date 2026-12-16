@@ -10,7 +10,7 @@ import { readableRasterName } from './raster-ocr.mjs';
 import { letteringOccluded } from '../../../../frontend/src/map/adapters/maplibre/country-label-size.ts';
 import {
   AUDITED_RASTER_LEVELS, auditRasterLevels, captureEnvironmentOk, countryStyleVerdict, countrySweepZooms,
-  anchorOnPlan, auditedNameCandidates, auditedNameReadable, clippedRasterRemnant, completeNameCount, imageryRegionDiff, imageryLabelRegions, imageryViewport, labelScreenVerdict, labelTile, loadCountryRasterLevels, loadCountrySymbolLayers, nameCountOk, oneNameSource, pairedRasterNames, planCameraContract, planContractForDrive, planLabelReaders, planLabelVerdict, rasterDuplicateVerdict, rasterNameEvidence, rasterPainted, RASTER_PAIR_TOLERANCE, symbolCrossesEdge,
+  anchorOnPlan, auditedNameCandidates, auditedNameReadable, clippedRasterRemnant, completeNameCount, imageryRegionDiff, imageryLabelRegions, imageryViewport, labelScreenVerdict, labelTile, loadCountryRasterLevels, loadCountrySymbolLayers, loadInsetStyle, nameCountOk, oneNameSource, pairedRasterNames, planCameraContract, planContractForDrive, planLabelReaders, planLabelVerdict, rasterDuplicateVerdict, rasterNameEvidence, rasterPainted, RASTER_PAIR_TOLERANCE, symbolCrossesEdge,
 } from './plan-label-verdict.mjs';
 import { acceptPlanSweepRow, assertPlanLabelChecks } from './drive.mjs';
 
@@ -29,6 +29,14 @@ test('generated sweep includes fitted extremes and both sides of every audited t
     assert.ok(samples.includes(z), `missing ${z}`);
   }
   assert.equal(new Set(samples).size, samples.length);
+});
+
+test('the inset audit uses the browser basemap and reference label templates in their own roles', () => {
+  const { layers } = JSON.parse(readFileSync(new URL('../../../../frontend/src/host/browser-tile-templates.json', import.meta.url), 'utf8'));
+  const style = loadInsetStyle();
+  assert.deepEqual(style.basemap, [layers.find((layer) => layer.id === 'esri-dark').upstream]);
+  assert.deepEqual(style.labels, [layers.find((layer) => layer.id === 'esri-labels').upstream]);
+  assert.notDeepEqual(style.basemap, style.labels);
 });
 
 test('actual production layers agree with the independent fresh raster audit', () => {

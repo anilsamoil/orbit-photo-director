@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIssScene } from '../src/iss-view';
@@ -102,7 +103,7 @@ async function pack(items: LaunchCatalogItem[], name: string): Promise<{ text: s
 
 function install(pointer: Record<string, unknown>, body: () => Promise<Response> | Response): void {
   const path = `/${String(pointer.path)}`;
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  installAdapterTransport(vi.fn(async (input: RequestInfo | URL) => {
     const request = requestPath(input);
     if (request === '/launch/catalog/latest.json') {
       return new Response(JSON.stringify(pointer), { status: 200, headers: { 'content-type': 'application/json' } });

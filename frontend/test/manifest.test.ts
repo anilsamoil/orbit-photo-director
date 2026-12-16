@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -54,16 +55,14 @@ describe('artifactUrl', () => {
 
 describe('fetchManifest', () => {
   it('fetches and parses', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 }))
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 }))
     );
     const m = await fetchManifest();
     expect(m.version).toBe('20241017T120000Z');
   });
 
   it('rejects an app shell served in place of the queue', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('<footer id="status-banner"></footer>', {
+    installAdapterTransport(vi.fn(async () => new Response('<footer id="status-banner"></footer>', {
       status: 200,
       headers: { 'content-type': 'text/html' },
     })));
@@ -71,20 +70,18 @@ describe('fetchManifest', () => {
   });
 
   it('throws on non-2xx', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('notfound', { status: 404 }))
+    installAdapterTransport(vi.fn(async () => new Response('notfound', { status: 404 }))
     );
     await expect(fetchManifest()).rejects.toThrow(/manifest fetch failed/);
   });
 
   it('reports an interrupted response body as a transport error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => interruptedResponse()));
+    installAdapterTransport(vi.fn(async () => interruptedResponse()));
     await expect(fetchManifest()).rejects.toBeInstanceOf(NetworkTransportError);
   });
 
   it('reports malformed JSON as a syntax error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{')));
+    installAdapterTransport(vi.fn(async () => new Response('{')));
     await expect(fetchManifest()).rejects.toBeInstanceOf(SyntaxError);
   });
 
@@ -95,7 +92,7 @@ describe('fetchManifest', () => {
     const fetchMock = vi.fn(
       async () => new Response(JSON.stringify(SAMPLE_MANIFEST), { status: 200 })
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await fetchManifest();
     const calls: unknown[][] = fetchMock.mock.calls as unknown[][];
     expect(calls.length).toBeGreaterThan(0);
@@ -124,25 +121,25 @@ describe('fetchArtifact', () => {
       ...SAMPLE_MANIFEST,
       artifacts: { passes: { path: 'v/2024/passes.json', sha256: hash, bytes: body.length } },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     const r = await fetchArtifact<{ x: number }[]>(manifest, 'passes');
     expect(r[0]!.x).toBe(1);
   });
 
   it('propagates fetch errors', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('err', { status: 500 })));
+    installAdapterTransport(vi.fn(async () => new Response('err', { status: 500 })));
     await expect(fetchArtifact(SAMPLE_MANIFEST, 'passes')).rejects.toThrow();
   });
 
   it('reports an interrupted response body as a transport error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => interruptedResponse()));
+    installAdapterTransport(vi.fn(async () => interruptedResponse()));
     await expect(fetchArtifact(SAMPLE_MANIFEST, 'passes')).rejects.toBeInstanceOf(NetworkTransportError);
   });
 
   it('throws when the response body sha256 does not match the manifest', async () => {
     // SAMPLE_MANIFEST declares sha256: 'aaaa…' but the body hash is different.
     const body = JSON.stringify([{ x: 1 }]);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     const result = fetchArtifact(SAMPLE_MANIFEST, 'passes');
     await expect(result).rejects.toThrow(/sha256 mismatch/);
     await expect(result).rejects.not.toBeInstanceOf(NetworkTransportError);
@@ -156,7 +153,7 @@ describe('fetchArtifact', () => {
       ...SAMPLE_MANIFEST,
       artifacts: { passes: { path: 'v/2024/passes.json', sha256: '', bytes: body.length } },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     const r = await fetchArtifact<{ x: number }[]>(manifest, 'passes');
     expect(r[0]!.x).toBe(1);
   });
@@ -336,7 +333,7 @@ describe('fetchArtifact with profileName', () => {
         },
       },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     // Should succeed — variant hash matches.
     const result = await fetchArtifact(manifest, 'passes', '', 'jack');
     expect(result).toEqual([{ target_id: 'personal:jack:boston' }]);
@@ -357,7 +354,7 @@ describe('fetchArtifact with profileName', () => {
         },
       },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     const result = await fetchArtifact(manifest, 'passes', '', 'chris');
     expect(result).toEqual([{ x: 1 }]);
   });
@@ -371,7 +368,7 @@ describe('fetchArtifact with profileName', () => {
         passes: { path: 'v/2024/passes.json', sha256: hash, bytes: body.length },
       },
     };
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    installAdapterTransport(vi.fn(async () => new Response(body, { status: 200 })));
     // Profile name is supplied but irrelevant — no profiles block.
     const result = await fetchArtifact(manifest, 'passes', '', 'jack');
     expect(result).toEqual([{ x: 1 }]);

@@ -1,6 +1,44 @@
 import { addProtocol, AJAXError } from 'maplibre-gl';
 
-import { GEO_IR_SOURCES, GEO_IR_TILE_PROTOCOL, GIBS_GEO_IR_MAX_ZOOM, geoIRSourceForCoveringTile } from '../../../tile-precache';
+import { fetchGeoIR } from '../../../host/geo-ir';
+import { assertCatalogueTiles } from '../../../host/tiles';
+import {
+  GEO_IR_SOURCES,
+  GEO_IR_TILE_PROTOCOL,
+  GIBS_GEO_IR_MAX_ZOOM,
+  geoIROwnedTileUrl,
+  geoIRSourceForCoveringTile,
+  realEarthStampToIso,
+  type GeoIRSource,
+} from '../../../tile-precache';
+
+type ActiveTemplate = (id: GeoIRSource['sourceId']) => string | undefined;
+
+/** Rebuild the wrapper from the trusted source and one canonical UTC frame. */
+function canonicalTemplate(source: GeoIRSource, upstream: string): string {
+  const stamp = source.feed === 'realearth'
+    ? /_(\d{8})_(\d{6})&x=/.exec(upstream)
+    : /\/default\/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})Z\//.exec(upstream);
+  if (!stamp) throw new Error('missing geo-ir frame');
+  const frame = realEarthStampToIso((stamp[1] + '.' + stamp[2]).replace(/[-:]/g, ''));
+  if (!frame) throw new Error('invalid geo-ir frame');
+  const template = geoIROwnedTileUrl(source, frame);
+  if (!template) throw new Error('unavailable geo-ir product');
+  return template;
+}
+
+export function assertRasterTiles(id: string, tiles: readonly string[]): void {
+  const source = GEO_IR_SOURCES.find((item) => item.sourceId === id);
+  if (!source) {
+    if (tiles.some((tile) => /^geo-ir:/i.test(tile))) throw new Error('unexpected geo-ir source');
+    return assertCatalogueTiles(tiles, 'direct');
+  }
+  const [tile] = tiles;
+  if (tiles.length !== 1 || !tile) throw new Error('expected one geo-ir template');
+  const upstream = new URLSearchParams(tile.slice(tile.indexOf('?') + 1)).get('u');
+  if (!upstream || tile !== canonicalTemplate(source, upstream)) throw new Error('invalid geo-ir template');
+  assertCatalogueTiles([upstream], 'geo-ir');
+}
 
 export function fillGeoIRUpstream(template: string, z: string, x: string, y: string): string {
   return template.replaceAll('{z}', z).replaceAll('{x}', x).replaceAll('{y}', y);
@@ -37,7 +75,7 @@ export function readGeoIRTileRequest(url: string): { sourceId: string; z: number
   return { sourceId, z, x, y, upstream };
 }
 
-export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
+export function createGeoIRTileHandler(fetchImpl: typeof fetch, activeTemplate?: ActiveTemplate): (
   params: { url: string },
   abortController: AbortController,
 ) => Promise<{ data: ArrayBuffer; cacheControl?: string | null; expires?: string | null }> {
@@ -56,6 +94,11 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
     if (owner.id !== request.sourceId) {
       throw new AJAXError(404, 'geo-ir tile belongs to another satellite', params.url, new Blob());
     }
+    const template = canonicalTemplate(named, request.upstream);
+    if (activeTemplate && activeTemplate(named.sourceId) !== template) throw new Error('inactive geo-ir frame');
+    if (params.url !== fillGeoIRUpstream(template, String(request.z), String(request.x), String(request.y))) {
+      throw new Error('invalid geo-ir request');
+    }
     const upstream = fillGeoIRUpstream(request.upstream, String(request.z), String(canonicalX), String(request.y));
     const response = await fetchImpl(upstream, { signal: abortController.signal });
     if (!response.ok) {
@@ -69,6 +112,6 @@ export function createGeoIRTileHandler(fetchImpl: typeof fetch = fetch): (
   };
 }
 
-export function registerGeoIRTileProtocol(): void {
-  addProtocol(GEO_IR_TILE_PROTOCOL, createGeoIRTileHandler());
+export function registerGeoIRTileProtocol(activeTemplate: ActiveTemplate): void {
+  addProtocol(GEO_IR_TILE_PROTOCOL, createGeoIRTileHandler(fetchGeoIR, activeTemplate));
 }

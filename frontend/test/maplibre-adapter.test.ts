@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GEO_IR_SOURCES, geoIROwnedTileUrl } from '../src/tile-precache';
+import { tileTemplate } from '../src/host/tiles';
 import { createVendorMap, maplibreMapOptions, maplibreStyle } from '../src/map/adapters/maplibre';
 import type { StyleSpec } from '../src/map/map-core/layer-spec';
 import type { Hit, VendorMap } from '../src/map/map-core/vendor-map';
@@ -14,7 +16,7 @@ vi.mock('maplibre-gl', async () => (await import('./maplibre-double')).maplibreM
 
 const STYLE: StyleSpec = {
   sources: {
-    'carto-dark': { type: 'raster', tiles: ['https://c/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 20, attribution: 'c' },
+    'carto-dark': { type: 'raster', tiles: [tileTemplate('esri-dark')], tileSize: 256, maxzoom: 20, attribution: 'c' },
     'iss-track': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
   },
   layers: [
@@ -160,8 +162,8 @@ describe('layers and sources', () => {
     vendor.setGeoJson('targets', data);
     expect(map.sources.get('targets')?.setData).toHaveBeenCalledWith(data);
 
-    vendor.setRasterTiles('carto-dark', ['https://d/{z}/{x}/{y}.png']);
-    expect(map.tilesSetOn('carto-dark')).toEqual([['https://d/{z}/{x}/{y}.png']]);
+    vendor.setRasterTiles('carto-dark', [tileTemplate('esri-imagery')]);
+    expect(map.tilesSetOn('carto-dark')).toEqual([[tileTemplate('esri-imagery')]]);
 
     vendor.removeSource('targets');
     expect(vendor.hasSource('targets')).toBe(false);
@@ -169,7 +171,9 @@ describe('layers and sources', () => {
 
   it('feeding a source that is not there is a no-op, as the app has always relied on', () => {
     vendor.setGeoJson('targets', { type: 'FeatureCollection', features: [] });
-    vendor.setRasterTiles('geo-ir-goes-east', ['x']);
+    expect(() => vendor.setRasterTiles('geo-ir-goes-east', ['x'])).toThrow(/invalid geo-ir template/);
+    const east = geoIROwnedTileUrl(GEO_IR_SOURCES[1], '2026-05-04T11:40:00Z');
+    vendor.setRasterTiles('geo-ir-goes-east', [east]);
     expect(map.tilesSetOn('geo-ir-goes-east')).toEqual([]);
   });
 });

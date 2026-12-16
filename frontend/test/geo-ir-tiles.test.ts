@@ -49,11 +49,21 @@ describe('geo-ir tile protocol', () => {
     expect(hit.cacheControl).toBe('max-age=120');
     expect(hit.expires).toBe('Wed, 21 Oct 2026 07:28:00 GMT');
     const missing = handler(
-      { url: `geo-ir://goes-east/3/2/4?u=${encodeURIComponent(upstream)}` },
+      { url: `geo-ir://goes-east/3/2/4?u=${encodeURIComponent(upstream.replace(goesWest.layer, goesEast.layer))}` },
       new AbortController(),
     );
     await expect(missing).rejects.toBeInstanceOf(AJAXError);
     await expect(missing).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('rejects a different product inside a correctly owned request before transport', async () => {
+    const transport = vi.fn(async () => new Response(new Uint8Array([1])));
+    const handler = createGeoIRTileHandler(transport);
+    const url = geoIROwnedTileUrl(goesWest, '2026-05-04T11:40:00Z')
+      .replace('{z}/{x}/{y}', '3/1/4')
+      .replace(goesWest.layer, goesEast.layer);
+    await expect(handler({ url }, new AbortController())).rejects.toThrow(/geo-ir/);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it('returns an empty 200 body for MapLibre to cache', async () => {

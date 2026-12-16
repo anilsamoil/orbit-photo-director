@@ -1,0 +1,21 @@
+W-10 missing raster source. Apply the diff at the repository root and reverse before the green run.
+Clean blob frontend/src/map/adapters/maplibre/index.ts 34df38cc73be0e7972557a1da0b670f555c067c2
+Mutated blob frontend/src/map/adapters/maplibre/index.ts 7d0de488180a07c27e57256b5732aca8fd1aedfc
+Test blob frontend/test/maplibre-adapter.test.ts 696f01dad61dc39d8e9a1f97b1e51c4e27f5af17
+Command cd frontend && bun run test test/maplibre-adapter.test.ts -t 'feeding a source that is not there' --reporter=verbose
+Red test test/maplibre-adapter.test.ts > layers and sources > feeding a source that is not there is a no-op, as the app has always relied on
+Assertion frontend/test/maplibre-adapter.test.ts:174 expect(() => vendor.setRasterTiles('geo-ir-goes-east', ['x'])).toThrow(/invalid geo-ir template/);
+Observed expected [Function] to throw an error
+Red exit 1, 1 failed, 22 skipped (23 total)
+Green exit 0, 1 passed, 22 skipped (23 total)
+--- a/frontend/src/map/adapters/maplibre/index.ts
++++ b/frontend/src/map/adapters/maplibre/index.ts
+@@ -509,7 +509,7 @@
+       if (source && 'setData' in source) (source as maplibregl.GeoJSONSource).setData(data);
+     },
+     setRasterTiles: (id: RasterSourceId, tiles: string[]) => {
+-      assertRasterTiles(id, tiles);
++      if (map.getSource(id)) assertRasterTiles(id, tiles);
+       const source = map.getSource(id);
+       if (source && 'setTiles' in source) (source as maplibregl.RasterTileSource).setTiles(tiles);
+     },

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 import { vi } from 'vitest';
 
 import type { Manifest, Track } from '../src/types';
@@ -14,6 +15,7 @@ export type LayerSpec = {
 export type Handler = (payload?: unknown) => void;
 
 type SourceDouble = {
+  tiles?: string[];
   spec: Record<string, unknown>;
   setData: (data: unknown) => void;
   setTiles: (tiles: string[]) => void;
@@ -60,7 +62,8 @@ export class RecordingMap {
     this.sources.set(id, {
       spec,
       setData: vi.fn(),
-      setTiles: vi.fn(),
+      tiles: Array.isArray(spec.tiles) ? spec.tiles : undefined,
+      setTiles: vi.fn(function (this: SourceDouble, tiles: string[]) { this.tiles = tiles; }),
     });
   }
 
@@ -485,8 +488,8 @@ export const MANIFEST_FIXTURE: Manifest = {
   build_version: '2.0.0.0',
   freshness: { tle_hours: 12, cloud_hours: 1, ok: true },
   artifacts: {
-    passes: { path: 'passes.json', sha256: '', bytes: 2 },
-    track: { path: 'track.json', sha256: '', bytes: 512 },
+    passes: { path: 'v/fixture/passes.json', sha256: '', bytes: 2 },
+    track: { path: 'v/fixture/track.json', sha256: '', bytes: 512 },
   },
 };
 
@@ -507,8 +510,8 @@ export const TRACK_FIXTURE: Track = {
 /** Serves the manifest's artifacts from an in-memory table. The manifest
  *  fixture declares empty sha256 strings so fetchArtifact skips the digest
  *  check, which SubtleCrypto in happy-dom would otherwise have to satisfy. */
-export function stubArtifactFetch(bodies: Record<string, unknown>): void {
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
+export function stubArtifactFetch(bodies: Record<string, unknown>) {
+  const fetchMock = vi.fn(async (input: unknown) => {
     const url = String(input);
     const key = Object.keys(bodies).find((name) => url.endsWith(name));
     if (key === undefined) return { ok: false, status: 404 };
@@ -520,5 +523,7 @@ export function stubArtifactFetch(bodies: Record<string, unknown>): void {
       json: async () => bodies[key],
       text: async () => JSON.stringify(bodies[key]),
     };
-  }));
+  });
+  installAdapterTransport(fetchMock);
+  return fetchMock;
 }

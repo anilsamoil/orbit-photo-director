@@ -1,0 +1,20 @@
+Apply at the repository root. Reverse before the green run.
+File frontend/src/iss-view/catalog-urls.ts
+Clean blob e22022497129af9ebb29dfecf5d0bb9e503a8042
+Mutated blob 85b5d5b540843b167b836d5db38265af525bb79a
+Test blob frontend/test/iss-catalog-startup.test.ts 221f29ab71008beef3c3c1561c3c93c491f5502a
+Command cd frontend && bun run test test/iss-catalog-startup.test.ts --reporter=verbose
+Red test frontend/test/iss-catalog-startup.test.ts > loads the ISS module without fetching the optional town catalogue as a script
+Assertion frontend/test/iss-catalog-startup.test.ts:21 expect(requests.filter((path) => path.includes('label-catalog-towns'))).toEqual([]);
+Failure AssertionError: expected [ Array(1) ] to deeply equal []
+Red exit 1, 1 failed, 0 passed, 0 skipped
+Green exit 0, 0 failed, 1 passed, 0 skipped
+--- a/frontend/src/iss-view/catalog-urls.ts
++++ b/frontend/src/iss-view/catalog-urls.ts
+@@ -1,2 +1,4 @@
+-export const nearCatalogUrl = new URL('./label-catalog.json', import.meta.url).pathname;
+-export const townCatalogUrl = new URL('./label-catalog-towns.json', import.meta.url).pathname;
++import nearCatalogUrl from './label-catalog.json?url';
++import townCatalogUrl from './label-catalog-towns.json?url';
++
++export { nearCatalogUrl, townCatalogUrl };

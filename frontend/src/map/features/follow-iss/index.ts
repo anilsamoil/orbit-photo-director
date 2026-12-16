@@ -197,6 +197,8 @@ export function applyBearing(animate: boolean): void {
       releaseBearingCommit();
       state.motion = null;
       core.easeTo({ bearing: desired, duration: 0 });
+    } else if (state.mode === 'north' && !core.moving() && !core.userGesture() && bearingApart(current, desired) > 0) {
+      core.setBearing(desired);
     }
     return;
   }

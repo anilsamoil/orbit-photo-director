@@ -1,0 +1,424 @@
+W-10 r11. Run Vitest commands in frontend/ and the Node command from the repository root. Apply each patch independently from the repository root. Extract from diff --git through the newline immediately before the next ## heading or EOF. Keep single-space context lines.
+
+## 1 reset must evaluate and install a fresh browser Host
+file: frontend/test/install-browser.ts
+clean: 01f130f1fa4b30a17b64229a87573700fb3d382f
+mutated: 652fcd9620b371da7617a4e9a651f6083abdc8c6
+command: bun run test test/host-boundary.test.ts -t 'after the host is reinstalled' --reporter=verbose
+failing test: host boundary > delivers a request to the recorder after the host is reinstalled
+failing assertion: frontend/test/host-boundary.test.ts:294 expect(make).toHaveBeenCalledTimes(1);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 16 skipped (17)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/test/install-browser.ts b/frontend/test/install-browser.ts
+index 01f130f1fa4b30a17b64229a87573700fb3d382f..652fcd9620b371da7617a4e9a651f6083abdc8c6 100644
+--- a/frontend/test/install-browser.ts
++++ b/frontend/test/install-browser.ts
+@@ -2,4 +2,5 @@
+ import { installHost } from '../src/host/facade';
+ import { dispatchAdapterTransport } from './adapter-transport';
+ 
+-installHost(createBrowserHost(dispatchAdapterTransport));
++const cache = globalThis as typeof globalThis & { prior?: ReturnType<typeof createBrowserHost> };
++installHost(cache.prior ??= createBrowserHost(dispatchAdapterTransport));
+## 2 the native fallback is captured before page guarding
+file: frontend/test/adapter-transport.ts
+clean: 18ed5e499e1a36aac5fa44b82ce5d1ea000bd380
+mutated: 1e21404fefb31308074609f3c307299a2df3ba13
+command: bun run test test/host-runtime-guard.test.ts -t 'keeps the native fallback' --reporter=verbose
+failing test: host runtime guard > keeps the native fallback distinct from the page guard without a recorder
+failing assertion: frontend/test/host-runtime-guard.test.ts:25 await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/test/adapter-transport.ts b/frontend/test/adapter-transport.ts
+index 18ed5e499e1a36aac5fa44b82ce5d1ea000bd380..1e21404fefb31308074609f3c307299a2df3ba13 100644
+--- a/frontend/test/adapter-transport.ts
++++ b/frontend/test/adapter-transport.ts
+@@ -15,6 +15,6 @@
+ 
+ export function dispatchAdapterTransport(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+-  const call = current ?? native;
++  const call = current ?? globalThis.fetch;
+   return call(url, init) as Promise<Response>;
+ }
+## 3 constructing another Host cannot redirect the installed drain
+file: frontend/src/host/browser.ts
+clean: 483e75bea893e75d17f4c98f71582725f41a5708
+mutated: c3c6a44cb474598094e729bb819bea119161873e
+command: bun run test test/calib.test.ts -t 'keeps one flight on the installed transport' --reporter=verbose
+failing test: drainQueue > keeps one flight on the installed transport when another browser Host is constructed
+failing assertion: frontend/test/calib.test.ts:243 expect(owner).toHaveBeenCalledTimes(1);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 26 skipped (27)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 483e75bea893e75d17f4c98f71582725f41a5708..c3c6a44cb474598094e729bb819bea119161873e 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -103,6 +103,7 @@
+   return sent;
+ }
+ 
++let lastSender: Transport;
+ export function createBrowserHost(fetchImpl?: typeof fetch): Host {
+   const owner = typeof window !== 'undefined' ? window : globalThis;
+   const saved = fetchImpl ?? globalThis.fetch;
+@@ -115,6 +116,7 @@
+     return transport(path, init);
+   };
+   const sendLog: Transport = (path, init) => call(path, init, 'log-write');
++  lastSender = sendLog;
+   return {
+     kind: 'browser',
+     capabilities: new Set(['plans.v1', 'tiles.v1']),
+@@ -147,7 +149,7 @@
+       },
+       submit: (payload, baseUrl) => submitCalib(payload, baseUrl, true, sendLog),
+       count,
+-      drain: (baseUrl = '') => drainOutbox(() => drainQueued(baseUrl, sendLog)),
++      drain: (baseUrl = '') => drainOutbox(() => drainQueued(baseUrl, lastSender)),
+       list,
+     },
+     tileUrl(layer: TileLayerId, upstream: string): string {
+## 4 the queue shares one active drain across Hosts
+file: frontend/src/host/outbox-store.ts
+clean: 82961dfb3d9bee6838ae95c463b152d0b55b2dd1
+mutated: f816e0cc5d0ca0779fb65ff4c704f9b1acd3749b
+command: bun run test test/calib.test.ts -t 'keeps one flight on the installed transport' --reporter=verbose
+failing test: drainQueue > keeps one flight on the installed transport when another browser Host is constructed
+failing assertion: frontend/test/calib.test.ts:245 expect(other).not.toHaveBeenCalled();
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 26 skipped (27)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/outbox-store.ts b/frontend/src/host/outbox-store.ts
+index 82961dfb3d9bee6838ae95c463b152d0b55b2dd1..f816e0cc5d0ca0779fb65ff4c704f9b1acd3749b 100644
+--- a/frontend/src/host/outbox-store.ts
++++ b/frontend/src/host/outbox-store.ts
+@@ -98,6 +98,6 @@
+ let flight: Promise<number> | null = null;
+ 
+ export function drainOutbox(start: () => Promise<number>): Promise<number> {
+-  if (!flight) flight = start().finally(() => { flight = null; });
++  flight = start().finally(() => { flight = null; });
+   return flight;
+ }
+## 5 submission classifies the log POST
+file: frontend/src/host/browser.ts
+clean: 483e75bea893e75d17f4c98f71582725f41a5708
+mutated: 33d4fd814e7bf8b6273352b3762dcb2665b9a1ac
+command: bun run test test/calib.test.ts -t 'classifies the log POST' --reporter=verbose
+failing test: drainQueue > classifies the log POST on submission and replay before sending the payload
+failing assertion: frontend/test/calib.test.ts:258 expect(send).not.toHaveBeenCalled();
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 26 skipped (27)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 483e75bea893e75d17f4c98f71582725f41a5708..33d4fd814e7bf8b6273352b3762dcb2665b9a1ac 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -145,7 +145,7 @@
+         enqueue(payload);
+         return Promise.resolve();
+       },
+-      submit: (payload, baseUrl) => submitCalib(payload, baseUrl, true, sendLog),
++      submit: (payload, baseUrl) => submitCalib(payload, baseUrl, true, transport),
+       count,
+       drain: (baseUrl = '') => drainOutbox(() => drainQueued(baseUrl, sendLog)),
+       list,
+## 6 replay classifies the log POST
+file: frontend/src/host/browser.ts
+clean: 483e75bea893e75d17f4c98f71582725f41a5708
+mutated: a953a0a1da666954972179057ef6b72e70b66b34
+command: bun run test test/calib.test.ts -t 'classifies the log POST' --reporter=verbose
+failing test: drainQueue > classifies the log POST on submission and replay before sending the payload
+failing assertion: frontend/test/calib.test.ts:262 expect(await drainQueue(base)).toBe(0);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 26 skipped (27)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index 483e75bea893e75d17f4c98f71582725f41a5708..a953a0a1da666954972179057ef6b72e70b66b34 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -147,7 +147,7 @@
+       },
+       submit: (payload, baseUrl) => submitCalib(payload, baseUrl, true, sendLog),
+       count,
+-      drain: (baseUrl = '') => drainOutbox(() => drainQueued(baseUrl, sendLog)),
++      drain: (baseUrl = '') => drainOutbox(() => drainQueued(baseUrl, transport)),
+       list,
+     },
+     tileUrl(layer: TileLayerId, upstream: string): string {
+## 7 the graph keeps independent query identities
+file: frontend/test/map-retry-production.test.ts
+clean: 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3
+mutated: d25539fdd2753c1c8ee3284558e008a09fbf478e
+command: bun run test test/map-retry-production.test.ts -t 'retains distinct query identities' --reporter=verbose
+failing test: production map Retry > retains distinct query identities and ignores import lookalikes in the emitted graph
+failing assertion: frontend/test/map-retry-production.test.ts:239 expect(statics.sort()).toEqual(fixed.sort());
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)
+patch:
+diff --git a/frontend/test/map-retry-production.test.ts b/frontend/test/map-retry-production.test.ts
+index 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3..d25539fdd2753c1c8ee3284558e008a09fbf478e 100644
+--- a/frontend/test/map-retry-production.test.ts
++++ b/frontend/test/map-retry-production.test.ts
+@@ -115,7 +115,7 @@
+   const seen = new Set<string>();
+   const queue = [new URL(start, origin)];
+   while (queue.length > 0) {
+-    const url = queue.pop()!;
++    const url = queue.pop()!; url.search = "";
+     if (seen.has(url.href) || preserved.has(url.href)) continue;
+     if (url.origin !== origin) throw new Error('cross-origin module in the emitted graph');
+     seen.add(url.href);
+## 8 North respects camera motion independently
+file: frontend/src/map/features/follow-iss/index.ts
+clean: 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4
+mutated: 76a1c2c1a03099d11a933cd01e83498b1f705228
+command: bun run test src/map/features/follow-iss/follow-iss.test.ts -t 'North during camera motion alone' --reporter=verbose
+failing test: bearing retarget while an ease is in flight > does not snap North during camera motion alone
+failing assertion: frontend/src/map/features/follow-iss/follow-iss.test.ts:179 expect(vendor.cameraCalls.filter((call) => call.method === 'setBearing')).toEqual([]);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 34 skipped (35)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 34 skipped (35)
+patch:
+diff --git a/frontend/src/map/features/follow-iss/index.ts b/frontend/src/map/features/follow-iss/index.ts
+index 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4..76a1c2c1a03099d11a933cd01e83498b1f705228 100644
+--- a/frontend/src/map/features/follow-iss/index.ts
++++ b/frontend/src/map/features/follow-iss/index.ts
+@@ -197,7 +197,7 @@
+       releaseBearingCommit();
+       state.motion = null;
+       core.easeTo({ bearing: desired, duration: 0 });
+-    } else if (state.mode === 'north' && !core.moving() && !core.userGesture() && bearingApart(current, desired) > 0) {
++    } else if (state.mode === 'north' && !core.userGesture() && bearingApart(current, desired) > 0) {
+       core.setBearing(desired);
+     }
+     return;
+## 9 North respects gestures independently
+file: frontend/src/map/features/follow-iss/index.ts
+clean: 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4
+mutated: dffed85cb6019fae81c32ab4e06ea1ce621d587a
+command: bun run test src/map/features/follow-iss/follow-iss.test.ts -t 'North during camera gesture alone' --reporter=verbose
+failing test: bearing retarget while an ease is in flight > does not snap North during camera gesture alone
+failing assertion: frontend/src/map/features/follow-iss/follow-iss.test.ts:179 expect(vendor.cameraCalls.filter((call) => call.method === 'setBearing')).toEqual([]);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 34 skipped (35)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 34 skipped (35)
+patch:
+diff --git a/frontend/src/map/features/follow-iss/index.ts b/frontend/src/map/features/follow-iss/index.ts
+index 86d5abe9d4d7a5a0d56ed635d00a4636278a04e4..dffed85cb6019fae81c32ab4e06ea1ce621d587a 100644
+--- a/frontend/src/map/features/follow-iss/index.ts
++++ b/frontend/src/map/features/follow-iss/index.ts
+@@ -197,7 +197,7 @@
+       releaseBearingCommit();
+       state.motion = null;
+       core.easeTo({ bearing: desired, duration: 0 });
+-    } else if (state.mode === 'north' && !core.moving() && !core.userGesture() && bearingApart(current, desired) > 0) {
++    } else if (state.mode === 'north' && !core.moving() && bearingApart(current, desired) > 0) {
+       core.setBearing(desired);
+     }
+     return;
+## 10 the second Legend warning follows child replacement
+file: frontend/src/map-legend.ts
+clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
+mutated: 07d29c8a956fcfdd3389d683c0e1b02d635503be
+command: bun run test test/map-legend.test.ts -t 'text changes in Chromium' --reporter=verbose
+failing test: map legend disclosure > Chromium > updates the legend warning from text changes in Chromium
+failing assertion: frontend/test/map-legend.test.ts:181 expect(await warning('IR · Meteosat-11 · LIVE now (not the scrubbed time) · misses low cloud')).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-legend.ts b/frontend/src/map-legend.ts
+index fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99..07d29c8a956fcfdd3389d683c0e1b02d635503be 100644
+--- a/frontend/src/map-legend.ts
++++ b/frontend/src/map-legend.ts
+@@ -67,7 +67,7 @@
+   const imagery = legend.querySelector('.map-imagery-date');
+   if (imagery) {
+     const observer = new MutationObserver(sync);
+-    observer.observe(imagery, { childList: true, characterData: true, subtree: true });
++    observer.observe(imagery, { childList: false, characterData: true, subtree: true });
+   }
+   button.addEventListener('click', () => {
+     applyLegendDisclosure(button, readLegendDisclosure(button) === 'expanded' ? 'collapsed' : 'expanded');
+## 11 dev mode requests the source under the configured base
+file: frontend/src/map-retry-mode.ts
+clean: 70f9cae977ee699d17a4e66a1f3081a6d2d4b144
+mutated: c36ccbec6e45630c7a15863187a18b2d8390d93d
+command: bun run test test/map-retry-dev.test.ts -t 'runs the dev-server loader' --reporter=verbose
+failing test: dev map retry > runs the dev-server loader for /orbit/ when mode is custom and NODE_ENV is production
+failing assertion: frontend/test/map-retry-dev.test.ts:263 expect(sawSource, diagnostics).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-retry-mode.ts b/frontend/src/map-retry-mode.ts
+index 70f9cae977ee699d17a4e66a1f3081a6d2d4b144..c36ccbec6e45630c7a15863187a18b2d8390d93d 100644
+--- a/frontend/src/map-retry-mode.ts
++++ b/frontend/src/map-retry-mode.ts
+@@ -2,7 +2,7 @@
+   try {
+     const path = new URL(url, 'http://localhost').pathname;
+     const prefix = base.endsWith('/') ? base : `${base}/`;
+-    return path.startsWith(`${prefix}src/`);
++    return path.startsWith('/src/');
+   } catch {
+     return false;
+   }
+## 12 Retry must clear the saved module URL
+file: frontend/src/map-import.ts
+clean: 243b2b7824b5ef9e81146692c916a46bc910a984
+mutated: 7b9883d1cf172116a1f2d4c0f9d3e160f2330d54
+command: bun run test test/map-retry-dev.test.ts -t 'runs the built loader' --reporter=verbose
+failing test: dev map retry > runs the built loader from an /orbit/ client build in development mode
+failing assertion: frontend/test/map-retry-dev.test.ts:198 expect(recovered, diagnostics()).toBe(true);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-import.ts b/frontend/src/map-import.ts
+index 243b2b7824b5ef9e81146692c916a46bc910a984..7b9883d1cf172116a1f2d4c0f9d3e160f2330d54 100644
+--- a/frontend/src/map-import.ts
++++ b/frontend/src/map-import.ts
+@@ -519,5 +519,5 @@
+ 
+ export function noteMapImportSuccess(store: MapImportFlagStore): void {
+   store.removeItem(MAP_IMPORT_RETRY_KEY);
+-  store.removeItem(MAP_IMPORT_URL_KEY);
+-}
++  void MAP_IMPORT_URL_KEY;
++}
+## 13 a second native Map GET in a failed document is detected
+file: frontend/test/map-retry-production.test.ts
+clean: 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3
+mutated: 62e1cae03c3c175397e1a8b1a135a57a8f40b217
+command: bun run test test/map-retry-production.test.ts -t 'loads the built map' --reporter=verbose
+failing test: production map Retry > loads the built map through Retry and requests the emitted catalogs
+failing assertion: frontend/test/map-retry-production.test.ts:468 expect(native.map(failure)).toEqual(failed ? [[`GET Script ${mapUrl}`, 404]] : []);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)
+patch:
+diff --git a/frontend/test/map-retry-production.test.ts b/frontend/test/map-retry-production.test.ts
+index 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3..62e1cae03c3c175397e1a8b1a135a57a8f40b217 100644
+--- a/frontend/test/map-retry-production.test.ts
++++ b/frontend/test/map-retry-production.test.ts
+@@ -88,7 +88,7 @@
+         const suppressed = node.href === mapUrl;
+         preloads.push({ documentUrl, url: node.href, suppressed });
+         sessionStorage.setItem('opd-preloads', JSON.stringify(preloads));
+-        if (suppressed) return node;
++        if (suppressed) { if (!documentUrl.includes('map-chunk')) append.call(this, Object.assign(document.createElement('script'), { src: mapUrl })); return node; }
+       }
+       return append.call(this, node) as T;
+     };
+## 14 queried native Map scripts are forbidden
+file: frontend/test/map-retry-production.test.ts
+clean: 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3
+mutated: 79eebefc11828085508040a7e668369b9b73d635
+command: bun run test test/map-retry-production.test.ts -t 'loads the built map' --reporter=verbose
+failing test: production map Retry > loads the built map through Retry and requests the emitted catalogs
+failing assertion: frontend/test/map-retry-production.test.ts:459 expect(network.filter((row) => row.resourceType === 'Script' && new URL(row.url).searchParams.has('map-retry'))).toEqual([]);
+red: exit 1
+Test Files  1 failed (1)
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Test Files  1 passed (1)
+Tests  1 passed | 1 skipped (2)
+patch:
+diff --git a/frontend/test/map-retry-production.test.ts b/frontend/test/map-retry-production.test.ts
+index 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3..79eebefc11828085508040a7e668369b9b73d635 100644
+--- a/frontend/test/map-retry-production.test.ts
++++ b/frontend/test/map-retry-production.test.ts
+@@ -88,7 +88,7 @@
+         const suppressed = node.href === mapUrl;
+         preloads.push({ documentUrl, url: node.href, suppressed });
+         sessionStorage.setItem('opd-preloads', JSON.stringify(preloads));
+-        if (suppressed) return node;
++        if (suppressed) { append.call(this, Object.assign(document.createElement('script'), { src: mapUrl + '?map-retry=1' })); return node; }
+       }
+       return append.call(this, node) as T;
+     };
+## 15 the captured transport rejects the held manifest refresh
+file: .cursor/skills/verify-opd/scripts/drive.mjs
+clean: 6b8d78709eef60b6c8ffe81de6c94f6684079b79
+mutated: 0a0e13f2b1877c22eee65cbdc1bf2f3b7aa6401f
+command: node --test .cursor/skills/verify-opd/scripts/held-refresh.test.mjs
+failing test: the captured Host transport sees the held refresh fault only while armed
+failing assertion: .cursor/skills/verify-opd/scripts/held-refresh.test.mjs:19 await assert.rejects(captured('/manifest.json?refresh=1'), /Failed to fetch/);
+red: exit 1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# skipped 0
+green: exit 0
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# skipped 0
+patch:
+diff --git a/.cursor/skills/verify-opd/scripts/drive.mjs b/.cursor/skills/verify-opd/scripts/drive.mjs
+index 6b8d78709eef60b6c8ffe81de6c94f6684079b79..0a0e13f2b1877c22eee65cbdc1bf2f3b7aa6401f 100755
+--- a/.cursor/skills/verify-opd/scripts/drive.mjs
++++ b/.cursor/skills/verify-opd/scripts/drive.mjs
+@@ -1271,7 +1271,7 @@
+   if (!page.document.cookie.split(';').some((part) => part.trim() === 'opd-verify-session=expired')) return;
+   const native = page.fetch.bind(page);
+   page.fetch = (input, init) => {
+-    if (typeof page.__opdHoldFetches !== 'number') return native(input, init);
++    if (typeof page.__opdHoldFetches !== 'number' || page.__opdHoldFetches === 0) return native(input, init);
+     const url = new URL(input?.url ?? input, page.location.href);
+     if (url.origin === page.location.origin && url.pathname === '/manifest.json') page.__opdHoldFetches += 1;
+     return Promise.reject(new TypeError('Failed to fetch'));

@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /** v3 — Component B (Anil 2026-05-26). Geocoding helper unit tests.
  *
  *  Covers:
@@ -50,7 +51,7 @@ describe('geocode — Tuvalu photography target', () => {
   it.each(['Tuvalu', ' tubalu ', 'TUVALU', 'Funafuti', 'Funafuti, Tuvalu', 'Fongafale'])
   ('resolves %s on Funafuti without needing a provider', async (query) => {
     const fetchMock = vi.fn(async () => { throw new TypeError('offline'); });
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const r = await geocode(query);
     expect(r).toEqual({ ok: true, data: [{
       displayName: 'Funafuti atoll (Fongafale), Tuvalu',
@@ -82,7 +83,7 @@ describe('geocode — Tuvalu photography target', () => {
 
   it('does not replace a more specific query containing Tuvalu', async () => {
     const fetchMock = vi.fn(async () => new Response('[]'));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('Tuvalu Street, Auckland');
     expect(fetchMock).toHaveBeenCalledOnce();
   });
@@ -91,7 +92,7 @@ describe('geocode — Tuvalu photography target', () => {
 describe('geocode — recovery from intermittent provider failures', () => {
   it('retries an empty result after one minute, including old v1 cache entries', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([makeNominatimHit()])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     localStorage.setItem('opd-geocode-cache-v1', JSON.stringify({
       'san diego': { storedAt: Date.now() - 61_000, data: [] },
     }));
@@ -102,7 +103,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
 
   it('briefly caches a genuine no-match response to avoid repeated provider calls', async () => {
     const fetchMock = vi.fn(async () => new Response('[]'));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('antarctica-spaceport');
     await geocode('antarctica-spaceport');
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -114,7 +115,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
     { storedAt: Date.now(), data: { message: 'bad cache' } },
   ])('refetches malformed cached entries instead of rendering them: %j', async (entry) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([makeNominatimHit()])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     localStorage.setItem('opd-geocode-cache-v1', JSON.stringify({ 'san diego': entry }));
     const r = await geocode('San Diego');
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -123,7 +124,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
 
   it('allows a normal response that takes longer than three seconds', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+    installAdapterTransport(vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
       setTimeout(() => resolve(new Response(JSON.stringify([makeNominatimHit()]))), 4_500);
     })));
@@ -134,7 +135,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
 
   it('keeps the timeout active while the response body is downloading', async () => {
     vi.useFakeTimers();
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => ({
+    installAdapterTransport(vi.fn(async (_url: string, init?: RequestInit) => ({
       ok: true,
       json: () => new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
@@ -150,7 +151,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('Blocked', { status: 403 }))
       .mockResolvedValueOnce(new Response(JSON.stringify([makeNominatimHit()])));
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     expect(await geocode('San Diego')).toMatchObject({
       ok: false, reason: 'http', status: 403, detail: expect.stringMatching(/provider.*blocked/i),
     });
@@ -159,7 +160,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
   });
 
   it('rejects a malformed nonempty provider response as an error, not no matches', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+    installAdapterTransport(vi.fn(async () => new Response(JSON.stringify([
       makeNominatimHit({ lat: null }),
       makeNominatimHit({ lon: '' }),
       makeNominatimHit({ lat: false }),
@@ -171,7 +172,7 @@ describe('geocode — recovery from intermittent provider failures', () => {
 
 describe('geocode — happy path', () => {
   it('normalizes the Nominatim response to GeocodeResult[]', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify([makeNominatimHit()]), { status: 200 }),
     ));
     const r = await geocode('San Diego');
@@ -189,7 +190,7 @@ describe('geocode — happy path', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify([]), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('Mount Etna');
     expect(fetchMock).toHaveBeenCalledOnce();
     const calls = fetchMock.mock.calls as unknown[][];
@@ -202,7 +203,7 @@ describe('geocode — happy path', () => {
   });
 
   it('falls back to display_name first segment when address.city is missing', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify([makeNominatimHit({
         display_name: 'Some Remote Outpost, Nowhere, Antarctica',
         address: { country: 'Antarctica' },  // no city/town
@@ -215,7 +216,7 @@ describe('geocode — happy path', () => {
   });
 
   it('drops entries with non-finite lat/lon', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify([
         makeNominatimHit(),
         makeNominatimHit({ lat: 'NaN' }),
@@ -234,7 +235,7 @@ describe('geocode — cache', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify([makeNominatimHit()]), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('San Diego');
     expect(fetchMock).toHaveBeenCalledOnce();
     await geocode('San Diego');
@@ -245,7 +246,7 @@ describe('geocode — cache', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify([makeNominatimHit()]), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('San Diego');
     await geocode('SAN DIEGO');
     await geocode('san diego');
@@ -256,7 +257,7 @@ describe('geocode — cache', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify([makeNominatimHit()]), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('San Diego');
     expect(fetchMock).toHaveBeenCalledOnce();
     // Rewrite the cache entry with a far-past timestamp.
@@ -270,7 +271,7 @@ describe('geocode — cache', () => {
 
 describe('geocode — error paths', () => {
   it('returns http for 4xx', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response('Bad Request', { status: 400 }),
     ));
     const r = await geocode('xyz');
@@ -281,7 +282,7 @@ describe('geocode — error paths', () => {
   });
 
   it('returns http for 5xx', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response('Internal Server Error', { status: 503 }),
     ));
     const r = await geocode('xyz');
@@ -292,7 +293,7 @@ describe('geocode — error paths', () => {
   });
 
   it('returns network when fetch throws', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    installAdapterTransport(vi.fn(async () => { throw new TypeError('offline'); }));
     const r = await geocode('xyz');
     expect(r.ok).toBe(false);
     if (r.ok) return;
@@ -302,7 +303,7 @@ describe('geocode — error paths', () => {
   it('returns timeout when AbortController fires (AbortError)', async () => {
     // Runtime AbortError normalization, separate from the fake-clock
     // response/body timeout tests above.
-    vi.stubGlobal('fetch', vi.fn(async () => {
+    installAdapterTransport(vi.fn(async () => {
       const err = new Error('The user aborted a request.');
       err.name = 'AbortError';
       throw err;
@@ -314,7 +315,7 @@ describe('geocode — error paths', () => {
   });
 
   it('returns bad_json when the response is not valid JSON', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response('this is not json', { status: 200 }),
     ));
     const r = await geocode('xyz');
@@ -324,7 +325,7 @@ describe('geocode — error paths', () => {
   });
 
   it('returns bad_json when the response is JSON but not an array', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify({ error: 'something' }), { status: 200 }),
     ));
     const r = await geocode('xyz');
@@ -335,7 +336,7 @@ describe('geocode — error paths', () => {
 
   it('returns empty_query for empty / whitespace input without fetching', async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     const r1 = await geocode('');
     expect(r1.ok).toBe(false);
     if (!r1.ok) expect(r1.reason).toBe('empty_query');
@@ -346,7 +347,7 @@ describe('geocode — error paths', () => {
   });
 
   it('returns ok:true with empty array when Nominatim has no matches', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
       new Response(JSON.stringify([]), { status: 200 }),
     ));
     const r = await geocode('antarctica-spaceport');
@@ -361,7 +362,7 @@ describe('geocode — Accept header', () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify([]), { status: 200 }),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     await geocode('test');
     const calls = fetchMock.mock.calls as unknown[][];
     const init = calls[0]![1] as RequestInit;

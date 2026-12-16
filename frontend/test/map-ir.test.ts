@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installAdapterTransport } from './adapter-transport';
 import { chromiumExecutablePath } from './chromium-executable';
 
 import { openHelpModal } from '../src/help';
@@ -102,23 +103,21 @@ function panTo(lng: number, lat: number): void {
 }
 
 function stubMapFetches(): void {
-  stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
-  const artifacts = globalThis.fetch;
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url);
-    if (url.includes('Band13_Clean_Infrared') && frame?.[1]) {
+  const artifacts = stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+  installAdapterTransport(async (input: string) => {
+    const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(input);
+    if (input.includes('Band13_Clean_Infrared') && frame?.[1]) {
       const published = Date.parse(frame[1]) <= Date.now() - 30 * 60_000;
       return new Response(null, { status: published ? 200 : 404 });
     }
-    if (url.includes('/api/latest')) {
-      const product = new URL(url).searchParams.get('products') ?? '';
+    if (input.includes('/api/latest')) {
+      const product = new URL(input).searchParams.get('products') ?? '';
       return new Response(JSON.stringify({ [product]: '20260504.110000' }), {
         status: 200,
         headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
       });
     }
-    return artifacts(input, init);
+    return artifacts(input);
   });
 }
 
@@ -423,17 +422,15 @@ describe('Feature C, live IR overlay', () => {
   });
 
   it('names the failed source while the other source keeps its frame', async () => {
-    stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
-    const artifacts = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+    const artifacts = stubArtifactFetch({ 'passes.json': [], 'track.json': TRACK_FIXTURE });
+    installAdapterTransport(async (url: string) => {
       if (url.includes('GOES-East_ABI_Band13_Clean_Infrared')) return new Response(null, { status: 404 });
       if (url.includes('Band13_Clean_Infrared')) {
         const frame = /\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\//.exec(url)?.[1];
         const published = !!frame && Date.parse(frame) <= Date.now() - 30 * 60_000;
         return new Response(null, { status: published ? 200 : 404 });
       }
-      return artifacts(input, init);
+      return artifacts(url);
     });
     await mapModule.renderMap(MANIFEST_FIXTURE);
     renderedMap().viewBounds = { west: -130, south: -10, east: -80, north: 10 };

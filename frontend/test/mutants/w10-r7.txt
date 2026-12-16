@@ -1,0 +1,105 @@
+W-10 r7 mutant run. Each patch applies with git apply on the head that contains this log. The command went red on the assertion named below, the patch was reversed, and the same command went green. Clean blob hashes are git hash-object of those files at that head.
+
+## 2 production Retry records the shell read
+Drops cache: no-store from the module source read. The map still renders, and the recorded shell fetch no longer matches the contract.
+file: frontend/src/map-import.ts
+clean: 243b2b7824b5ef9e81146692c916a46bc910a984
+command: bun run test test/map-retry-production.test.ts --reporter=verbose
+failing test: production map Retry > loads the built map through Retry and requests the emitted catalogs
+failing assertion: test/map-retry-production.test.ts:248 expect(shell).toEqual(expected(shell?.url ?? ''))
+red: exit 1
+Tests  1 failed (1)
+green: exit 0
+Tests  1 passed (1)
+patch:
+diff --git a/frontend/src/map-import.ts b/frontend/src/map-import.ts
+index 243b2b7..940dbcd 100644
+--- a/frontend/src/map-import.ts
++++ b/frontend/src/map-import.ts
+@@ -292,7 +292,7 @@ export async function readModuleSource(url: string): Promise<string> {
+     idleTimer = setTimeout(() => controller.abort(), MAP_MODULE_IDLE_TIMEOUT_MS);
+   };
+   try {
+-    const response = await hostRequest(url, { cache: 'no-store', signal: controller.signal });
++    const response = await hostRequest(url, { signal: controller.signal });
+     if (!response.ok) throw new TypeError(`Failed to fetch dynamically imported module: ${url}`);
+     // Headers have their own short deadline. Download time is bounded by
+     // inactivity, not chunk size or bandwidth; trickling cannot evade the cap.
+
+## 3 dev module URLs include the Vite base
+The check only accepts a pathname that starts with /src/, so a base-prefixed dev URL is missed.
+file: frontend/src/main.ts
+clean: 17b2e23059806212a0179b27aa78462c6dfbb8be
+command: bun run test test/map-retry-dev.test.ts -t "base-prefixed" --reporter=verbose
+failing test: dev map retry > treats a base-prefixed dev module as source and a production asset as bundled
+failing assertion: test/map-retry-dev.test.ts:22 expect(devSourcePath('http://127.0.0.1:5173/orbit/src/map.ts', '/orbit/')).toBe(true)
+red: exit 1
+Tests  1 failed | 1 skipped (2)
+green: exit 0
+Tests  1 passed | 1 skipped (2)
+patch:
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+index 17b2e23..950411c 100644
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -1785,7 +1785,7 @@ export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boo
+   try {
+     const path = new URL(url, 'http://localhost').pathname;
+     const prefix = base.endsWith('/') ? base : `${base}/`;
+-    return path.startsWith(`${prefix}src/`);
++    return path.startsWith('/src/');
+   } catch {
+     return false;
+   }
+
+## 4 adapter transport is not on a global symbol
+bind() publishes the native callable on Symbol.for('opd.adapterState').
+file: frontend/src/host/adapter-slot.cjs
+clean: 840903df346d2cc86317cd3fa644d72f8ddb938c
+command: bun run test test/host-boundary.test.ts -t "adapter closure" --reporter=verbose
+failing test: host boundary > keeps the native fetch inside the adapter closure
+failing assertion: test/host-boundary.test.ts:231 expect((globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')]).toBeUndefined()
+red: exit 1
+Tests  1 failed | 15 skipped (16)
+green: exit 0
+Tests  1 passed | 15 skipped (16)
+patch:
+diff --git a/frontend/src/host/adapter-slot.cjs b/frontend/src/host/adapter-slot.cjs
+index 840903d..0a19b68 100644
+--- a/frontend/src/host/adapter-slot.cjs
++++ b/frontend/src/host/adapter-slot.cjs
+@@ -6,6 +6,7 @@ module.exports = {
+     if (native) return;
+     native = fetchImpl;
+     current = fetchImpl;
++    globalThis[Symbol.for('opd.adapterState')] = { native, current };
+   },
+   call(input, init) {
+     if (!current) throw new Error('installed host has no transport');
+
+## 5 installed host exposes capabilities
+The façade allowlist omits capabilities.
+file: frontend/src/host/facade.ts
+clean: 7da01b9b1f2b83f08a44f095199272c3d8d2dedf
+command: bun run test test/host-boundary.test.ts -t "adapter capabilities" --reporter=verbose
+failing test: host boundary > exposes the adapter capabilities through the installed host
+failing assertion: test/host-boundary.test.ts:248 expect(capabilities?.has('plans.v1') ?? false).toBe(true)
+red: exit 1
+Tests  1 failed | 15 skipped (16)
+green: exit 0
+Tests  1 passed | 15 skipped (16)
+patch:
+diff --git a/frontend/src/host/facade.ts b/frontend/src/host/facade.ts
+index 7da01b9..0952265 100644
+--- a/frontend/src/host/facade.ts
++++ b/frontend/src/host/facade.ts
+@@ -35,7 +35,7 @@ export function installHost(next: Host): void {
+   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
+ }
+ 
+-const PORT_FIELDS = new Set<string>(['capabilities', 'request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
++const PORT_FIELDS = new Set<string>(['request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
+ 
+ function seamHost(host: Host | HostPort): HostPort {
+   return new Proxy(host, {
+

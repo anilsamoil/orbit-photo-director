@@ -45,7 +45,7 @@ Use these words and no synonyms.
 ## Where things live
 
 ```
-frontend/src/host/        the seam: types.ts, index.ts, browser.ts, ios.ts, routes.json, tile-layers.json
+frontend/src/host/        the seam: types.ts, index.ts, browser.ts, ios.ts, routes.json, browser-tile-templates.json, tile-layers.json
 frontend/src/             everything else, unchanged in behaviour
 app/                      everything app-specific
   OPDKit/                 pure Swift package. No UIKit, no WebKit. Builds and tests with `swift test` on macOS.
@@ -95,6 +95,8 @@ export interface Host {
 
 Members marked `?` exist only on the `ios` host. Web code checks `capabilities`, never `kind`.
 
+The test runtime guard is the boundary. It records every `fetch`, XHR, socket, beacon, or `importScripts` that is not the installed adapter's own transport, including when the caller catches the throw. Provider calls are allowed only when the parsed URL host is exactly the provider host. A static lint for the `fetch` and `XMLHttpRequest` identifiers is a backstop only. It does not see computed property access or a dynamic `import()`.
+
 The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has two cases: `public` with the selected baseline version, and `account` with the selected verified account snapshot version. Read it from native state for the committed bundled document. Bind the descriptor, the snapshot read and the local artifact routes to the same document scope. Native starts a new document when switching between public and account scope.
 
 ### What each member does on each host
@@ -116,7 +118,7 @@ The iOS seam exposes `startup()` through `startup.v1`. Its local descriptor has 
 | --- | --- | --- |
 | `/manifest.json`, `/v/<version>/*` | plan | From the same serving snapshot as `host.snapshot.read()`. While the public baseline serves, only its manifest and indexed artifact paths resolve. After account snapshot activation, only that account's installed plan and granted artifacts resolve. |
 | `/launch/latest.json`, `/launch/v/*`, `/launch/catalog/*` | published | Verified stored pointers, bodies and [schedule evidence](#launch-schedule-evidence), refreshed independently of the account manifest. Apply the selected feed and validity rules in [Alerts](#alerts) before scheduling. |
-| `/hazards/v1/*` | published | Network; last good copy, marked stale, when offline |
+| `/hazards/v2/*` | published | Network; last good copy, marked stale, when offline |
 | `/lightning/latest.json` | live | Network only. It is stale after eight minutes by design. |
 | `/api/browser/session` | identity | The serving account snapshot's validated answer from `/d/session`, refreshed by sync. The public baseline uses the local startup descriptor. The route is unavailable in a public document. |
 | `/api/log` POST | outbox | Not called. `calib.ts` uses `host.outbox` when the capability exists. |
@@ -165,7 +167,7 @@ UIKit uses its own scene snapshot in the app switcher and during foreground entr
 
 ### Tiles
 
-`frontend/src/host/tile-layers.json` lists every tile layer once: an id, the upstream URL template, the attribution text, the deepest zoom and a storage policy. The web side builds map sources from it through `host.tileUrl`. Native code reads the same file. A tile URL template that is not in the catalogue fails a test.
+The web host builds map sources through `host.tileUrl` using `frontend/src/host/browser-tile-templates.json`. Each browser ID identifies one template. A template can span several products or zoom bands. W-40 owns `frontend/src/host/tile-layers.json`, the product rights catalogue used by native code and packaging. On iOS, resolve the concrete product URL and zoom against that catalogue before routing, fetching or caching a tile. Browser metadata grants no native permissions. The bundled Natural Earth coastline is a vector asset outside the raster request path.
 
 | Policy | Meaning | Layers in release 1 |
 | --- | --- | --- |
@@ -690,7 +692,7 @@ These extend the rules in `AGENTS.md`. Each gets a test that fails with the file
 - Nothing outside `frontend/src/host/` names the bridge, the host template or `webkit.messageHandlers`.
 - No `fetch(` to a same-origin path outside `frontend/src/host/`.
 - Every same-origin path the frontend requests is classified in `routes.json`.
-- Every tile URL template is in `tile-layers.json`.
+- Every browser template is in `browser-tile-templates.json`. Every admitted iOS tile matches an enabled product and zoom in `tile-layers.json`.
 - Web code reads `host.capabilities`, never `host.kind`, outside the seam.
 - `OPDKit` imports no UIKit and no WebKit, and its tests import `Testing`, not `XCTest`.
 - No key, certificate, provisioning profile or token is in the repository. Workflows name secrets; they never print them.

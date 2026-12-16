@@ -1,3 +1,4 @@
+import { installAdapterTransport } from './adapter-transport';
 /** Slot 8b — per-target shot-count badge tests.
  *
  *  Covers:
@@ -106,7 +107,7 @@ describe('hydrateShotCounts', () => {
         { status: 200 },
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     document.getElementById('profile-body')!.appendChild(buildCrudSection(PROFILE));
     // hydrateShotCounts is fire-and-forget; let the microtask drain and
@@ -136,9 +137,7 @@ describe('hydrateShotCounts', () => {
     seedTargets();
     // fetchLog's wrapper swallows non-200 + network errors and returns [];
     // simulate the 500 path to be thorough.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
+    installAdapterTransport(vi.fn(async () =>
         new Response(JSON.stringify({ error: 'kv_unavailable' }), { status: 500 }),
       ),
     );
@@ -154,7 +153,7 @@ describe('hydrateShotCounts', () => {
     localStorage.removeItem(TOKEN_KEY);
     seedTargets();
     const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
     document.getElementById('profile-body')!.appendChild(buildCrudSection(PROFILE));
     await new Promise((r) => setTimeout(r, 0));
     // Google Access replaces the legacy token for calibration reads.
@@ -177,7 +176,7 @@ describe('hydrateShotCounts', () => {
         { status: 200 },
       ),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    installAdapterTransport(fetchMock);
 
     document.getElementById('profile-body')!.appendChild(buildCrudSection(PROFILE));
     await new Promise((r) => setTimeout(r, 0));

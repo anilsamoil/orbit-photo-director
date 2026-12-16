@@ -1,3 +1,4 @@
+import { fetchGeoIR } from '../../../host/geo-ir';
 import {
   GEO_IR_LAST_GOOD_EXPIRY_MS,
   GEO_IR_SOURCES,
@@ -223,14 +224,14 @@ async function resolveFrame(
         source.layer,
         startedAtMs,
         ir.lastGoodByLayer[source.layer] ?? null,
-        fetch,
+        fetchGeoIR,
         controller.signal,
       )
       : await resolveGibsGeoIRFrame(
         source.layer,
         startedAtMs,
         ir.lastGoodByLayer[source.layer] ?? null,
-        fetch,
+        fetchGeoIR,
         controller.signal,
       );
   } catch {

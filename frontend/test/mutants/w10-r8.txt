@@ -1,0 +1,149 @@
+W-10 r8 mutant run. Each patch applies with git apply on the head that contains this log. clean is the blob before the patch. mutated is the blob after the patch. The named assertion went red, the patch was reversed, and the same command went green.
+
+## 2 production Retry graph reads use cache no-store
+file: frontend/src/map-import.ts
+clean: 243b2b7824b5ef9e81146692c916a46bc910a984
+mutated: 940dbcd598d9daeae95988e17a13cede50d5130b
+command: bun run test test/map-retry-production.test.ts --reporter=verbose
+failing test: production map Retry > loads the built map through Retry and requests the emitted catalogs
+failing assertion: test/map-retry-production.test.ts:275 expect(recovery).toEqual(expected);
+red: exit 1
+Tests  1 failed (1)
+green: exit 0
+Tests  1 passed (1)
+patch:
+diff --git a/frontend/src/map-import.ts b/frontend/src/map-import.ts
+index 243b2b7..940dbcd 100644
+--- a/frontend/src/map-import.ts
++++ b/frontend/src/map-import.ts
+@@ -292,7 +292,7 @@ export async function readModuleSource(url: string): Promise<string> {
+     idleTimer = setTimeout(() => controller.abort(), MAP_MODULE_IDLE_TIMEOUT_MS);
+   };
+   try {
+-    const response = await hostRequest(url, { cache: 'no-store', signal: controller.signal });
++    const response = await hostRequest(url, { signal: controller.signal });
+     if (!response.ok) throw new TypeError(`Failed to fetch dynamically imported module: ${url}`);
+     // Headers have their own short deadline. Download time is bounded by
+     // inactivity, not chunk size or bandwidth; trickling cannot evade the cap.
+## 3 close leaves the browser command pipes intact
+file: frontend/test/close-browser.mjs
+clean: 561ddefe53a045b21367d527c513b4cb2946ba96
+mutated: 3e7800db235ce5cbc0b1e9786cf50ee4ba2d93f1
+command: bun run test test/close-browser.test.ts -t "command pipes" --reporter=verbose
+failing test: keeps the browser command pipes open until close is requested
+failing assertion: test/close-browser.test.ts:473 expect(pipesOpen).toBe(true);
+red: exit 1
+Tests  1 failed | 18 skipped (19)
+green: exit 0
+Tests  1 passed | 18 skipped (19)
+patch:
+diff --git a/frontend/test/close-browser.mjs b/frontend/test/close-browser.mjs
+index 561ddef..3e7800d 100644
+--- a/frontend/test/close-browser.mjs
++++ b/frontend/test/close-browser.mjs
+@@ -64,6 +64,7 @@ async function graceful(session) {
+   const server = session.server;
+   const child = server?.process?.();
+   if (child) {
++    for (const stream of child.stdio ?? []) stream?.destroy?.();
+     beginClientClose(session.browser);
+     if (typeof server.close === 'function') begin(() => server.close());
+     const status = await whenExited(child);
+## 4 legend warning follows child text and innerHTML
+file: frontend/src/map-legend.ts
+clean: fa95dea3a3d73bde58a0ad2a7c4ac5b9c25deb99
+mutated: 9f877e1d97f60697c7cfd8bcb4b8c57ef99e917d
+command: bun run test test/map-legend.test.ts -t Chromium --reporter=verbose
+failing test: map legend disclosure > updates the legend warning from text changes in Chromium
+failing assertion: test/map-legend.test.ts:157 expect(state.shown).toBe(false);
+red: exit 1
+Tests  1 failed | 4 skipped (5)
+green: exit 0
+Tests  1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/map-legend.ts b/frontend/src/map-legend.ts
+index fa95dea..9f877e1 100644
+--- a/frontend/src/map-legend.ts
++++ b/frontend/src/map-legend.ts
+@@ -67,7 +67,7 @@ export function bindLegendDisclosure(root?: ParentNode | null): void {
+   const imagery = legend.querySelector('.map-imagery-date');
+   if (imagery) {
+     const observer = new MutationObserver(sync);
+-    observer.observe(imagery, { childList: true, characterData: true, subtree: true });
++    observer.observe(imagery, { attributes: true });
+   }
+   button.addEventListener('click', () => {
+     applyLegendDisclosure(button, readLegendDisclosure(button) === 'expanded' ? 'collapsed' : 'expanded');
+## 5 serve command skips bundled recovery
+file: frontend/src/map-retry-mode.ts
+clean: 70f9cae977ee699d17a4e66a1f3081a6d2d4b144
+mutated: 293717e945672acfbd2309dcee969eb58488bdcb
+command: bun run test test/map-retry-dev.test.ts -t "base-prefixed" --reporter=verbose
+failing test: dev map retry > treats a base-prefixed dev module as source and a production asset as bundled
+failing assertion: test/map-retry-dev.test.ts:35 expect(bundledMapRecovery(true, 'http://127.0.0.1:5173/assets/map.js')).toBe(true);
+red: exit 1
+Tests  1 failed | 2 skipped (3)
+green: exit 0
+Tests  1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/map-retry-mode.ts b/frontend/src/map-retry-mode.ts
+index 70f9cae..293717e 100644
+--- a/frontend/src/map-retry-mode.ts
++++ b/frontend/src/map-retry-mode.ts
+@@ -9,6 +9,7 @@ export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boo
+ }
+ 
+ export function bundledMapRecovery(dev: boolean, script: string | null, base = import.meta.env.BASE_URL): boolean {
++  if (dev) return false;
+   if (!script || devSourcePath(script, base)) return false;
+   return dev ? script.includes('/assets/') : true;
+ }
+## 5 dev source paths include the configured base
+file: frontend/src/map-retry-mode.ts
+clean: 70f9cae977ee699d17a4e66a1f3081a6d2d4b144
+mutated: c36ccbec6e45630c7a15863187a18b2d8390d93d
+command: bun run test test/map-retry-dev.test.ts -t "base-prefixed" --reporter=verbose
+failing test: dev map retry > treats a base-prefixed dev module as source and a production asset as bundled
+failing assertion: test/map-retry-dev.test.ts:32 expect(devSourcePath('http://127.0.0.1:5173/orbit/src/map.ts', '/orbit/')).toBe(true);
+red: exit 1
+Tests  1 failed | 2 skipped (3)
+green: exit 0
+Tests  1 passed | 2 skipped (3)
+patch:
+diff --git a/frontend/src/map-retry-mode.ts b/frontend/src/map-retry-mode.ts
+index 798ea16..0659996 100644
+--- a/frontend/src/map-retry-mode.ts
++++ b/frontend/src/map-retry-mode.ts
+@@ -2,7 +2,7 @@ export function devSourcePath(url: string, base = import.meta.env.BASE_URL): boo
+   try {
+     const path = new URL(url, 'http://localhost').pathname;
+     const prefix = base.endsWith('/') ? base : `${base}/`;
+-    return path.startsWith(`${prefix}src/`);
++    return path.startsWith('/src/');
+   } catch {
+     return false;
+   }
+## 6 transport operations stay off the global symbol registry
+file: frontend/src/host/browser.ts
+clean: e04817512e9ad5ef78d6f3f49bba718d41bcbc6c
+mutated: c8e81cded942ff0ccf0404d5f4e189bb415fd2bf
+command: bun run test test/host-boundary.test.ts -t "adapter closure" --reporter=verbose
+failing test: host boundary > keeps the native fetch inside the adapter closure
+failing assertion: test/host-boundary.test.ts:231 expect((globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')]).toBeUndefined();
+red: exit 1
+Tests  1 failed | 15 skipped (16)
+green: exit 0
+Tests  1 passed | 15 skipped (16)
+patch:
+diff --git a/frontend/src/host/browser.ts b/frontend/src/host/browser.ts
+index e048175..c8e81cd 100644
+--- a/frontend/src/host/browser.ts
++++ b/frontend/src/host/browser.ts
+@@ -70,6 +70,7 @@ function bindAdapterFetch(): void {
+   const current = globalThis.fetch as Transport & { __opdUnderlying?: Transport };
+   const saved = current.__opdUnderlying ?? current;
+   adapterSlot().bind((input, init) => Reflect.apply(saved, owner, [input, init]) as Promise<unknown>);
++  (globalThis as Record<symbol, unknown>)[Symbol.for('opd.adapterState')] = adapterSlot();
+ }
+ 
+ const capturedScopes = new WeakMap<CalibPayload, QueueContext>();
