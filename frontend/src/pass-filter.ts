@@ -14,10 +14,10 @@ export const DEFAULT_DISTANCE_THRESHOLD_KM = 1500;
  *  A missing or non-finite nadir_distance_km means the generator could not
  *  compute it. Those passes stay in, and the card renders the
  *  missing-distance state, rather than the pass vanishing with no trace. */
-export function filterPassesByDistance(
-  passes: PassEntry[],
+export function filterPassesByDistance<T extends Pick<PassEntry, 'nadir_distance_km'>>(
+  passes: T[],
   thresholdKm: number,
-): PassEntry[] {
+): T[] {
   if (!Number.isFinite(thresholdKm) || thresholdKm <= 0) return passes;
   return passes.filter((p) => {
     const d = p.nadir_distance_km;

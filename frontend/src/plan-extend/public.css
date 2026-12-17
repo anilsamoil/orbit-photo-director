@@ -1,0 +1,35 @@
+#view[data-prediction-state] .pane-header {
+  display: block;
+  color: var(--text-dim);
+  max-width: 720px;
+  margin: 0 auto 0.9rem;
+}
+#view[data-prediction-state] .pane-title {
+  display: block;
+  font-size: 1rem;
+  margin: 0;
+}
+#view[data-prediction-state="loading"] .empty::after {
+  content: " Calculating passes on this device…";
+}
+.prediction-day > summary {
+  padding: 0.8rem 0;
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.card[data-provenance="device"] {
+  grid-template-rows: auto auto;
+  grid-template-areas: "name countdown" "meta meta";
+  column-gap: 0.6rem;
+}
+.card[data-provenance="device"] .card-name { overflow-wrap: anywhere; }
+.card[data-provenance="device"] .approximate { color: var(--yellow); }
+@media (max-width: 480px) {
+  .card[data-provenance="device"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(3, auto);
+    grid-template-areas: "name" "countdown" "meta";
+  }
+}

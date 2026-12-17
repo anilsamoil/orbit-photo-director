@@ -1,0 +1,86 @@
+W-12 signed-out package scripts. Apply each patch separately at the repository root with the worker-enabled build and project dependencies. Each patch starts at diff --git and ends before the next ## heading or EOF. Keep all context lines. All hashes are Git blobs. The portable Swift tests use historical public elements offline.
+
+## 1 Let the Swift reader accept a missing index script
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: afdd36190b0058b640a0cadf094bbdcb600a6df7
+mutated blob: 97000be13b4ed5567a9bb7a5e223d374262568eb
+test blob: eb89dc8a91167641a1b1faf518e38ef776ec5357 (app/baseline/test_required_assets.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_required_assets.py::test_missing_required_script_role[index]'
+red test: app/baseline/test_required_assets.py::test_missing_required_script_role[index]
+assertion: app/baseline/test_required_assets.py:24 assert rejected
+failure: assert False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index afdd36190b0058b640a0cadf094bbdcb600a6df7..97000be13b4ed5567a9bb7a5e223d374262568eb 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -121,3 +121,3 @@
+     var seen = Set<String>()
+-    var required = Set(["index.html", "index", "public-worker", "style", "glyph", "label-catalog", "label-catalog-towns"])
++    var required = Set(["index.html", "public-worker", "style", "glyph", "label-catalog", "label-catalog-towns"])
+     var paths: [String] = []
+## 2 Let the Swift reader accept a missing public-worker script
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: afdd36190b0058b640a0cadf094bbdcb600a6df7
+mutated blob: 62a8cc9662cab194a1776e0e0d3439424d570c4e
+test blob: eb89dc8a91167641a1b1faf518e38ef776ec5357 (app/baseline/test_required_assets.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_required_assets.py::test_missing_required_script_role[public-worker]'
+red test: app/baseline/test_required_assets.py::test_missing_required_script_role[public-worker]
+assertion: app/baseline/test_required_assets.py:24 assert rejected
+failure: assert False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index afdd36190b0058b640a0cadf094bbdcb600a6df7..62a8cc9662cab194a1776e0e0d3439424d570c4e 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -121,3 +121,3 @@
+     var seen = Set<String>()
+-    var required = Set(["index.html", "index", "public-worker", "style", "glyph", "label-catalog", "label-catalog-towns"])
++    var required = Set(["index.html", "index", "style", "glyph", "label-catalog", "label-catalog-towns"])
+     var paths: [String] = []
+## 3 Let the Vite writer accept a missing index script
+file: frontend/scripts/ios-asset-index.ts
+clean blob: 2d441ca06b371e213bf93223e1d57f91dacf1411
+mutated blob: 5b271ce17786ad9f1504e3006354a0942de53cad
+test blob: 77288c67cfbe900b5f5ae0042ad2c2c9499030a4 (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'requires the emitted index script under its own name' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > requires the emitted index script under its own name
+assertion: frontend/test/ios-asset-index.test.ts:104 expect(() => indexIosBuild(dist, changed, src)).toThrow('incomplete iOS bundle');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 18 skipped (19)
+green after restore: exit 0, 1 passed | 18 skipped (19)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index 2d441ca06b371e213bf93223e1d57f91dacf1411..5b271ce17786ad9f1504e3006354a0942de53cad 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -35,3 +35,3 @@
+   const inventory = new Set<string>();
+-  const required = new Set(['index.html', 'index', 'public-worker', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
++  const required = new Set(['index.html', 'public-worker', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
+   for (const file of files(root).sort()) {
+## 4 Let the Vite writer accept a missing public-worker script
+file: frontend/scripts/ios-asset-index.ts
+clean blob: 2d441ca06b371e213bf93223e1d57f91dacf1411
+mutated blob: ecec43a3e324716d5f9a27b4f721ef10c8a34ece
+test blob: 77288c67cfbe900b5f5ae0042ad2c2c9499030a4 (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'requires the emitted public-worker script under its own name' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > requires the emitted public-worker script under its own name
+assertion: frontend/test/ios-asset-index.test.ts:104 expect(() => indexIosBuild(dist, changed, src)).toThrow('incomplete iOS bundle');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 18 skipped (19)
+green after restore: exit 0, 1 passed | 18 skipped (19)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index 2d441ca06b371e213bf93223e1d57f91dacf1411..ecec43a3e324716d5f9a27b4f721ef10c8a34ece 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -35,3 +35,3 @@
+   const inventory = new Set<string>();
+-  const required = new Set(['index.html', 'index', 'public-worker', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
++  const required = new Set(['index.html', 'index', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
+   for (const file of files(root).sort()) {

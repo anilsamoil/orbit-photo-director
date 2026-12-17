@@ -1,4 +1,4 @@
-import { bannerWithTleOverlay } from './banner';
+import { bannerWithTleOverlay, isTleStale } from './banner';
 import { installedHost } from './host/facade';
 import { installPublicHost } from './host/ios';
 import { liveIssNow } from './iss';
@@ -7,6 +7,8 @@ import { readCatalog } from './iss-view/catalog-read';
 import { nearCatalogUrl, townCatalogUrl } from './iss-view/catalog-urls';
 import { bindLiveReadout } from './live-readout';
 import { fetchArtifact, fetchCuratedTargets, fetchManifest, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
+import { publicPlan } from './plan-extend/public-plan';
+import './plan-extend/public.css';
 import { issReadout, selectShellTab } from './shell';
 import { bindTopbarPan } from './topbar-pan';
 
@@ -29,14 +31,17 @@ async function boot() {
       !readCatalog(near).length || !readCatalog(towns).length) throw new Error();
   const epoch = Date.parse(manifest.tle_epoch);
   const readout = document.getElementById('iss-now')!;
+  const updatePlan = publicPlan(view, track, targets);
   const tick = () => {
     const now = Date.now();
+    updatePlan(now);
     const position = liveIssNow(snapshot.track, now);
     readout.innerHTML = position ? issReadout(position) : 'ISS track unavailable';
     readout.classList.add('ready');
     const age = (now - epoch) / 3_600_000;
+    const ageLabel = age < 0 ? 'Check device time' : age.toFixed(1) + ' h old';
     const text = 'Signed out · ' + targets.length + ' public targets · Orbit epoch ' + manifest.tle_epoch
-      + ' · ' + (age >= 0 ? age.toFixed(1) + ' h old' : 'Check device time');
+      + (isTleStale(age) ? '' : ' · ' + ageLabel);
     const state = bannerWithTleOverlay({ level: age < 0 ? 'yellow' : 'green', text }, age);
     if (banner.textContent !== state.text) banner.textContent = state.text;
     banner.className = 'banner banner-' + state.level;
@@ -47,14 +52,12 @@ async function boot() {
   bindLiveReadout();
   const tabs = [...document.querySelectorAll<HTMLElement>('.tabs .tab')];
   for (const tab of tabs) {
-    tab.addEventListener('click', () => selectShellTab(view, tabs, tab.id.replace('tab-', 'view-'), tab));
+    tab.addEventListener('click', () => {
+      selectShellTab(view, tabs, tab.id.replace('tab-', 'view-'), tab);
+      view.scrollTop = 0;
+    });
   }
   selectShellTab(view, tabs, 'view-queue', document.getElementById('tab-queue')!);
-  for (const id of ['empty', 'upcoming-empty']) {
-    const empty = document.getElementById(id)!;
-    empty.textContent = 'The signed-out snapshot has no published passes.';
-    empty.hidden = false;
-  }
   for (const button of document.querySelectorAll<HTMLButtonElement>('.topbar button')) button.disabled = false;
   view.hidden = false;
   window.setInterval(tick, 1000);

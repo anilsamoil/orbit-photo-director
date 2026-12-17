@@ -1,0 +1,317 @@
+W-12 signed-out worker and read-only predictions. Run Node 22 at the repository root with the Python project environment active, frozen frontend Bun dependencies and local Chromium and WebKit binaries. Apply each patch alone, from diff --git until the next ## heading or EOF. All test inputs are local. All hashes are Git blobs.
+
+## 1 Disallow local worker payloads
+file: frontend/scripts/ios-build.ts
+clean blob: a896c3084efec8c6484734d78ba327c6c2742d7d
+mutated blob: 0cb634297627d07653ddf86671f3edff130f5475
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^inventory binds exact shell and public baseline bytes$' frontend/scripts/ios-build.test.mjs
+red test: inventory binds exact shell and public baseline bytes
+assertion: frontend/scripts/ios-build.test.mjs:67 assert.equal(file(web, 'index.html').includes("worker-src 'self'"), true);
+failure: ERR_ASSERTION expected true, actual false, column 10
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/scripts/ios-build.ts b/frontend/scripts/ios-build.ts
+index a896c3084efec8c6484734d78ba327c6c2742d7d..0cb634297627d07653ddf86671f3edff130f5475 100644
+--- a/frontend/scripts/ios-build.ts
++++ b/frontend/scripts/ios-build.ts
+@@ -47,3 +47,3 @@
+   policy.httpEquiv = 'Content-Security-Policy';
+-  policy.content = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
++  policy.content = "default-src 'none'; script-src 'self'; worker-src 'none'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+   doc.head.prepend(policy);
+## 2 Let unknown modules join the worker dependency graph
+file: frontend/scripts/ios-build.ts
+clean blob: a896c3084efec8c6484734d78ba327c6c2742d7d
+mutated blob: 65f526fa13c566a59203fbc5f3178edf187e8ba5
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^an undeclared worker dependency fails the build$' frontend/scripts/ios-build.test.mjs
+red test: an undeclared worker dependency fails the build
+assertion: frontend/scripts/ios-build.test.mjs:342 assert.equal(build.status, 1);
+failure: ERR_ASSERTION expected 1, actual 0, column 12
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/scripts/ios-build.ts b/frontend/scripts/ios-build.ts
+index a896c3084efec8c6484734d78ba327c6c2742d7d..65f526fa13c566a59203fbc5f3178edf187e8ba5 100644
+--- a/frontend/scripts/ios-build.ts
++++ b/frontend/scripts/ios-build.ts
+@@ -119,3 +119,3 @@
+           for (const id of this.getModuleIds()) {
+-            if (workerModules.has(relative(root, id)) || id.startsWith(propagation) || id.startsWith('\0vite/')) continue;
++            if (id.endsWith('.ts') || workerModules.has(relative(root, id)) || id.startsWith(propagation) || id.startsWith('\0vite/')) continue;
+             throw new Error('Unexpected public worker dependency');
+## 3 Remove the geometry-only disclosure
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: eb383ca7795d3b90f14075447ed643f3dcf9bb3e
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:220 assert.equal(await page.locator('.card').evaluateAll(rows => rows.every(row => {
+failure: ERR_ASSERTION expected true, actual false, column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..eb383ca7795d3b90f14075447ed643f3dcf9bb3e 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -22,3 +22,3 @@
+   meta.append(
+-    element('span', 'tag', 'geometry only'),
++    element('span', 'tag', 'orbit'),
+     element('span', 'tag regime-' + pass.pass_regime, pass.pass_regime),
+## 4 Remove the approximation label
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 4a9d90326ada64683be11dea4af3b2e43e830ec3
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:220 assert.equal(await page.locator('.card').evaluateAll(rows => rows.every(row => {
+failure: ERR_ASSERTION expected true, actual false, column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..4a9d90326ada64683be11dea4af3b2e43e830ec3 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -27,3 +27,3 @@
+   );
+-  if (pass.approximate) meta.prepend(element('span', 'tag approximate', 'approximate'));
++  if (pass.approximate) meta.prepend(element('span', 'tag approximate', 'estimate'));
+   row.append(element('div', 'card-name', name), time, meta);
+## 5 Drop device provenance
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 682ea2aa8d9be3dd4d05a84a12fbc6ee5e448158
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:220 assert.equal(await page.locator('.card').evaluateAll(rows => rows.every(row => {
+failure: ERR_ASSERTION expected true, actual false, column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..682ea2aa8d9be3dd4d05a84a12fbc6ee5e448158 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -16,3 +16,3 @@
+   const row = element('article', 'card');
+-  row.dataset.provenance = pass.provenance;
++  row.dataset.provenance = 'unknown';
+   row.dataset.closestApproach = pass.closest_approach;
+## 6 Drop the last Queue position
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: ca2c8d6e2cff9e629e6f76754bdc9a79d6c1922d
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:214 assert.equal(await queue.count(), 5);
+failure: ERR_ASSERTION expected 5, actual 4, column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..ca2c8d6e2cff9e629e6f76754bdc9a79d6c1922d 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -128,3 +128,3 @@
+       launches: { artifact: null, pointer: null, availability: 'unavailable' },
+-    }).ground.map(prediction);
++    }).ground.slice(0, 4).map(prediction);
+     const later = rankUpcoming({ ...input, published: [] }).map(prediction);
+## 7 Discard Upcoming after the first hundred predictions
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 33d7f428a4875ae65078e787cf38273c51bed128
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:202 assert.equal(await later.getAttribute('data-pass-count'), '2212');
+failure: ERR_ASSERTION expected '2212', actual '100', column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..33d7f428a4875ae65078e787cf38273c51bed128 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -129,3 +129,3 @@
+     }).ground.map(prediction);
+-    const later = rankUpcoming({ ...input, published: [] }).map(prediction);
++    const later = rankUpcoming({ ...input, published: [] }).slice(0, 100).map(prediction);
+     queue.replaceChildren(...soon.map(render));
+## 8 Start propagation one sample after the current clock
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 19568f1af5924641cb1edb9e972b1c77220469c2
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^superseded worker replies stay detached and a malformed refresh clears old rows$' frontend/scripts/ios-build.test.mjs
+red test: superseded worker replies stay detached and a malformed refresh clears old rows
+assertion: frontend/scripts/ios-build.test.mjs:298 assert.equal(await page.evaluate(() => window.jobs[0].start), Date.parse(start));
+failure: ERR_ASSERTION expected 1794668400000, actual 1794668430000, column 14
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..19568f1af5924641cb1edb9e972b1c77220469c2 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -118,3 +118,3 @@
+     };
+-    current.postMessage({ startMs: now, track, targets } satisfies DevicePlan);
++    current.postMessage({ startMs: now + 30_000, track, targets } satisfies DevicePlan);
+   }
+## 9 Accept an earlier worker after replacement
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 3410e751129723663a99388e735cef95dd6504e9
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^superseded worker replies stay detached and a malformed refresh clears old rows$' frontend/scripts/ios-build.test.mjs
+red test: superseded worker replies stay detached and a malformed refresh clears old rows
+assertion: frontend/scripts/ios-build.test.mjs:305 assert.equal(await card.count(), 1);
+failure: ERR_ASSERTION expected 1, actual 0, column 14
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..3410e751129723663a99388e735cef95dd6504e9 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -104,3 +104,3 @@
+     current.onmessage = ({ data }: MessageEvent<DevicePass[] | null>) => {
+-      if (worker !== current) return;
++      if (worker && worker !== current) return;
+       current.terminate();
+## 10 Admit nonfinite distances in the reply
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 44bf93e7c277352c14c9b2a6c850340f887bd680
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^superseded worker replies stay detached and a malformed refresh clears old rows$' frontend/scripts/ios-build.test.mjs
+red test: superseded worker replies stay detached and a malformed refresh clears old rows
+assertion: frontend/scripts/ios-build.test.mjs:312 assert.equal(await state(), 'unavailable');
+failure: ERR_ASSERTION expected 'unavailable', actual 'ready', column 14
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..44bf93e7c277352c14c9b2a6c850340f887bd680 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -109,3 +109,3 @@
+         || !names.has(row.target_id) || row.approximate !== true
+-        || !Number.isFinite(Date.parse(row.closest_approach)) || !Number.isFinite(row.nadir_distance_km)
++        || !Number.isFinite(Date.parse(row.closest_approach)) || row.nadir_distance_km < 0
+         || !Number.isFinite(row.angle_off_nadir_deg) || !['day', 'night', 'terminator'].includes(row.pass_regime))) {
+## 11 Retain old Queue rows across a clock reversal
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: a7bbda8b1a1949d617ba3da045ec3cf1779978f5
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^superseded worker replies stay detached and a malformed refresh clears old rows$' frontend/scripts/ios-build.test.mjs
+red test: superseded worker replies stay detached and a malformed refresh clears old rows
+assertion: frontend/scripts/ios-build.test.mjs:309 assert.equal(await card.count(), 0);
+failure: ERR_ASSERTION expected 0, actual 1, column 14
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..a7bbda8b1a1949d617ba3da045ec3cf1779978f5 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -82,3 +82,3 @@
+     firstLater = undefined;
+-    queue.replaceChildren();
++    queue.hidden = false;
+     upcoming.replaceChildren();
+## 12 Hide propagation failure as an empty successful result
+file: frontend/src/plan-extend/public-worker.ts
+clean blob: cd9c5f76a1c5bf930564bdc00bd1fe4e7d5e215e
+mutated blob: 34aef10bd9f252a2a73ce0d974b800a0e4a3e286
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^worker failure leaves a verified snapshot with no prediction cards$' frontend/scripts/ios-build.test.mjs
+red test: worker failure leaves a verified snapshot with no prediction cards
+assertion: frontend/scripts/ios-build.test.mjs:277 assert.equal(await page.locator('#view').getAttribute('data-prediction-state'), 'unavailable');
+failure: ERR_ASSERTION expected 'unavailable', actual 'ready', column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-worker.ts b/frontend/src/plan-extend/public-worker.ts
+index cd9c5f76a1c5bf930564bdc00bd1fe4e7d5e215e..34aef10bd9f252a2a73ce0d974b800a0e4a3e286 100644
+--- a/frontend/src/plan-extend/public-worker.ts
++++ b/frontend/src/plan-extend/public-worker.ts
+@@ -6,3 +6,3 @@
+   } catch {
+-    self.postMessage(null);
++    self.postMessage([]);
+   }
+## 13 Propagate only the first public target
+file: frontend/src/plan-extend/public-worker.ts
+clean blob: cd9c5f76a1c5bf930564bdc00bd1fe4e7d5e215e
+mutated blob: 94eea815247bb31b097702f817ee56fcaee16821
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:202 assert.equal(await later.getAttribute('data-pass-count'), '2212');
+failure: ERR_ASSERTION expected '2212', actual '0', column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-worker.ts b/frontend/src/plan-extend/public-worker.ts
+index cd9c5f76a1c5bf930564bdc00bd1fe4e7d5e215e..94eea815247bb31b097702f817ee56fcaee16821 100644
+--- a/frontend/src/plan-extend/public-worker.ts
++++ b/frontend/src/plan-extend/public-worker.ts
+@@ -4,3 +4,3 @@
+   try {
+-    self.postMessage(devicePasses({ ...data, validatedAgeHours: null }));
++    self.postMessage(devicePasses({ ...data, targets: data.targets.slice(0, 1), validatedAgeHours: null }));
+   } catch {
+## 14 Pass an incomplete verified catalogue to the planner
+file: frontend/src/ios.ts
+clean blob: ae47a097f129e833db5ac2815f78d176b5de4a1c
+mutated blob: 181e74b69f00bad0cacc4cc3a0e154aeba01a44f
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:202 assert.equal(await later.getAttribute('data-pass-count'), '2212');
+failure: ERR_ASSERTION expected '2212', actual '58', column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+index ae47a097f129e833db5ac2815f78d176b5de4a1c..181e74b69f00bad0cacc4cc3a0e154aeba01a44f 100644
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -33,3 +33,3 @@
+   const readout = document.getElementById('iss-now')!;
+-  const updatePlan = publicPlan(view, track, targets);
++  const updatePlan = publicPlan(view, track, targets.slice(0, 5));
+   const tick = () => {
+## 15 Freeze the countdown at the closest approach
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: 3777ea5678543e3978354747cf6244311c3976bd
+mutated blob: 6c215209f52016167a2274f70a00f362679e9157
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
+red test: chromium uses the signed-out SNAP shell offline
+assertion: frontend/scripts/ios-build.test.mjs:217 assert.equal(await queue.first().locator('time').textContent(), '15:08 UTC · In 9 min');
+failure: ERR_ASSERTION expected '15:08 UTC · In 9 min', actual '15:08 UTC · In 0s', column 16
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index 3777ea5678543e3978354747cf6244311c3976bd..6c215209f52016167a2274f70a00f362679e9157 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -153,3 +153,3 @@
+       for (const time of queue.querySelectorAll('time')) {
+-        const text = formatUtcLabel(time.dateTime) + ' · ' + formatCountdown(time.dateTime, now);
++        const text = formatUtcLabel(time.dateTime) + ' · ' + formatCountdown(time.dateTime, Date.parse(time.dateTime));
+         if (time.textContent !== text) time.textContent = text;

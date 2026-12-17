@@ -23,7 +23,8 @@ function write(file: string, value: string | Buffer) {
 
 beforeAll(async () => {
   write(join(tmp, 'index.html'), '<script type="module" src="/main.js"></script>');
-  write(join(tmp, 'main.js'), "import './style.css'; import near from './label-catalog.json?url'; import town from './label-catalog-towns.json?url'; console.log(near,town);");
+  write(join(tmp, 'main.js'), "import './style.css'; import near from './label-catalog.json?url'; import town from './label-catalog-towns.json?url'; console.log(near,town); new Worker(new URL('./public-worker.js', import.meta.url), { type: 'module' });");
+  write(join(tmp, 'public-worker.js'), 'self.postMessage("ready");');
   write(join(tmp, 'style.css'), 'html{color:white}');
   for (const name of ['label-catalog.json', 'label-catalog-towns.json']) {
     write(join(tmp, name), readFileSync(join(src, 'iss-view', name)));
@@ -39,7 +40,10 @@ describe('iOS emitted file index', () => {
   it('reads both real emitted catalogues, chunks, stylesheets and the encoded glyph by exact path', () => {
     const index = indexIosBuild(dist, bundle, src);
     const lookup = bundledLookup(index);
-    expect(index.files).toHaveLength(6);
+    const worker = index.files.filter(f => f.path.startsWith('assets/public-worker-'));
+    expect(worker).toHaveLength(1);
+    expect(index.files.filter(f => !worker.includes(f))).toHaveLength(6);
+    expect(index.files).toHaveLength(7);
     expect(index.files.filter((f) => f.path.endsWith('.json'))).toHaveLength(2);
     for (const item of index.files) {
       const bytes = readFileSync(join(dist, item.path));
@@ -86,6 +90,18 @@ describe('iOS emitted file index', () => {
     try {
       write(file, 'stale');
       expect(() => indexIosBuild(dist, bundle, src)).toThrow('shipped bytes differ');
+    } finally { write(file, clean); }
+  });
+  it.each(['index', 'public-worker'])('requires the emitted %s script under its own name', role => {
+    const entry = Object.values(bundle).find(item => item.fileName.startsWith('assets/' + role + '-')
+      && item.fileName.endsWith('.js'))!;
+    const file = join(dist, entry.fileName);
+    const clean = readFileSync(file);
+    try {
+      const changed = { ...bundle };
+      delete changed[entry.fileName];
+      rmSync(file);
+      expect(() => indexIosBuild(dist, changed, src)).toThrow('incomplete iOS bundle');
     } finally { write(file, clean); }
   });
   it('requires the town catalogue under its own emitted name', () => {

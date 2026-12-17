@@ -1,0 +1,398 @@
+Case 1
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 942170a3bf591554c6a6541c766e89bc84921351
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_maximize_the_number_of_matches_before_minimizing_total_error
+Red test tests/test_iss_pass_accuracy.py::test_maximize_the_number_of_matches_before_minimizing_total_error
+Assertion tests/test_iss_pass_accuracy.py:27 assert match_times(r, p) == ((r[0], p[0]), (r[1], p[1]))
+E   assert ((datetime.da...mezone.utc)),) == ((datetime.da...imezone.utc)))
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -65,5 +65,5 @@
+             best = min(previous[j + 1], current[-1])
+             error = abs(estimate - actual)
+-            if error <= MARGIN:
++            if error < MARGIN:
+                 rank, total, pairs = previous[j]
+                 best = min(best, (rank - 1, total + error, (*pairs, (actual, estimate))))
+Case 2
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob c1b2447a09001089b9eac7977a10438a99ceb8cd
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_maximize_the_number_of_matches_before_minimizing_total_error
+Red test tests/test_iss_pass_accuracy.py::test_maximize_the_number_of_matches_before_minimizing_total_error
+Assertion tests/test_iss_pass_accuracy.py:27 assert match_times(r, p) == ((r[0], p[0]), (r[1], p[1]))
+E   assert () == ((datetime.da...imezone.utc)))
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -67,5 +67,5 @@
+             if error <= MARGIN:
+                 rank, total, pairs = previous[j]
+-                best = min(best, (rank - 1, total + error, (*pairs, (actual, estimate))))
++                best = min(best, (rank + 1, total + error, (*pairs, (actual, estimate))))
+             current.append(best)
+         previous = current
+Case 3
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 1b67c8dd8faefdbcb6dee7b1d03bfd28ddc992e8
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_minimize_total_error_and_never_reuse_a_pass
+Red test tests/test_iss_pass_accuracy.py::test_minimize_total_error_and_never_reuse_a_pass
+Assertion tests/test_iss_pass_accuracy.py:33 assert match_times(r, p) == ((r[1], p[0]), (r[2], p[1]))
+E   assert ((datetime.da...imezone.utc))) == ((datetime.da...imezone.utc)))
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -67,5 +67,5 @@
+             if error <= MARGIN:
+                 rank, total, pairs = previous[j]
+-                best = min(best, (rank - 1, total + error, (*pairs, (actual, estimate))))
++                best = min(best, (rank - 1, total - error, (*pairs, (actual, estimate))))
+             current.append(best)
+         previous = current
+Case 4
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob ecbbe566772d8ade97c0966d7795b70d512252b7
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Red test tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Assertion tests/test_iss_pass_accuracy.py:74 assert cell.errors_seconds == [-300.0]
+E   assert [] == [-300.0]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -84,5 +84,5 @@
+         if not row.target or row.target.strip() != row.target:
+             raise ValueError("missing or ambiguous target identifier")
+-        if window.start - MARGIN <= row.closest <= window.end + MARGIN:
++        if window.start <= row.closest <= window.end + MARGIN:
+             by_target[row.target].append(row.closest)
+     for times in by_target.values():
+Case 5
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob a6cbc7e084a43afa3f3af7fa4fe54898ef5e034f
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Red test tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Assertion tests/test_iss_pass_accuracy.py:74 assert cell.errors_seconds == [-300.0]
+E   assert [-300.0, -300.0] == [-300.0]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -110,5 +110,5 @@
+         used = set(matched.values())
+         for when in actual:
+-            if window.start <= when < window.end:
++            if window.start <= when <= window.end:
+                 if when in matched:
+                     cell(when).errors_seconds.append((matched[when] - when).total_seconds())
+Case 6
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 814e16cc24a905f29a35e2d9aa648aab24092a65
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Red test tests/test_iss_pass_accuracy.py::test_use_both_margins_but_only_score_the_half_open_window
+Assertion tests/test_iss_pass_accuracy.py:75 assert not cell.extras
+E   AssertionError: assert not [Pass(target='b', closest=datetime.datetime(2026, 1, 10, 1, 55, tzinfo=datetime.timezone.utc))]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -116,5 +116,5 @@
+                     cell(when).misses.append(Pass(target, when))
+         for when in predicted:
+-            if window.start <= when < window.end and when not in used:
++            if window.start <= when < window.end :
+                 cell(when).extras.append(Pass(target, when))
+ 
+Case 7
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob e6585194a4952de073854bbf9cc4be23707c252d
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Red test tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Assertion tests/test_iss_pass_accuracy.py:60 assert result.bands[12]["after"].errors_seconds == [60.0]
+E   assert [] == [60.0]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -99,5 +99,5 @@
+         age = when - forecast.epoch
+         for upper in BANDS:
+-            if age <= timedelta(hours=upper):
++            if age < timedelta(hours=upper):
+                 return cells[upper]
+         raise ValueError("observation falls outside the seven-day prediction horizon")
+Case 8
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 3c88702df1ebaad244d3aa050fe7de7ef486b2c2
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Red test tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Assertion tests/test_iss_pass_accuracy.py:60 assert result.bands[12]["after"].errors_seconds == [60.0]
+E   assert [] == [60.0]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -112,5 +112,5 @@
+             if window.start <= when < window.end:
+                 if when in matched:
+-                    cell(when).errors_seconds.append((matched[when] - when).total_seconds())
++                    cell(matched[when]).errors_seconds.append((matched[when] - when).total_seconds())
+                 else:
+                     cell(when).misses.append(Pass(target, when))
+Case 9
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob ae9ec9f79c884f10415889d7f86106dd40ba5fcb
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Red test tests/test_iss_pass_accuracy.py::test_group_by_target_use_reference_age_for_matches_and_misses_and_prediction_age_for_extras
+Assertion tests/test_iss_pass_accuracy.py:62 assert result.bands[24]["after"].extras == [rows[0]]
+E   AssertionError: assert [] == [Pass(target=...imezone.utc))]
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -117,5 +117,5 @@
+         for when in predicted:
+             if window.start <= when < window.end and when not in used:
+-                cell(when).extras.append(Pass(target, when))
++                cell(window.start).extras.append(Pass(target, when))
+ 
+ 
+Case 10
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 7f9105d28efdb9b762adc69bcc8d73d41f81edd3
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Red test tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Assertion tests/test_iss_pass_accuracy.py:86 assert report(BURN, (before, window(POST, 12, (-60.000001,)))).threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -43,5 +43,5 @@
+             and not self.misses
+             and not self.extras
+-            and all(abs(error) <= LIMIT for error in self.errors_seconds)
++            and all(error <= LIMIT for error in self.errors_seconds)
+         )
+ 
+Case 11
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob b5376d5f582fa0595c6d7da16b1ef8d198f3696c
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_misses_and_extras_invalidate_otherwise_good_matches
+Red test tests/test_iss_pass_accuracy.py::test_misses_and_extras_invalidate_otherwise_good_matches
+Assertion tests/test_iss_pass_accuracy.py:92 assert report(BURN, (before, after, window(POST, 1, ()))).threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -41,5 +41,5 @@
+         return (
+             bool(self.errors_seconds)
+-            and not self.misses
++            and True
+             and not self.extras
+             and all(abs(error) <= LIMIT for error in self.errors_seconds)
+Case 12
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 7f9835b162ba6f32417d3ee4cdb9d13025add7ac
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_misses_and_extras_invalidate_otherwise_good_matches
+Red test tests/test_iss_pass_accuracy.py::test_misses_and_extras_invalidate_otherwise_good_matches
+Assertion tests/test_iss_pass_accuracy.py:93 assert report(BURN, (before, after, window(PRE, 1, (0, 330)))).threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -42,5 +42,5 @@
+             bool(self.errors_seconds)
+             and not self.misses
+-            and not self.extras
++            and True
+             and all(abs(error) <= LIMIT for error in self.errors_seconds)
+         )
+Case 13
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob e060ad8af4588d25f638ed41213789df62f24e27
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Red test tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Assertion tests/test_iss_pass_accuracy.py:84 assert report(BURN, (before, after, gap, *later)).threshold_hours == 12
+E   AssertionError: assert 48 == 12
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -148,5 +148,5 @@
+     threshold = None
+     for upper in BANDS:
+-        if not all(c.passes() for c in bands[upper].values()):
++        if not any(c.passes() for c in bands[upper].values()):
+             break
+         threshold = upper
+Case 14
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob c2797abb4f5edf80639a45c9e17f81c7cf24c799
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Red test tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Assertion tests/test_iss_pass_accuracy.py:84 assert report(BURN, (before, after, gap, *later)).threshold_hours == 12
+E   AssertionError: assert 48 == 12
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -149,5 +149,5 @@
+     for upper in BANDS:
+         if not all(c.passes() for c in bands[upper].values()):
+-            break
++            continue
+         threshold = upper
+     return Accuracy(bands, crossings, threshold if crossings else None)
+Case 15
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 1f93e6ff2d046068cda68f2ee4153008dd3ce195
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_multiple_epochs_use_the_same_references_and_cross_the_burn
+Red test tests/test_iss_pass_accuracy.py::test_multiple_epochs_use_the_same_references_and_cross_the_burn
+Assertion tests/test_iss_pass_accuracy.py:103 assert result.threshold_hours == 168
+E   AssertionError: assert None == 168
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -143,5 +143,5 @@
+                 raise ValueError("overlapping windows for the same prediction epoch")
+             spans.append((window.start, window.end))
+-            if observed and forecast.epoch < burn <= window.start:
++            if observed and forecast.epoch < burn < window.end and window.start < burn:
+                 crossings += 1
+             _score(window, refs, forecast, cells)
+Case 16
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 38ed8ebf5dcf269bf35eb8054fc375a1c9a3fd5e
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Red test tests/test_iss_pass_accuracy.py::test_only_contiguous_passing_bands_set_the_cutoff
+Assertion tests/test_iss_pass_accuracy.py:84 assert report(BURN, (before, after, gap, *later)).threshold_hours == 12
+E   AssertionError: assert None == 12
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -43,5 +43,5 @@
+             and not self.misses
+             and not self.extras
+-            and all(abs(error) <= LIMIT for error in self.errors_seconds)
++            and all(abs(error) < LIMIT for error in self.errors_seconds)
+         )
+ 
+Case 17
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob a988c0b2fd16d836250472ff334c983169e9a6be
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Red test tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Assertion tests/test_iss_pass_accuracy.py:171 assert result.threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -151,3 +151,3 @@
+             break
+         threshold = upper
+-    return Accuracy(bands, crossings, threshold if crossings else None)
++    return Accuracy(bands, crossings, threshold)
+Case 18
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 44d15649f851c3025060d1c026037c1c09fbf35a
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Red test tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Assertion tests/test_iss_pass_accuracy.py:171 assert result.threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -143,5 +143,5 @@
+                 raise ValueError("overlapping windows for the same prediction epoch")
+             spans.append((window.start, window.end))
+-            if observed and forecast.epoch < burn <= window.start:
++            if forecast.epoch < burn <= window.start:
+                 crossings += 1
+             _score(window, refs, forecast, cells)
+Case 19
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 1eeafede0916f7ac0b10fda2e377176ddb9757bc
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Red test tests/test_iss_pass_accuracy.py::test_only_scored_observations_across_the_burn_can_calibrate
+Assertion tests/test_iss_pass_accuracy.py:173 assert report(BURN, (pre, window(BURN + 12 * HOUR, 12))).threshold_hours is None
+E   AssertionError: assert 12 is None
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -143,5 +143,5 @@
+                 raise ValueError("overlapping windows for the same prediction epoch")
+             spans.append((window.start, window.end))
+-            if observed and forecast.epoch < burn <= window.start:
++            if observed and forecast.epoch <= burn <= window.start:
+                 crossings += 1
+             _score(window, refs, forecast, cells)
+Case 20
+Source scripts/iss_pass_accuracy.py
+Clean blob 1135b371822d90efcc1ef887bf62fe33050d3bb1
+Mutated blob 68e9e964be836b0f294cc90577a17193bc18da37
+Test blob tests/test_iss_pass_accuracy.py ed235a38c89ad453544dfbdcd5e5ca2342da72fc
+Command uv run --offline --with pytest python -m pytest -q --tb=short tests/test_iss_pass_accuracy.py::test_duplicate_window_cannot_be_counted_as_another_prediction
+Red test tests/test_iss_pass_accuracy.py::test_duplicate_window_cannot_be_counted_as_another_prediction
+Assertion tests/test_iss_pass_accuracy.py:184 assert rejected
+E   assert False
+Red exit 1, 1 failed
+After reversing the patch, green exit 0, 1 passed
+--- a/scripts/iss_pass_accuracy.py
++++ b/scripts/iss_pass_accuracy.py
+@@ -142,5 +142,5 @@
+             if any(start < window.end and window.start < end for start, end in spans):
+                 raise ValueError("overlapping windows for the same prediction epoch")
+-            spans.append((window.start, window.end))
++            spans.clear()
+             if observed and forecast.epoch < burn <= window.start:
+                 crossings += 1
