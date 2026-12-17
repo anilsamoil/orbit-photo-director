@@ -41,9 +41,11 @@ function publicShell(html: string): string {
     pane.querySelector('.pane-header')!.replaceChildren(pane.querySelector('.pane-title')!);
     pane.replaceChildren(...pane.querySelectorAll('.pane-header, .cards:not(#cupola-cards), .empty'));
   }
+  get('#queue-pane .pane-title').textContent = 'Next 90 minutes';
+  get('#upcoming-pane .pane-title').textContent = 'Later passes · next seven days';
   const policy = doc.createElement('meta');
   policy.httpEquiv = 'Content-Security-Policy';
-  policy.content = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+  policy.content = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'";
   doc.head.prepend(policy);
   const output = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
   window.close();
@@ -95,17 +97,31 @@ export function iosBuild(root: string): UserConfig {
       return { bytes: data.length, sha256: sha(data) };
     });
     const modules = new Set([
-      'index.html', 'src/style.css', 'src/host/tile-layers.json',
+      'index.html', 'src/style.css', 'src/plan-extend/public.css', 'src/host/tile-layers.json',
       ...['ios', 'banner', 'countdown', 'geo', 'iss', 'iss-sgp4', 'live-readout', 'manifest', 'network-probe',
         'shell', 'topbar-pan', 'host/ios', 'host/facade', 'host/catalogue', 'iss-view/catalog-urls',
-        'iss-view/catalog-load', 'iss-view/catalog-read'].map(name => 'src/' + name + '.ts'),
+        'iss-view/catalog-load', 'iss-view/catalog-read', 'plan-extend/public-plan', 'plan-extend/ranking',
+        'launch-selectors', 'launch-schema', 'sort-pref', 'target-filter-pref', 'pass-filter'].map(name => 'src/' + name + '.ts'),
     ]);
     const propagation = realpathSync(join(root, 'node_modules/satellite.js')) + '/';
+    const workerModules = new Set([
+      'src/plan-extend/public-worker.ts', 'src/plan-extend/index.ts',
+      'src/geo.ts', 'src/iss-sgp4.ts', 'src/terminator.ts', 'src/pin-drop.ts',
+    ]);
     const paths = Object.keys(index.routes);
     if (!paths.every(path => classifyRequest(path, 'GET', '/')?.class === 'plan')) throw new Error('Unknown plan path');
     return {
       root, publicDir, cacheDir: cache, envDir: stage,
       define: { __IOS_PUBLIC__: JSON.stringify({ ...index, labels }) },
+      worker: { format: 'es', plugins: () => [{
+        name: 'opd-ios-worker',
+        generateBundle() {
+          for (const id of this.getModuleIds()) {
+            if (workerModules.has(relative(root, id)) || id.startsWith(propagation) || id.startsWith('\0vite/')) continue;
+            throw new Error('Unexpected public worker dependency');
+          }
+        },
+      }] },
       css: { postcss: { plugins: [{
         postcssPlugin: 'opd-public-style',
         Rule(rule) {

@@ -186,7 +186,7 @@ export function legacyLaunchInHorizon(pass: Pick<PassEntry, 'launch'>, now: numb
 }
 
 /** Ground ordering/preferences stay upstream; launches never enter those filters. */
-export function queueSlots(ground: PassEntry[], launches: LaunchSelection[]): { ground: PassEntry[]; launches: LaunchSelection[] } {
+export function queueSlots<T>(ground: T[], launches: LaunchSelection[]): { ground: T[]; launches: LaunchSelection[] } {
   const selected = launches.slice().sort(compare).slice(0, 2);
   return { ground: ground.slice(0, 5 - selected.length), launches: selected };
 }

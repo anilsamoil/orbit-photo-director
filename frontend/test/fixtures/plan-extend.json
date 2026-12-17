@@ -1,0 +1,437 @@
+{
+  "cases": [
+    {
+      "count": 75,
+      "epoch": "2026-10-05T19:42:02.806848Z",
+      "samples": {
+        "0": {
+          "angle_off_nadir_deg": 0.7250923827351071,
+          "closest_approach": "2026-10-05T19:42:33.000000Z",
+          "encounter": {
+            "off_nadir_deg": 59.924564446082066,
+            "rel_bearing_deg": 0.3588715249010761,
+            "time": "2026-10-05T19:40:33.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 424.22877306437476,
+            "lat": 1.5269590181706236,
+            "lon": 163.65999318142866
+          },
+          "iss_relative_bearing_deg": 88.64229624643173,
+          "nadir_distance_km": 5.369036813191544,
+          "pass_regime": "terminator",
+          "score": 69.24833484615318,
+          "score_components": {
+            "nadir_proximity": 98.92619263736168,
+            "priority_weight": 100.0,
+            "regime_fit": 70.0
+          },
+          "target_id": "a"
+        },
+        "1": {
+          "angle_off_nadir_deg": 58.597904872141285,
+          "closest_approach": "2026-10-05T20:23:33.000000Z",
+          "encounter": {
+            "off_nadir_deg": 59.762540986115496,
+            "rel_bearing_deg": 70.01697934949681,
+            "time": "2026-10-05T20:23:03.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 417.1302769355061,
+            "lat": 14.891061680720187,
+            "lon": -40.130867022332446
+          },
+          "iss_relative_bearing_deg": 84.75321705909914,
+          "nadir_distance_km": 758.9932507404337,
+          "pass_regime": "terminator",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 80.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "d"
+        },
+        "2": {
+          "angle_off_nadir_deg": 54.56463902878068,
+          "closest_approach": "2026-10-06T06:55:03.000000Z",
+          "encounter": {
+            "off_nadir_deg": 58.57037235406944,
+            "rel_bearing_deg": 303.7358623470336,
+            "time": "2026-10-06T06:54:03.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 416.91978845596077,
+            "lat": 51.54218874831519,
+            "lon": 77.51725599589331
+          },
+          "iss_relative_bearing_deg": 270.3563007124824,
+          "nadir_distance_km": 630.7122621443932,
+          "pass_regime": "day",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 20.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "e"
+        },
+        "3": {
+          "angle_off_nadir_deg": 16.19358795023578,
+          "closest_approach": "2026-10-06T07:18:03.000000Z",
+          "encounter": {
+            "off_nadir_deg": 57.68342375984954,
+            "rel_bearing_deg": 5.25777319642242,
+            "time": "2026-10-06T07:16:33.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 417.9192415248435,
+            "lat": 2.5923518270406634,
+            "lon": 163.65336645984718
+          },
+          "iss_relative_bearing_deg": 32.92731668519241,
+          "nadir_distance_km": 121.71066331905077,
+          "pass_regime": "terminator",
+          "score": 52.96050713533289,
+          "score_components": {
+            "nadir_proximity": 75.65786733618984,
+            "priority_weight": 100.0,
+            "regime_fit": 70.0
+          },
+          "target_id": "a"
+        },
+        "74": {
+          "angle_off_nadir_deg": 25.192187078249415,
+          "closest_approach": "2026-10-12T18:06:33.000000Z",
+          "encounter": {
+            "off_nadir_deg": 56.3960238039437,
+            "rel_bearing_deg": 16.580357000537447,
+            "time": "2026-10-12T18:05:03.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 419.08417154675317,
+            "lat": 11.563791070069929,
+            "lon": -44.02047325689654
+          },
+          "iss_relative_bearing_deg": 79.04628404754328,
+          "nadir_distance_km": 198.62302053685858,
+          "pass_regime": "day",
+          "score": 14.46609501423079,
+          "score_components": {
+            "nadir_proximity": 60.27539589262829,
+            "priority_weight": 80.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "d"
+        }
+      },
+      "tle_fixture": "iss-2026-10-05.tle",
+      "tle_sha256": "fad4a6057dbba0799c024ecf52d2af99bc5642cbae5fb05d8946d89f5ed96870",
+      "window_end": "2026-10-12T19:42:03.000000Z",
+      "window_start": "2026-10-05T19:42:03.000000Z"
+    },
+    {
+      "count": 72,
+      "epoch": "2026-10-09T22:48:38.797056Z",
+      "samples": {
+        "0": {
+          "angle_off_nadir_deg": 54.71806541373298,
+          "closest_approach": "2026-10-10T05:23:09.000000Z",
+          "encounter": {
+            "off_nadir_deg": 57.18359624868041,
+            "rel_bearing_deg": 297.55903530010073,
+            "time": "2026-10-10T05:22:09.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 417.2918068204008,
+            "lat": 51.58750821712127,
+            "lon": 78.79990640225601
+          },
+          "iss_relative_bearing_deg": 261.9941676011849,
+          "nadir_distance_km": 635.5176463630033,
+          "pass_regime": "day",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 20.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "e"
+        },
+        "1": {
+          "angle_off_nadir_deg": 5.56803364811315,
+          "closest_approach": "2026-10-10T05:46:09.000000Z",
+          "encounter": {
+            "off_nadir_deg": 54.704342953769306,
+            "rel_bearing_deg": 3.4594283974647624,
+            "time": "2026-10-10T05:44:39.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 419.00187819456096,
+            "lat": 1.804961266215765,
+            "lon": 163.9043620299264
+          },
+          "iss_relative_bearing_deg": 69.16418377270446,
+          "nadir_distance_km": 40.86052901907912,
+          "pass_regime": "terminator",
+          "score": 64.27952593732893,
+          "score_components": {
+            "nadir_proximity": 91.82789419618418,
+            "priority_weight": 100.0,
+            "regime_fit": 70.0
+          },
+          "target_id": "a"
+        },
+        "2": {
+          "angle_off_nadir_deg": 59.326319272933624,
+          "closest_approach": "2026-10-10T05:55:39.000000Z",
+          "encounter": null,
+          "iss_at_closest": {
+            "alt_km": 419.76044137008284,
+            "lat": -26.374015172220467,
+            "lon": -173.94819389021254
+          },
+          "iss_relative_bearing_deg": 84.05035111082952,
+          "nadir_distance_km": 792.674305866005,
+          "pass_regime": "terminator",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 40.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "b"
+        },
+        "3": {
+          "angle_off_nadir_deg": 59.43661123723592,
+          "closest_approach": "2026-10-10T06:59:09.000000Z",
+          "encounter": null,
+          "iss_at_closest": {
+            "alt_km": 416.99658468850066,
+            "lat": 50.419706840873936,
+            "lon": 73.37858526333737
+          },
+          "iss_relative_bearing_deg": 272.4611015453903,
+          "nadir_distance_km": 791.1405427216429,
+          "pass_regime": "day",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 20.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "e"
+        },
+        "71": {
+          "angle_off_nadir_deg": 22.586582509969777,
+          "closest_approach": "2026-10-16T16:34:09.000000Z",
+          "encounter": {
+            "off_nadir_deg": 54.94247811071325,
+            "rel_bearing_deg": 15.87610769265848,
+            "time": "2026-10-16T16:32:39.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 420.17584866875313,
+            "lat": 11.191252182230457,
+            "lon": -43.95917718317173
+          },
+          "iss_relative_bearing_deg": 89.81933055248237,
+          "nadir_distance_km": 175.8171282732918,
+          "pass_regime": "day",
+          "score": 15.560777842881997,
+          "score_components": {
+            "nadir_proximity": 64.83657434534165,
+            "priority_weight": 80.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "d"
+        }
+      },
+      "tle_fixture": "iss-2026-10-09.tle",
+      "tle_sha256": "63f4c11bb361928851be9c4abf805d534de9f3c45f0e40c456ec0ce9a0ac36c9",
+      "window_end": "2026-10-16T22:48:39.000000Z",
+      "window_start": "2026-10-09T22:48:39.000000Z"
+    },
+    {
+      "count": 72,
+      "epoch": "2026-11-14T07:16:30.203040Z",
+      "samples": {
+        "0": {
+          "angle_off_nadir_deg": 54.95398039479143,
+          "closest_approach": "2026-11-14T15:23:31.000000Z",
+          "encounter": {
+            "off_nadir_deg": 58.931998597243236,
+            "rel_bearing_deg": 303.63124018941016,
+            "time": "2026-11-14T15:22:31.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 409.12585843764646,
+            "lat": 51.56220358603554,
+            "lon": 77.49478165369176
+          },
+          "iss_relative_bearing_deg": 269.98130962159485,
+          "nadir_distance_km": 628.411326606838,
+          "pass_regime": "night",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 20.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "e"
+        },
+        "1": {
+          "angle_off_nadir_deg": 13.25465288954594,
+          "closest_approach": "2026-11-14T15:46:31.000000Z",
+          "encounter": {
+            "off_nadir_deg": 57.208389531149265,
+            "rel_bearing_deg": 0.992542510678561,
+            "time": "2026-11-14T15:45:01.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 423.3939066591465,
+            "lat": 2.289747835778274,
+            "lon": 163.27315977477568
+          },
+          "iss_relative_bearing_deg": 6.969326921249603,
+          "nadir_distance_km": 99.92076999301256,
+          "pass_regime": "night",
+          "score": 80.01584600139748,
+          "score_components": {
+            "nadir_proximity": 80.01584600139748,
+            "priority_weight": 100.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "a"
+        },
+        "2": {
+          "angle_off_nadir_deg": 58.28387679571036,
+          "closest_approach": "2026-11-14T15:56:31.000000Z",
+          "encounter": {
+            "off_nadir_deg": 58.77877292698215,
+            "rel_bearing_deg": 77.25668592459658,
+            "time": "2026-11-14T15:56:01.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 426.97744140212853,
+            "lat": -27.268519546005773,
+            "lon": -173.35140569722876
+          },
+          "iss_relative_bearing_deg": 92.52633024956197,
+          "nadir_distance_km": 767.3526787427905,
+          "pass_regime": "night",
+          "score": 0.0,
+          "score_components": {
+            "nadir_proximity": 0.0,
+            "priority_weight": 40.0,
+            "regime_fit": 100.0
+          },
+          "target_id": "b"
+        },
+        "3": {
+          "angle_off_nadir_deg": 26.0558435334753,
+          "closest_approach": "2026-11-14T18:09:31.000000Z",
+          "encounter": {
+            "off_nadir_deg": 57.9429760868135,
+            "rel_bearing_deg": 345.19078806204567,
+            "time": "2026-11-14T18:08:01.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 413.235919639249,
+            "lat": 8.672191404056356,
+            "lon": -44.310903446931995
+          },
+          "iss_relative_bearing_deg": 293.7270972264155,
+          "nadir_distance_km": 203.67189878017533,
+          "pass_regime": "day",
+          "score": 14.223748858551586,
+          "score_components": {
+            "nadir_proximity": 59.26562024396493,
+            "priority_weight": 80.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "d"
+        },
+        "71": {
+          "angle_off_nadir_deg": 28.26687029835821,
+          "closest_approach": "2026-11-21T02:31:01.000000Z",
+          "encounter": {
+            "off_nadir_deg": 55.622686524953146,
+            "rel_bearing_deg": 20.190962108267968,
+            "time": "2026-11-21T02:29:31.000000Z"
+          },
+          "iss_at_closest": {
+            "alt_km": 419.4959136213747,
+            "lat": 11.477519629123353,
+            "lon": -43.582792946743425
+          },
+          "iss_relative_bearing_deg": 89.62914106794938,
+          "nadir_distance_km": 227.7980169807807,
+          "pass_regime": "night",
+          "score": 13.065695184922523,
+          "score_components": {
+            "nadir_proximity": 54.44039660384385,
+            "priority_weight": 80.0,
+            "regime_fit": 30.0
+          },
+          "target_id": "d"
+        }
+      },
+      "tle_fixture": "iss-2026-11-14.tle",
+      "tle_sha256": "0439bb23b7200792f2cea0bb38d882aa327a2473d6d76b88754640a2e9d29fc5",
+      "window_end": "2026-11-21T07:16:31.000000Z",
+      "window_start": "2026-11-14T07:16:31.000000Z"
+    }
+  ],
+  "max_distance_km": 800.0,
+  "preroll_seconds": 600,
+  "schema": 1,
+  "step_seconds": 30,
+  "targets": [
+    {
+      "geom": {
+        "lat": 1.5,
+        "lon": 163.7
+      },
+      "id": "a",
+      "priority": 5,
+      "regime": "any"
+    },
+    {
+      "geom": {
+        "lat": -31.5,
+        "lon": -179.6
+      },
+      "id": "b",
+      "priority": 2,
+      "regime": "night"
+    },
+    {
+      "geom": {
+        "lat": 51.3,
+        "lon": 0.0
+      },
+      "id": "c",
+      "priority": 3,
+      "regime": "day"
+    },
+    {
+      "geom": {
+        "lat": 10.25,
+        "lon": -45.25
+      },
+      "id": "d",
+      "priority": 4,
+      "regime": "terminator"
+    },
+    {
+      "geom": {
+        "lat": 57.2,
+        "lon": 77.0
+      },
+      "id": "e",
+      "priority": 1,
+      "regime": "day"
+    }
+  ]
+}

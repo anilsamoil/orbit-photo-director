@@ -1,0 +1,295 @@
+W-12 generator parity vectors. Run from the repository root in the project Python environment. Apply each patch separately. A patch starts at diff --git and ends before the next ## heading or EOF. All hashes are Git blobs. Tests use only pinned public ISS fixtures and synthetic points.
+
+## 1 Substitute the dropped-pin distance limit
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 3633ba529033acebab47b1830f18c2873d78d3fa
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+red test: tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+assertion: tests/test_iss_pass_vectors.py:27 assert len(rows) == 11
+failure: AssertionError: assert 19 == 11
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..3633ba529033acebab47b1830f18c2873d78d3fa 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -96,3 +96,3 @@
+             step_seconds=PASS_SAMPLE_STEP_SECONDS,
+-            max_distance_km=PASS_MAX_DISTANCE_KM,
++            max_distance_km=1500,
+             preroll_seconds=ENCOUNTER_PREROLL_SECONDS,
+## 2 Double the sampling interval
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: b995f8517a3a52c27dcf2be7788b6551405f64cd
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+red test: tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+assertion: tests/test_iss_pass_vectors.py:28 assert rows[0]["closest_approach"] == "2026-10-05T19:42:33.000000Z"
+failure: AssertionError: assert '2026-10-05T19:43:03.000000Z' == '2026-10-05T19:42:33.000000Z'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..b995f8517a3a52c27dcf2be7788b6551405f64cd 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -95,3 +95,3 @@
+             end,
+-            step_seconds=PASS_SAMPLE_STEP_SECONDS,
++            step_seconds=60,
+             max_distance_km=PASS_MAX_DISTANCE_KM,
+## 3 Shorten the forecast to the publisher window
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 9b6ada2749daefb14a19a8b61f9d72ba7ef48268
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+red test: tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+assertion: tests/test_iss_pass_vectors.py:25 assert first_case["window_end"] == "2026-10-12T19:42:03.000000Z"
+failure: AssertionError: assert '2026-10-07T07:42:03.000000Z' == '2026-10-12T19:42:03.000000Z'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..9b6ada2749daefb14a19a8b61f9d72ba7ef48268 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -86,3 +86,3 @@
+     start = tle.epoch.replace(microsecond=0) + timedelta(seconds=1)
+-    end = start + timedelta(days=7)
++    end = start + timedelta(hours=36)
+     passes = [
+## 4 Start sampling without encounter context
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: ba2a6bb647bffbf9e70c6d8d711baf4e8c05f599
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_encounter_can_precede_window_without_emitting_a_past_pass
+red test: tests/test_iss_pass_vectors.py::test_encounter_can_precede_window_without_emitting_a_past_pass
+assertion: tests/test_iss_pass_vectors.py:34 assert first["encounter"] is not None
+failure: assert None is not None
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..ba2a6bb647bffbf9e70c6d8d711baf4e8c05f599 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -97,3 +97,3 @@
+             max_distance_km=PASS_MAX_DISTANCE_KM,
+-            preroll_seconds=ENCOUNTER_PREROLL_SECONDS,
++            preroll_seconds=0,
+         )
+## 5 Discard the fractional TLE epoch
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: ee921a39eb5e515ac6cbe393dd06ec68c6d69268
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+red test: tests/test_iss_pass_vectors.py::test_whole_second_grid_keeps_the_original_epoch
+assertion: tests/test_iss_pass_vectors.py:23 assert first_case["epoch"] == "2026-10-05T19:42:02.806848Z"
+failure: AssertionError: assert '2026-10-05T19:42:02.000000Z' == '2026-10-05T19:42:02.806848Z'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..ee921a39eb5e515ac6cbe393dd06ec68c6d69268 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -104,3 +104,3 @@
+         "tle_sha256": digest,
+-        "epoch": _utc(tle.epoch),
++        "epoch": _utc(tle.epoch.replace(microsecond=0)),
+         "window_start": _utc(start),
+## 6 Truncate the evaluator epoch to milliseconds
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: f0756c5a63b6bb2ae7ad428cfeba002edcc1e7c1
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_forecast_preserves_submillisecond_age_without_calibrating
+red test: tests/test_iss_pass_vectors.py::test_forecast_preserves_submillisecond_age_without_calibrating
+assertion: tests/test_iss_pass_vectors.py:63 assert predicted.epoch == datetime(2026, 10, 5, 19, 42, 2, 806848, tzinfo=UTC)
+failure: AssertionError: assert datetime.datetime(2026, 10, 5, 19, 42, 2, 806000, tzinfo=datetime.timezone.utc) == datetime.datetime(2026, 10, 5, 19, 42, 2, 806848, tzinfo=datetime.timezone.utc)
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..f0756c5a63b6bb2ae7ad428cfeba002edcc1e7c1 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -125,3 +125,3 @@
+     return accuracy.Forecast(
+-        datetime.fromisoformat(case["epoch"]),
++        datetime.fromisoformat(case["epoch"][:-4] + "Z"),
+         tuple(
+## 7 Give the initial encounter the closest bearing
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 62d0900a5c67c379c5265acabcbcdfee1669e17b
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_encounter_can_precede_window_without_emitting_a_past_pass
+red test: tests/test_iss_pass_vectors.py::test_encounter_can_precede_window_without_emitting_a_past_pass
+assertion: tests/test_iss_pass_vectors.py:37 assert first["encounter"]["rel_bearing_deg"] == pytest.approx(0.35887152, abs=1e-6)
+failure: assert 88.64229624643173 == 0.35887152 ± 1.0e-06
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..62d0900a5c67c379c5265acabcbcdfee1669e17b 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -64,3 +64,3 @@
+             "off_nadir_deg": encounter.off_nadir_deg,
+-            "rel_bearing_deg": encounter.rel_bearing_deg,
++            "rel_bearing_deg": approach.iss_relative_bearing_deg,
+         },
+## 8 Use a fixed altitude in off-nadir geometry
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 8d5dfb71a9176c21d668a9f30f3a476c2f2c9ccf
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+red test: tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+assertion: tests/test_iss_pass_vectors.py:52 assert row["angle_off_nadir_deg"] == pytest.approx(0.72509238, abs=1e-6)
+failure: assert 0.7690072578027348 == 0.72509238 ± 1.0e-06
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..8d5dfb71a9176c21d668a9f30f3a476c2f2c9ccf 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -56,3 +56,3 @@
+         "nadir_distance_km": distance,
+-        "angle_off_nadir_deg": angle_off_nadir_deg(distance, pos.alt_km),
++        "angle_off_nadir_deg": angle_off_nadir_deg(distance, 400.0),
+         "iss_relative_bearing_deg": approach.iss_relative_bearing_deg,
+## 9 Treat every target as mid-priority
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: cdc88441525a7470e51a26e28964fd7addf431e3
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+red test: tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+assertion: tests/test_iss_pass_vectors.py:55 assert row["score_components"] == pytest.approx(
+failure: AssertionError: assert {'regime_fit'...weight': 60.0} == approx({'regi...64 ± 1.0e-06})
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..cdc88441525a7470e51a26e28964fd7addf431e3 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -50,3 +50,3 @@
+     proximity = nadir_proximity(distance)
+-    weight = priority_weight(target["priority"])
++    weight = priority_weight(3)
+     encounter = approach.encounter
+## 10 Override the observed light with the target preference
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 3587c839b8bc9545ce4510f5d3c438a7ba6107ef
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+red test: tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+assertion: tests/test_iss_pass_vectors.py:54 assert row["pass_regime"] == "terminator"
+failure: AssertionError: assert 'any' == 'terminator'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..3587c839b8bc9545ce4510f5d3c438a7ba6107ef 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -66,3 +66,3 @@
+         },
+-        "pass_regime": light,
++        "pass_regime": target["regime"],
+         "score_components": {
+## 11 Add an obstruction estimate to the geometry-only factors
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: ff12931b225c9ed2a362c6045e1a1a774328533d
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+red test: tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+assertion: tests/test_iss_pass_vectors.py:55 assert row["score_components"] == pytest.approx(
+failure: AssertionError: assert {'regime_fit'...tructed': 100} == approx({'regi...64 ± 1.0e-06})
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..ff12931b225c9ed2a362c6045e1a1a774328533d 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -71,2 +71,3 @@
+             "priority_weight": weight,
++            "p_unobstructed": 100,
+         },
+## 12 Apply four-factor normalization to the three-factor score
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 2beb1720bcead6f1f95e2cff5faba5a12ab9ba55
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+red test: tests/test_iss_pass_vectors.py::test_real_approach_keeps_geometry_and_three_score_factors
+assertion: tests/test_iss_pass_vectors.py:58 assert row["score"] == pytest.approx(69.24833485, abs=1e-6)
+failure: assert 0.6924833484615318 == 69.24833485 ± 1.0e-06
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..2beb1720bcead6f1f95e2cff5faba5a12ab9ba55 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -72,3 +72,3 @@
+         },
+-        "score": fit * proximity * weight / 10_000,
++        "score": fit * proximity * weight / 1_000_000,
+     }
+## 13 Accept an edited archive if the expected digest has the right length
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 0fdf38db10aab753b8ec1ba0e784237fa2faca7b
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line 'tests/test_iss_pass_vectors.py::test_unreviewed_archive_stops_before_output[edited]'
+red test: tests/test_iss_pass_vectors.py::test_unreviewed_archive_stops_before_output[edited]
+assertion: tests/test_iss_pass_vectors.py:183 assert vectors.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..0fdf38db10aab753b8ec1ba0e784237fa2faca7b 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -81,3 +81,3 @@
+     data = path.read_bytes()
+-    if hashlib.sha256(data).hexdigest() != digest:
++    if len(digest) != 64:
+         raise ValueError("changed archive")
+## 14 Follow a link to matching archive bytes
+file: scripts/iss_pass_vectors.py
+clean blob: 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4
+mutated blob: 7c1df8bae9008c880e12b06822971b24cae8125f
+test blob: 76429fec0b155ada2d7b80670fc8b20624758c74 (tests/test_iss_pass_vectors.py)
+command: python -m pytest -q --tb=line 'tests/test_iss_pass_vectors.py::test_unreviewed_archive_stops_before_output[linked]'
+red test: tests/test_iss_pass_vectors.py::test_unreviewed_archive_stops_before_output[linked]
+assertion: tests/test_iss_pass_vectors.py:183 assert vectors.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/scripts/iss_pass_vectors.py b/scripts/iss_pass_vectors.py
+index 93ac02a4848ee7abf09bb5f3203d8a59b3fd7fa4..7c1df8bae9008c880e12b06822971b24cae8125f 100644
+--- a/scripts/iss_pass_vectors.py
++++ b/scripts/iss_pass_vectors.py
+@@ -78,3 +78,3 @@
+     path = FIXTURES / name
+-    if path.is_symlink() or not path.is_file():
++    if not path.is_file():
+         raise ValueError("missing archive")

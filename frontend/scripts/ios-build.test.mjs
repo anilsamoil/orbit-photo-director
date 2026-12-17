@@ -63,6 +63,14 @@ test('inventory binds exact shell and public baseline bytes', () => {
     }
   }
   assert.equal(names.filter(name => name.includes('label-catalog')).length, 2);
+  assert.equal(names.filter(name => /^assets\/public-worker-[\w-]+\.js$/.test(name)).length, 1);
+  assert.equal(file(web, 'index.html').includes("worker-src 'self'"), true);
+  const snapshot = JSON.parse(file(native, 'baseline/snapshot.json'));
+  assert.deepEqual([snapshot.top5, snapshot.top_24h], [[], []]);
+  for (const key of ['passes', 'top5', 'top_24h']) {
+    const match = Object.values(index.routes).find(row => row.path.endsWith('/' + key + '.json'));
+    assert.deepEqual(JSON.parse(file(native, 'baseline/' + match.path)), []);
+  }
   assert.ok(names.includes('glyphs/Open Sans Regular/0-255.pbf'));
   assert.equal(file(web, 'index.html').includes("connect-src 'none'"), true);
 });
@@ -79,6 +87,8 @@ test('a build requires explicit matching local inputs', () => {
 async function drive(browser, fault, check) {
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
   const errors = [];
+  const release = Promise.withResolvers();
+  const workers = [];
   try {
     const page = await context.newPage();
     const reads = {};
@@ -86,13 +96,18 @@ async function drive(browser, fault, check) {
     for (const { path } of assets.filter(a => a.path.endsWith('.json'))) reads['/' + path] = file(web, path);
     const fixture = { startup: index.startup, snapshot: file(native, 'baseline/snapshot.json'), reads, fault };
     page.on('pageerror', () => errors.push('page error'));
-    await page.route('**/*', route => {
+    await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       const path = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
       if (url.origin !== 'https://snap.invalid' || !assets.some(entry => entry.path === path) ||
           !/\.(html|css|js|woff2)$/.test(path)) {
         errors.push('unexpected request');
         return route.abort();
+      }
+      if (path.startsWith('assets/public-worker-')) {
+        workers.push(path);
+        if (fault === 'worker-file') return route.abort();
+        if (!fault) await release.promise;
       }
       return route.fulfill({ path: join(web, path) });
     });
@@ -101,6 +116,26 @@ async function drive(browser, fault, check) {
       window.addEventListener('securitypolicyviolation', () => calls.push('policy violation'));
       for (const key of ['localStorage', 'sessionStorage', 'indexedDB']) {
         Object.defineProperty(window, key, { get() { calls.push('browser store'); throw new Error(); } });
+      }
+      if (fault === 'worker-race') {
+        window.jobs = [];
+        window.Worker = class {
+          postMessage(input) {
+            const row = {
+              target_id: input.targets[0].id, closest_approach: new Date(input.startMs + 120_000).toISOString(),
+              provenance: 'device', approximate: true, nadir_distance_km: 400, angle_off_nadir_deg: 42,
+              pass_regime: 'day',
+            };
+            window.jobs.push({ start: input.startMs, send: (patch = {}) => this.onmessage({ data: [{ ...row, ...patch }] }) });
+          }
+          terminate() { this.terminated = true; }
+        };
+      }
+      if (fault === 'worker-input') {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(message) {
+          post.call(this, { ...message, targets: [...message.targets, message.targets[0]] });
+        };
       }
       if (fault === 'absent') return;
       if (fault === 'account') startup.kind = 'account';
@@ -119,9 +154,10 @@ async function drive(browser, fault, check) {
     await page.clock.setFixedTime(new Date('2026-11-14T15:00:00Z'));
     await page.goto('https://snap.invalid/?u=ignored');
     await page.locator('#status-banner:not(.banner-loading)').waitFor();
-    await check(page, Object.keys(reads));
+    await check(page, Object.keys(reads), release.resolve, workers);
     assert.deepEqual(errors, []);
   } finally {
+    release.resolve();
     await context.close();
   }
 }
@@ -130,7 +166,7 @@ for (const engine of [chromium, webkit]) {
   test(engine.name() + ' uses the signed-out SNAP shell offline', async () => {
     const browser = await engine.launch();
     try {
-      await drive(browser, '', async (page, paths) => {
+      await drive(browser, '', async (page, paths, release, workers) => {
         assert.match(await page.locator('#status-banner').innerText(), /Signed out · 146 public targets .*7\.7 h old/);
         const calls = await page.evaluate(() => window.calls);
         assert.deepEqual(calls.slice(0, 2), ['startup', 'snapshot']);
@@ -157,9 +193,52 @@ for (const engine of [chromium, webkit]) {
           return [denied.length, window.calls.length - before];
         });
         assert.deepEqual(blocked, [9, 0]);
+        assert.equal(await page.locator('#view').getAttribute('data-prediction-state'), 'loading');
+        assert.equal(await page.locator('.card').count(), 0);
+        release();
+        await page.locator('#view[data-prediction-state="ready"]').waitFor();
+        assert.equal(workers.length, 1);
+        const later = page.locator('#upcoming-cards');
+        assert.equal(await later.getAttribute('data-pass-count'), '2212');
+        assert.equal(await later.locator('.card').count(), 102);
+        assert.ok(await page.locator('#upcoming-empty').isHidden());
+        assert.ok(await later.locator('.card').evaluateAll(rows => rows.every(row =>
+          row.clientWidth > 0 && row.scrollWidth <= row.clientWidth)));
+        assert.equal(await later.locator('.card').first().getAttribute('data-closest-approach'), '2026-11-14T16:40:30.000Z');
+        const day = later.locator('details').last();
+        await day.locator('summary').click();
+        await day.locator('.card').first().waitFor();
+        assert.equal(await day.locator('.card').last().getAttribute('data-closest-approach'), '2026-11-21T14:53:00.000Z');
+        await page.locator('#tab-queue').click();
+        const queue = page.locator('#cards > .card');
+        assert.equal(await queue.count(), 5);
+        assert.ok(await queue.first().isVisible());
+        assert.ok(await page.locator('#empty').isHidden());
+        assert.equal(await queue.first().locator('time').textContent(), '15:08 UTC · In 9 min');
+        assert.equal(await queue.first().getAttribute('data-closest-approach'), '2026-11-14T15:08:30.000Z');
+        assert.equal(await page.locator('#view button, #view a, #view .card-actions, #view .card-score').count(), 0);
+        assert.equal(await page.locator('.card').evaluateAll(rows => rows.every(row => {
+          const text = row.textContent.toLowerCase();
+          return row.dataset.provenance === 'device' && text.includes('geometry only')
+            && text.includes('approximate') && text.includes('off nadir')
+            && row.querySelector('.card-name').textContent.trim().length > 0
+            && !/shoot|cloud|%/.test(text) && row.scrollWidth <= row.clientWidth;
+        })), true);
+        await page.clock.setFixedTime(new Date('2026-11-14T15:08:30Z'));
+        await page.locator('#cards > .card[data-closest-approach="2026-11-14T15:08:30.000Z"]').waitFor({ state: 'detached' });
+        assert.equal(await queue.first().getAttribute('data-closest-approach'), '2026-11-14T15:13:00.000Z');
+        assert.equal(workers.length, 1);
         await page.clock.setFixedTime(new Date('2026-11-17T15:00:00Z'));
         await page.locator('#status-banner.banner-orange').waitFor();
         assert.match(await page.locator('#status-banner').innerText(), /TLE 80h old/);
+        const warning = await page.locator('#status-banner').innerText();
+        assert.equal(warning.match(/h old/g)?.length, 1, 'show the orbit age only once');
+        assert.match(warning, /live track may drift/);
+        await page.locator('#view[data-prediction-state="ready"]').waitFor();
+        assert.equal(await queue.first().getAttribute('data-closest-approach'), '2026-11-17T15:30:00.000Z');
+        assert.equal(await later.getAttribute('data-pass-count'), '2209');
+        assert.equal(workers.length, 2);
+        assert.deepEqual(await page.evaluate(() => window.calls), calls);
       });
     } finally {
       await browser.close();
@@ -171,7 +250,8 @@ test('invalid public startup never renders a plan', async () => {
   const browser = await chromium.launch();
   try {
     for (const fault of ['absent', 'account', 'version', 'extra', 'snapshot', 'manifest', 'track', 'labels']) {
-      await drive(browser, fault, async page => {
+      await drive(browser, fault, async (page, _paths, _release, workers) => {
+        assert.deepEqual(workers, []);
         assert.equal(await page.locator('#status-banner').getAttribute('class'), 'banner banner-red', fault);
         assert.ok(await page.locator('#view').isHidden(), fault);
         assert.equal(await page.locator('#iss-now').textContent(), '', fault);
@@ -187,6 +267,57 @@ test('invalid public startup never renders a plan', async () => {
   }
 });
 
+test('worker failure leaves a verified snapshot with no prediction cards', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const fault of ['worker-file', 'worker-input']) {
+      await drive(browser, fault, async page => {
+        await page.locator('#view[data-prediction-state]').waitFor();
+        await page.locator('#view:not([data-prediction-state="loading"])').waitFor();
+        assert.equal(await page.locator('#view').getAttribute('data-prediction-state'), 'unavailable');
+        assert.equal(await page.locator('.card').count(), 0);
+        assert.match(await page.locator('#empty').innerText(), /predictions unavailable/);
+        assert.match(await page.locator('#status-banner').innerText(), /Signed out/);
+        await page.locator('#tab-upcoming').click();
+        assert.match(await page.locator('#upcoming-empty').innerText(), /predictions unavailable/);
+      });
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('superseded worker replies stay detached and a malformed refresh clears old rows', async () => {
+  const browser = await chromium.launch();
+  try {
+    await drive(browser, 'worker-race', async page => {
+      const clock = iso => page.clock.setFixedTime(new Date(iso));
+      const state = () => page.locator('#view').getAttribute('data-prediction-state');
+      const card = page.locator('#cards > .card');
+      const start = '2026-11-14T15:00:00Z';
+      assert.equal(await page.evaluate(() => window.jobs[0].start), Date.parse(start));
+      await clock('2026-11-14T16:00:00Z');
+      await page.waitForFunction(() => window.jobs.length === 2);
+      await page.evaluate(() => window.jobs[1].send());
+      assert.equal(await state(), 'ready');
+      assert.equal(await card.getAttribute('data-closest-approach'), '2026-11-14T16:02:00.000Z');
+      await page.evaluate(() => window.jobs[0].send());
+      assert.equal(await card.count(), 1);
+      assert.equal(await card.getAttribute('data-closest-approach'), '2026-11-14T16:02:00.000Z');
+      await clock(start);
+      await page.waitForFunction(() => window.jobs.length === 3);
+      assert.equal(await card.count(), 0);
+      assert.equal(await state(), 'loading');
+      await page.evaluate(() => window.jobs[2].send({ nadir_distance_km: NaN }));
+      assert.equal(await state(), 'unavailable');
+      assert.equal(await page.locator('#view .card').count(), 0);
+      assert.match(await page.locator('#empty').innerText(), /predictions unavailable/);
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
 test('an undeclared dependency cannot join the public build', () => {
   const entry = join(cwd, 'src/ios.ts');
   const original = readFileSync(entry, 'utf8');
@@ -196,6 +327,20 @@ test('an undeclared dependency cannot join the public build', () => {
     const build = run();
     assert.equal(build.status, 1);
     assert.match(build.stderr, /Unexpected public shell dependency/);
+  } finally {
+    writeFileSync(entry, original);
+  }
+});
+
+test('an undeclared worker dependency fails the build', () => {
+  const entry = join(cwd, 'src/plan-extend/public-worker.ts');
+  const original = readFileSync(entry, 'utf8');
+  writeFileSync(join(cwd, 'src/worker-extra.ts'), 'console.log("unexpected")');
+  writeFileSync(entry, "import '../worker-extra';\n" + original);
+  try {
+    const build = run();
+    assert.equal(build.status, 1);
+    assert.match(build.stderr, /Unexpected public worker dependency/);
   } finally {
     writeFileSync(entry, original);
   }

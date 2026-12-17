@@ -33,7 +33,7 @@ export function indexIosBuild(root: string, bundle: OutputBundle, src: string): 
 
   const result: BundledFile[] = [];
   const inventory = new Set<string>();
-  const required = new Set(['index.html', 'script', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
+  const required = new Set(['index.html', 'index', 'public-worker', 'style', 'glyph', 'label-catalog', 'label-catalog-towns']);
   for (const file of files(root).sort()) {
     if (!assetPath(file) || inventory.has(file.toLowerCase())) throw new Error('ambiguous asset name');
     inventory.add(file.toLowerCase());
@@ -44,7 +44,8 @@ export function indexIosBuild(root: string, bundle: OutputBundle, src: string): 
     if (!bytes.length || !bytes.equals(original)) throw new Error('shipped bytes differ from build');
     expected.delete(file);
     if (file === 'index.html') required.delete(file);
-    if (/\.m?js$/.test(file)) required.delete('script');
+    const script = /^assets\/(index|public-worker)-[A-Za-z0-9_-]+\.m?js$/.exec(file)?.[1];
+    if (script) required.delete(script);
     if (file.endsWith('.css')) required.delete('style');
     if (file.endsWith('.pbf')) required.delete('glyph');
     const catalogue = /^assets\/(label-catalog(?:-towns)?)-[A-Za-z0-9_-]+\.json$/.exec(file)?.[1];

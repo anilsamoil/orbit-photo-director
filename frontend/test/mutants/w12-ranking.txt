@@ -1,0 +1,462 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 6186dca78ad36c8ad513a3127afeae9e06a047cd
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'reserves the first two eligible schema 2 launches and ranks published picks first' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > reserves the first two eligible schema 2 launches and ranks published picks first
+❯ test/plan-ranking.test.ts:56:54
+Assertion frontend/test/plan-ranking.test.ts:56:54 expect(slots.launches.map(s => s.item.event_id)).toEqual(['early', 'second']);
+AssertionError: expected [ 'early', 'second', 'later' ] to deeply equal [ 'early', 'second' ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -114,3 +114,3 @@
+   const launches = input.filter === 'mine' ? [] : selectLaunches(input.launches, input.nowMs, 'queue');
+-  return queueSlots(ground, launches);
++  return { ground, launches };
+ }
+Entry 2
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob f02309daee2c832064b70ff5e331362d920f3631
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'reserves the first two eligible schema 2 launches and ranks published picks first' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > reserves the first two eligible schema 2 launches and ranks published picks first
+❯ test/plan-ranking.test.ts:57:43
+Assertion frontend/test/plan-ranking.test.ts:57:43 expect(slots.ground.map(g => g.pass)).toEqual([high, low, byTime[0]]);
+AssertionError: expected [ { …(16) }, …(2) ] to deeply equal [ Array(3) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -101,3 +101,3 @@
+   }
+-  return [...sortPassesByOrder(published, 'score'), ...device]
++  return [...sortPassesByOrder(published, 'time'), ...device]
+     .filter(pass => picks.has(pass))
+Entry 3
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 4d0edfeae4cf2da4cf7e1e2a13a19e2bb7196edd
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'fills all five from the ranked ground list when launch evidence is offline' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > fills all five from the ranked ground list when launch evidence is offline
+❯ test/plan-ranking.test.ts:68:43
+Assertion frontend/test/plan-ranking.test.ts:68:43 expect(slots.ground.map(g => g.pass)).toEqual([high, low, ...byTime.slice(0, 3)]);
+AssertionError: expected [ Array(5) ] to deeply equal [ Array(5) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -101,3 +101,3 @@
+   }
+-  return [...sortPassesByOrder(published, 'score'), ...device]
++  return [...sortPassesByOrder(published, 'score'), ...device.reverse()]
+     .filter(pass => picks.has(pass))
+Entry 4
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob ee2b91f220470eac259b42a7b49c61ebcbe9987a
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'Mine reserves all five slots for personal passes and never mutates a source' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > Mine reserves all five slots for personal passes and never mutates a source
+❯ test/plan-ranking.test.ts:75:28
+Assertion frontend/test/plan-ranking.test.ts:75:28 expect(slots.launches).toEqual([]);
+AssertionError: expected [ { item: { …(11) }, …(2) }, …(1) ] to deeply equal []
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -113,3 +113,3 @@
+     : ranked(input.top5.filter(pass => !isLaunchPass(pass)), 'queue', input, input.filter);
+-  const launches = input.filter === 'mine' ? [] : selectLaunches(input.launches, input.nowMs, 'queue');
++  const launches = input.filter === 'launches' ? [] : selectLaunches(input.launches, input.nowMs, 'queue');
+   return queueSlots(ground, launches);
+Entry 5
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 7871043330668b94598569be2db61ad49489f6ae
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'Launches returns only the allocator selection without examining Shoot policy' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > Launches returns only the allocator selection without examining Shoot policy
+❯ test/plan-ranking.test.ts:85:26
+Assertion frontend/test/plan-ranking.test.ts:85:26 expect(slots.ground).toEqual([]);
+AssertionError: expected [ { pass: { …(16) }, …(1) }, …(2) ] to deeply equal []
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -111,3 +111,3 @@
+ }) {
+-  const ground = input.filter === 'launches' ? []
++  const ground = input.filter === 'mine' ? []
+     : ranked(input.top5.filter(pass => !isLaunchPass(pass)), 'queue', input, input.filter);
+Entry 6
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob c7f0f706e67b4617e862a7854c90e13b58597fd4
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'excludes legacy payloads and prefixed targets on both sides of the time split' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > W-12 Queue allocation > excludes legacy payloads and prefixed targets on both sides of the time split
+❯ test/plan-ranking.test.ts:99:77
+Assertion frontend/test/plan-ranking.test.ts:99:77 expect(rankQueue({ ...input, top5: rows, launches: state([]) }).ground).toEqual([]);
+AssertionError: expected [ { pass: { …(16) }, …(1) }, …(1) ] to deeply equal []
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -31,3 +31,3 @@
+   const within = rows.filter(row => Date.parse(row.closest_approach) <= input.nowMs + HORIZON_MS);
+-  const window = selectIosPool(within, input.nowMs)[view];
++  const window = within;
+   const visible = filterRemovedCurated(window, input.removedCuratedIds);
+Entry 7
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob d8836a75024add27fad8b180ba31f31a6d5d0d38
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'keeps positive times up to 90 minutes inclusive, then Upcoming through day seven' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > keeps positive times up to 90 minutes inclusive, then Upcoming through day seven
+❯ test/plan-ranking.test.ts:116:43
+Assertion frontend/test/plan-ranking.test.ts:116:43 expect(queue.ground.map(g => g.pass)).toEqual([cutoff, justAfter]);
+AssertionError: expected [ { target_id: 'now', …(15) }, …(1) ] to deeply equal [ Array(2) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -31,3 +31,3 @@
+   const within = rows.filter(row => Date.parse(row.closest_approach) <= input.nowMs + HORIZON_MS);
+-  const window = selectIosPool(within, input.nowMs)[view];
++  const window = selectIosPool(within, input.nowMs - 1)[view];
+   const visible = filterRemovedCurated(window, input.removedCuratedIds);
+Entry 8
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob d2823a7e7796364e0d00dbbb459bd562a847fc9b
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'keeps positive times up to 90 minutes inclusive, then Upcoming through day seven' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > keeps positive times up to 90 minutes inclusive, then Upcoming through day seven
+❯ test/plan-ranking.test.ts:117:73
+Assertion frontend/test/plan-ranking.test.ts:117:73 expect(rankUpcoming({ ...opts, published: rows }).map(g => g.pass)).toEqual([next, last]);
+AssertionError: expected [ { target_id: 'cutoff', …(15) } ] to deeply equal [ Array(2) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -30,3 +30,3 @@
+   // An invalid time in the sort comparator can leave two valid rows out of order.
+-  const within = rows.filter(row => Date.parse(row.closest_approach) <= input.nowMs + HORIZON_MS);
++  const within = rows.filter(row => Date.parse(row.closest_approach) < input.nowMs + HORIZON_MS);
+   const window = selectIosPool(within, input.nowMs)[view];
+Entry 9
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 699967dcacc916f5f291ac26ac1d20af4aa1b58c
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'drops invalid times before sorting Queue and Upcoming or matching in chronological order' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > drops invalid times before sorting Queue and Upcoming or matching in chronological order
+❯ test/plan-ranking.test.ts:126:43
+Assertion frontend/test/plan-ranking.test.ts:126:43 expect(queue.ground.map(g => g.pass)).toEqual([early, late]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(1) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -30,3 +30,3 @@
+   // An invalid time in the sort comparator can leave two valid rows out of order.
+-  const within = rows.filter(row => Date.parse(row.closest_approach) <= input.nowMs + HORIZON_MS);
++  const within = rows;
+   const window = selectIosPool(within, input.nowMs)[view];
+Entry 10
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 17c0b00692b836b3fe371f26ee99498fbd640ddb
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'an expired match and a later Upcoming match never suppress a valid Queue pass' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > an expired match and a later Upcoming match never suppress a valid Queue pass
+❯ test/plan-ranking.test.ts:143:43
+Assertion frontend/test/plan-ranking.test.ts:143:43 expect(slots.ground.map(g => g.pass)).toEqual([prediction, other]);
+AssertionError: expected [ { target_id: 'b', …(15) }, …(1) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -31,3 +31,3 @@
+   const within = rows.filter(row => Date.parse(row.closest_approach) <= input.nowMs + HORIZON_MS);
+-  const window = selectIosPool(within, input.nowMs)[view];
++  const window = selectIosPool(within, input.nowMs).map;
+   const visible = filterRemovedCurated(window, input.removedCuratedIds);
+Entry 11
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 79100babf5f2f9b357632875b5eadbbc0e22da8e
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'checks distance, hidden targets and Mine before evaluating either source' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > checks distance, hidden targets and Mine before evaluating either source
+❯ test/plan-ranking.test.ts:160:43
+Assertion frontend/test/plan-ranking.test.ts:160:43 expect(slots.ground.map(g => g.pass)).toEqual([near, local]);
+AssertionError: expected [ { …(16) }, { …(16) } ] to deeply equal [ { …(16) }, { …(16) } ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -33,3 +33,3 @@
+   const visible = filterRemovedCurated(window, input.removedCuratedIds);
+-  const near = filterPassesByDistance(visible, input.distanceThresholdKm);
++  const near = visible;
+   const seen = new Set<string>();
+Entry 12
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 6da9c42f4ab9339e7a48fcd0faea79d7828ed5de
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'checks distance, hidden targets and Mine before evaluating either source' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > checks distance, hidden targets and Mine before evaluating either source
+❯ test/plan-ranking.test.ts:160:43
+Assertion frontend/test/plan-ranking.test.ts:160:43 expect(slots.ground.map(g => g.pass)).toEqual([near, local]);
+AssertionError: expected [ { …(16) }, …(2) ] to deeply equal [ { …(16) }, { …(16) } ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -35,3 +35,3 @@
+   const seen = new Set<string>();
+-  return applyTargetFilter(near, filter).filter(row => {
++  return applyTargetFilter(near, 'all').filter(row => {
+     const key = JSON.stringify([row.provenance, row.target_id, Date.parse(row.closest_approach)]);
+Entry 13
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob b22d6ddfc7249d6ca1fc4e8d8b930ef85b060872
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'applies hidden and distance rules to Upcoming before suppressing matching predictions' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > ground filters run before matching > applies hidden and distance rules to Upcoming before suppressing matching predictions
+❯ test/plan-ranking.test.ts:174:36
+Assertion frontend/test/plan-ranking.test.ts:174:36 expect(picks.map(g => g.pass)).toEqual([later, visible]);
+AssertionError: expected [ Array(4) ] to deeply equal [ { target_id: 'b', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -32,3 +32,3 @@
+   const window = selectIosPool(within, input.nowMs)[view];
+-  const visible = filterRemovedCurated(window, input.removedCuratedIds);
++  const visible = window;
+   const near = filterPassesByDistance(visible, input.distanceThresholdKm);
+Entry 14
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 7d865b9888c9bef385901b040b77f7ca65570770
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'switches an otherwise identical pair on the fresh-to-stale tick including approximate passes' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > switches an otherwise identical pair on the fresh-to-stale tick including approximate passes
+❯ test/plan-ranking.test.ts:203:26
+Assertion frontend/test/plan-ranking.test.ts:203:26 expect(stale.ground).toEqual([{ pass: prediction, canShoot: true }]);
+AssertionError: expected [ { pass: { …(16) }, canShoot: true } ] to deeply equal [ { pass: { …(16) }, canShoot: true } ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -86,3 +86,3 @@
+   for (const pass of [...published, ...device]) {
+-    picks.set(pass, { pass, canShoot: input.canShoot(pass, input.nowMs) });
++    picks.set(pass, { pass, canShoot: input.canShoot(pass, input.nowMs - 1) });
+   }
+Entry 15
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 54a056a925fbc15ba8ac5e69b39440d92c2925f6
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'switches an otherwise identical pair on the fresh-to-stale tick including approximate passes' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > switches an otherwise identical pair on the fresh-to-stale tick including approximate passes
+❯ test/plan-ranking.test.ts:202:26
+Assertion frontend/test/plan-ranking.test.ts:202:26 expect(fresh.ground).toEqual([{ pass: pick, canShoot: true }]);
+AssertionError: expected [ { pass: { …(16) }, canShoot: true } ] to deeply equal [ { pass: { …(16) }, canShoot: true } ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -97,3 +97,3 @@
+     for (const [pick, prediction] of match(group.published, group.device)) {
+-      const preferDevice = view === 'queue' && !picks.get(pick)!.canShoot && picks.get(prediction)!.canShoot;
++      const preferDevice = view === 'queue' && picks.get(prediction)!.canShoot;
+       picks.delete(preferDevice ? pick : prediction);
+Entry 16
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 2d0064e8079740877da9353e92f42c990b395809
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'uses the same action gate for ranking and rendering at published=false device=false' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > uses the same action gate for ranking and rendering at published=false device=false
+❯ test/plan-ranking.test.ts:187:28
+Assertion frontend/test/plan-ranking.test.ts:187:28 expect(slots.ground).toEqual([{ pass: local && !remote ? prediction : pick, canShoot: !!(local || remote) }]);
+AssertionError: expected [ Array(1) ] to deeply equal [ Array(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -97,3 +97,3 @@
+     for (const [pick, prediction] of match(group.published, group.device)) {
+-      const preferDevice = view === 'queue' && !picks.get(pick)!.canShoot && picks.get(prediction)!.canShoot;
++      const preferDevice = view === 'queue' && !picks.get(pick)!.canShoot ;
+       picks.delete(preferDevice ? pick : prediction);
+Entry 17
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob a9cb1681c31f0c687e5f6902674fc5ec488743d9
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'keeps different targets and matches within five minutes in either direction only' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > keeps different targets and matches within five minutes in either direction only
+❯ test/plan-ranking.test.ts:216:44
+Assertion frontend/test/plan-ranking.test.ts:216:44 expect(inside.ground.map(g => g.pass)).toEqual([pick, other]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(2) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -66,3 +66,3 @@
+       const delta = Math.abs(at - Date.parse(prediction.closest_approach));
+-      if (delta <= MATCH_MS) {
++      if (delta < MATCH_MS) {
+         const prior = previous[index]!;
+Entry 18
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob fc9ba7ad2c1174c5c647621dd83c48c7de26245d
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'keeps different targets and matches within five minutes in either direction only' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > keeps different targets and matches within five minutes in either direction only
+❯ test/plan-ranking.test.ts:217:43
+Assertion frontend/test/plan-ranking.test.ts:217:43 expect(apart.ground.map(g => g.pass)).toEqual([pick, other, outside]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(1) ] to deeply equal [ { target_id: 'a', …(15) }, …(2) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -65,3 +65,3 @@
+       let best = better(previous[index + 1]!, next[index]!);
+-      const delta = Math.abs(at - Date.parse(prediction.closest_approach));
++      const delta = at - Date.parse(prediction.closest_approach);
+       if (delta <= MATCH_MS) {
+Entry 19
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 1253628856dbc966b0b9e861c2f6f0d4723c78d4
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'maximizes one-to-one matches before minimizing timing error independently by target' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > maximizes one-to-one matches before minimizing timing error independently by target
+❯ test/plan-ranking.test.ts:226:43
+Assertion frontend/test/plan-ranking.test.ts:226:43 expect(slots.ground.map(g => g.pass)).toEqual([first, middle, second]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(4) ] to deeply equal [ { target_id: 'a', …(15) }, …(2) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -50,3 +50,3 @@
+   if (earlier.pairs.length !== later.pairs.length) {
+-    return earlier.pairs.length > later.pairs.length ? earlier : later;
++    return earlier.pairs.length < later.pairs.length ? earlier : later;
+   }
+Entry 20
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 73e38a8aad51e7ff9ed290ca06fe32faeae9646f
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'prefers the nearest row, with the earlier approach winning exact ties' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > prefers the nearest row, with the earlier approach winning exact ties
+❯ test/plan-ranking.test.ts:238:45
+Assertion frontend/test/plan-ranking.test.ts:238:45 expect(nearest.ground.map(g => g.pass)).toEqual([pick, before]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(1) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -52,3 +52,3 @@
+   }
+-  return earlier.error <= later.error ? earlier : later;
++  return earlier.error >= later.error ? earlier : later;
+ }
+Entry 21
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 3bbcb4c06b6919f98595f54b7011424f67c43693
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'breaks an exact published tie by the earlier approach without reusing the prediction' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > breaks an exact published tie by the earlier approach without reusing the prediction
+❯ test/plan-ranking.test.ts:247:43
+Assertion frontend/test/plan-ranking.test.ts:247:43 expect(slots.ground.map(g => g.pass)).toEqual([second, prediction]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(1) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -52,3 +52,3 @@
+   }
+-  return earlier.error <= later.error ? earlier : later;
++  return earlier.error < later.error ? earlier : later;
+ }
+Entry 22
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 556daf13efc7a5c5d21d3c28b6bdc8f15bd24b16
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'copies of a visible row share one slot, without displacing an eligible source' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > copies of a visible row share one slot, without displacing an eligible source
+❯ test/plan-ranking.test.ts:267:43
+Assertion frontend/test/plan-ranking.test.ts:267:43 expect(slots.ground.map(g => g.pass)).toEqual([pick, next]);
+AssertionError: expected [ { target_id: 'a', …(15) }, …(2) ] to deeply equal [ { target_id: 'a', …(15) }, …(1) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -36,3 +36,3 @@
+   return applyTargetFilter(near, filter).filter(row => {
+-    const key = JSON.stringify([row.provenance, row.target_id, Date.parse(row.closest_approach)]);
++    const key = JSON.stringify([row.provenance, row.target_id, row.closest_approach]);
+     if (seen.has(key)) return false;
+Entry 23
+Source frontend/src/plan-extend/ranking.ts
+Clean blob 2475902fc3ae455a90f4bf0290567f52cd14cb16
+Mutated blob 6aa5dfd4a3e1565607f1e7a0cbd63d4fb4e00c2f
+Test blob 791af517841a3a86a2197de007c10add889c7ace
+Command cd frontend && bun run test test/plan-ranking.test.ts -t 'Upcoming keeps published matches even when only a device prediction is actionable' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-ranking.test.ts > same-target matching and Shoot state > Upcoming keeps published matches even when only a device prediction is actionable
+❯ test/plan-ranking.test.ts:281:36
+Assertion frontend/test/plan-ranking.test.ts:281:36 expect(picks.map(g => g.pass)).toEqual([q, p, first, last]);
+AssertionError: expected [ { …(16) }, { …(16) }, …(2) ] to deeply equal [ { …(16) }, { …(16) }, …(2) ]
+Red exit 1 Tests  1 failed | 21 skipped (22)
+Green exit 0 Tests  1 passed | 21 skipped (22)
+Patch follows
+--- a/frontend/src/plan-extend/ranking.ts
++++ b/frontend/src/plan-extend/ranking.ts
+@@ -97,3 +97,3 @@
+     for (const [pick, prediction] of match(group.published, group.device)) {
+-      const preferDevice = view === 'queue' && !picks.get(pick)!.canShoot && picks.get(prediction)!.canShoot;
++      const preferDevice = !picks.get(pick)!.canShoot && picks.get(prediction)!.canShoot;
+       picks.delete(preferDevice ? pick : prediction);

@@ -1,0 +1,526 @@
+Apply one patch at a time at the repository root. End the patch before the next entry or at EOF. Preserve blank diff context. Reverse the patch before the green run.
+
+Entry 1
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob b222e3c0e03f26a7c589169b06543d3890aa6972
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'keeps only strict minima below 800 km and never emits context samples' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > keeps only strict minima below 800 km and never emits context samples
+❯ test/plan-extend.test.ts:92:69
+Assertion frontend/test/plan-extend.test.ts:92:69 expect(rows.map(p => Date.parse(p.closest_approach) - startMs)).toEqual([0, 9 * step]);
+AssertionError: expected [ +0, 90000, 270000 ] to deeply equal [ +0, 270000 ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -99,5 +99,5 @@
+     for (let i = PREROLL; i + 1 < SAMPLES; i++) {
+       const distance = distances[i]!;
+-      if (!(distance < 800 && distance < distances[i - 1]! && distance < distances[i + 1]!)) continue;
++      if (!(distance <= 800 && distance < distances[i - 1]! && distance < distances[i + 1]!)) continue;
+       const time = new Date(timeAt(i));
+       const at = positions[i]!;
+Entry 2
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 6eb479d7a9d57cc35759b4d09f1a4d5bf277303f
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'keeps only strict minima below 800 km and never emits context samples' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > keeps only strict minima below 800 km and never emits context samples
+❯ test/plan-extend.test.ts:92:69
+Assertion frontend/test/plan-extend.test.ts:92:69 expect(rows.map(p => Date.parse(p.closest_approach) - startMs)).toEqual([0, 9 * step]);
+AssertionError: expected [ +0, 180000, 270000 ] to deeply equal [ +0, 270000 ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -99,5 +99,5 @@
+     for (let i = PREROLL; i + 1 < SAMPLES; i++) {
+       const distance = distances[i]!;
+-      if (!(distance < 800 && distance < distances[i - 1]! && distance < distances[i + 1]!)) continue;
++      if (!(distance < 800 && distance <= distances[i - 1]! && distance < distances[i + 1]!)) continue;
+       const time = new Date(timeAt(i));
+       const at = positions[i]!;
+Entry 3
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 957efa86a69d89e27364307178ab122cd60e8d9c
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'keeps only strict minima below 800 km and never emits context samples' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > keeps only strict minima below 800 km and never emits context samples
+❯ test/plan-extend.test.ts:92:69
+Assertion frontend/test/plan-extend.test.ts:92:69 expect(rows.map(p => Date.parse(p.closest_approach) - startMs)).toEqual([0, 9 * step]);
+AssertionError: expected [ -150000, +0, 270000 ] to deeply equal [ +0, 270000 ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -97,5 +97,5 @@
+       distances[i] = greatCircleKm(geom.lat, geom.lon, position.lat, position.lon);
+     }
+-    for (let i = PREROLL; i + 1 < SAMPLES; i++) {
++    for (let i = 1; i + 1 < SAMPLES; i++) {
+       const distance = distances[i]!;
+       if (!(distance < 800 && distance < distances[i - 1]! && distance < distances[i + 1]!)) continue;
+Entry 4
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 85c40148961a129e804d3e69d579bee4f5c9b0c4
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'shares one complete ephemeris between personal and curated targets' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > shares one complete ephemeris between personal and curated targets
+❯ test/plan-extend.test.ts:80:41
+Assertion frontend/test/plan-extend.test.ts:80:41 expect(propagate.mock.calls.length).toBe(20_180);
+AssertionError: expected 20170 to be 20180 // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -5,5 +5,5 @@
+ 
+ const STEP_MS = 30_000;
+-const PREROLL = 600_000 / STEP_MS;
++const PREROLL = 300_000 / STEP_MS;
+ const SAMPLES = PREROLL + 7 * 86_400_000 / STEP_MS;
+ const AGE_BANDS = [12, 24, 48, 72, 120, 168] as const;
+Entry 5
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 395aa23dda2b03d4cb3f171bb72e7c7fa1798b23
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'shares one complete ephemeris between personal and curated targets' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > shares one complete ephemeris between personal and curated targets
+❯ test/plan-extend.test.ts:80:41
+Assertion frontend/test/plan-extend.test.ts:80:41 expect(propagate.mock.calls.length).toBe(20_180);
+AssertionError: expected 40360 to be 20180 // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -86,4 +86,5 @@
+   for (let i = 0; i < SAMPLES; i++) {
+     const position = propagateIssDetailed(track, timeAt(i));
++    for (let k = 1; k < points.length; k++) propagateIssDetailed(track, timeAt(i));
+     if (!position.ok) throw new RangeError('Unable to propagate orbital elements');
+     positions.push({ lat: position.lat, lon: position.lon, alt_km: position.alt_km });
+Entry 6
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 8308b8586aeb6319dc37f8200a203d7f56718d79
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'requires an observed cone crossing on this approach for an encounter' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > requires an observed cone crossing on this approach for an encounter
+❯ test/plan-extend.test.ts:102:32
+Assertion frontend/test/plan-extend.test.ts:102:32 expect(rows[1]!.encounter).toBeNull();
+AssertionError: expected { …(3) } to be null
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -62,5 +62,4 @@
+ function encounterIndex(positions: Position[], distances: Float64Array, closest: number): number | null {
+   for (let i = closest; i >= 0; i--) {
+-    if (i < closest && distances[i]! <= distances[i + 1]!) break;
+     if (angleOffNadirDeg(distances[i]!, positions[i]!.alt_km) > 60) {
+       return i + 1 < closest ? i + 1 : null;
+Entry 7
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 336fcb8399374c6e5a644b2cfb0154e95f28f5d2
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'requires an observed cone crossing on this approach for an encounter' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > requires an observed cone crossing on this approach for an encounter
+❯ test/plan-extend.test.ts:101:38
+Assertion frontend/test/plan-extend.test.ts:101:38 expect(rows[0]!.encounter?.time).toBe(new Date(startMs - 3 * step).toISOString());
+AssertionError: expected '2026-10-05T19:41:03.000Z' to be '2026-10-05T19:40:33.000Z' // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -63,5 +63,5 @@
+   for (let i = closest; i >= 0; i--) {
+     if (i < closest && distances[i]! <= distances[i + 1]!) break;
+-    if (angleOffNadirDeg(distances[i]!, positions[i]!.alt_km) > 60) {
++    if (angleOffNadirDeg(distances[i]!, positions[i]!.alt_km) > 45) {
+       return i + 1 < closest ? i + 1 : null;
+     }
+Entry 8
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 0cba320c408e5439efda7c68881fd2bbb7cef05c
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'requires an observed cone crossing on this approach for an encounter' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > requires an observed cone crossing on this approach for an encounter
+❯ test/plan-extend.test.ts:103:32
+Assertion frontend/test/plan-extend.test.ts:103:32 expect(rows[2]!.encounter).toBeNull();
+AssertionError: expected { …(3) } to be null
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -64,5 +64,5 @@
+     if (i < closest && distances[i]! <= distances[i + 1]!) break;
+     if (angleOffNadirDeg(distances[i]!, positions[i]!.alt_km) > 60) {
+-      return i + 1 < closest ? i + 1 : null;
++      return i + 1 <= closest ? i + 1 : null;
+     }
+   }
+Entry 9
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 0adcfd9e4bcbca0cfa884b4844ebdfc277cc83c6
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:55:49
+Assertion frontend/test/plan-extend.test.ts:55:49 expect(actual.iss_relative_bearing_deg).toBeCloseTo(expected.iss_relative_bearing_deg, 2);
+AssertionError: expected 271.3572640088805 to be close to 88.64229624643173, received difference is 182.7149677624488, but expected 0.005
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -57,5 +57,5 @@
+   const heading = greatCircleBearingDeg(from.lat, from.lon, to.lat, to.lon);
+   const bearing = greatCircleBearingDeg(from.lat, from.lon, point.lat, point.lon);
+-  return (bearing - heading + 360) % 360;
++  return (heading - bearing + 360) % 360;
+ }
+ 
+Entry 10
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 08ac13022bbea0196da75978c8123ba9d2bf3c7d
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:65:36
+Assertion frontend/test/plan-extend.test.ts:65:36 expect(actual.pass_regime).toBe(expected.pass_regime);
+AssertionError: expected 'day' to be 'terminator' // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -49,5 +49,5 @@
+   const sun = subsolarPoint(minute);
+   const zenith = greatCircleAngleDeg(sun.lat, sun.lon - time.getUTCSeconds() / 240, point.lat, point.lon);
+-  return zenith < 70 ? 'day' : zenith > 100 ? 'night' : 'terminator';
++  return zenith < 90 ? 'day' : zenith > 100 ? 'night' : 'terminator';
+ }
+ 
+Entry 11
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob e3cc38257b46a00d2fa2a383c15ddbef87c33d48
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:67:52
+Assertion frontend/test/plan-extend.test.ts:67:52 expect(actual.score_components.regime_fit).toBe(expected.score_components.regime_fit);
+AssertionError: expected 100 to be 70 // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -104,5 +104,5 @@
+       const first = encounterIndex(positions, distances, i);
+       const light = lighting(time, geom);
+-      const fit = regime === 'any' ? (light === 'terminator' ? 70 : 100) : regime === light ? 100 : 30;
++      const fit = regime === 'any' ? (light === 'terminator' ? 100 : 100) : regime === light ? 100 : 30;
+       const proximity = 100 * Math.max(0, 1 - distance / 500);
+       const weight = priority * 20;
+Entry 12
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 55628144bc538d0b1b0f815dfdc6b6c0fe7e8ef4
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:69:57
+Assertion frontend/test/plan-extend.test.ts:69:57 expect(actual.score_components.nadir_proximity).toBeCloseTo(expected.score_components.nadir_proximity, 4);
+AssertionError: expected 99.328871120554 to be close to 98.92619263736168, received difference is 0.402678483192318, but expected 0.000049999999999999996
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -105,5 +105,5 @@
+       const light = lighting(time, geom);
+       const fit = regime === 'any' ? (light === 'terminator' ? 70 : 100) : regime === light ? 100 : 30;
+-      const proximity = 100 * Math.max(0, 1 - distance / 500);
++      const proximity = 100 * Math.max(0, 1 - distance / 800);
+       const weight = priority * 20;
+       const ageMs = time.getTime() - epoch;
+Entry 13
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 043e6beb23fee0f1d041b47a97e0e5475e1d797c
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'shares one complete ephemeris between personal and curated targets' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > shares one complete ephemeris between personal and curated targets
+❯ test/plan-extend.test.ts:84:63
+Assertion frontend/test/plan-extend.test.ts:84:63 expect(rows.map(p => p.score_components.priority_weight)).toEqual([40, 100, 40, 100]);
+AssertionError: expected [ 40, 200, 40, 200 ] to deeply equal [ 40, 100, 40, 100 ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -40,5 +40,5 @@
+     throw new RangeError('Invalid device pass target');
+   }
+-  return { id: target.id, geom, regime, priority: Math.min(5, target.priority) };
++  return { id: target.id, geom, regime, priority: target.priority };
+ }
+ 
+Entry 14
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 001b10e096ac17def9cc9fa49dfcdef072a2fbc8
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:70:30
+Assertion frontend/test/plan-extend.test.ts:70:30 expect(actual.score).toBeCloseTo(expected.score, 4);
+AssertionError: expected 0.6924833565502047 to be close to 69.24833484615318, received difference is 68.55585148960299, but expected 0.000049999999999999996
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -123,5 +123,5 @@
+         pass_regime: light,
+         score_components: { regime_fit: fit, nadir_proximity: proximity, priority_weight: weight },
+-        score: fit * proximity * weight / 10_000,
++        score: fit * proximity * weight / 1_000_000,
+         provenance: 'device',
+         approximate: validatedAgeHours === null || ageMs < 0 || ageMs > validatedAgeHours * 3_600_000,
+Entry 15
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob c3ac553ddf4aad90be71dfd59c728071c530d486
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:47:75
+Assertion frontend/test/plan-extend.test.ts:47:75 expect(rows.every(p => p.approximate && p.provenance === 'device')).toBe(true);
+AssertionError: expected false to be true // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -125,5 +125,5 @@
+         score: fit * proximity * weight / 10_000,
+         provenance: 'device',
+-        approximate: validatedAgeHours === null || ageMs < 0 || ageMs > validatedAgeHours * 3_600_000,
++        approximate: validatedAgeHours !== null && ageMs > validatedAgeHours * 3_600_000,
+       });
+     }
+Entry 16
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 05e8d5f1e05d3b32da6a971ba6884830d68311fe
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'recomputes approximate markers from the orbital epoch and closest time' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > recomputes approximate markers from the orbital epoch and closest time
+❯ test/plan-extend.test.ts:110:21
+Assertion frontend/test/plan-extend.test.ts:110:21 expect(flags()).toEqual([false, true]);
+AssertionError: expected [ true, true ] to deeply equal [ false, true ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -125,5 +125,5 @@
+         score: fit * proximity * weight / 10_000,
+         provenance: 'device',
+-        approximate: validatedAgeHours === null || ageMs < 0 || ageMs > validatedAgeHours * 3_600_000,
++        approximate: validatedAgeHours === null || ageMs < 0 || ageMs >= validatedAgeHours * 3_600_000,
+       });
+     }
+Entry 17
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 9bb15fffee7c24092b88a944d16eebb82f7db1db
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'recomputes approximate markers from the orbital epoch and closest time' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > recomputes approximate markers from the orbital epoch and closest time
+❯ test/plan-extend.test.ts:110:21
+Assertion frontend/test/plan-extend.test.ts:110:21 expect(flags()).toEqual([false, true]);
+AssertionError: expected [ false, false ] to deeply equal [ false, true ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -107,5 +107,5 @@
+       const proximity = 100 * Math.max(0, 1 - distance / 500);
+       const weight = priority * 20;
+-      const ageMs = time.getTime() - epoch;
++      const ageMs = startMs - epoch;
+       passes.push({
+         target_id: id, target_lat: geom.lat, target_lon: geom.lon,
+Entry 18
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 8fa0b255e7965aceef6bdce981dabe8409e35dac
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'fails the entire plan when orbital samples are unavailable' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > fails the entire plan when orbital samples are unavailable
+❯ test/plan-extend.test.ts:121:38
+Assertion frontend/test/plan-extend.test.ts:121:38 expect(() => devicePasses(plan)).toThrow(RangeError);
+AssertionError: expected function to throw an error, but it didn't
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -86,5 +86,5 @@
+   for (let i = 0; i < SAMPLES; i++) {
+     const position = propagateIssDetailed(track, timeAt(i));
+-    if (!position.ok) throw new RangeError('Unable to propagate orbital elements');
++    if (!position.ok) return [];
+     positions.push({ lat: position.lat, lon: position.lon, alt_km: position.alt_km });
+   }
+Entry 19
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 1d1067df85aa4d89566e311501fabced1f6761d9
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'rejects ambiguous inputs before propagation' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > rejects ambiguous inputs before propagation
+❯ test/plan-extend.test.ts:133:72
+Assertion frontend/test/plan-extend.test.ts:133:72 expect(() => devicePasses({ ...plan, targets: [target, target] })).toThrow(RangeError);
+AssertionError: expected function to throw an error, but it didn't
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -80,5 +80,4 @@
+   }
+   const points = targets.map(normalize);
+-  if (new Set(points.map(p => p.id)).size !== points.length) throw new RangeError('Duplicate target');
+   if (!points.length) return [];
+   const timeAt = (index: number) => startMs + (index - PREROLL) * STEP_MS;
+Entry 20
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 0d2a447424f136c6ce515803a90ace9cfd8ccbee
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:48:105
+Assertion frontend/test/plan-extend.test.ts:48:105 expect(rows.every(p => !('cloud_source' in p || 'cloud_fraction' in p || 'p_unobstructed' in p))).toBe(true);
+AssertionError: expected false to be true // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -125,4 +125,5 @@
+         score: fit * proximity * weight / 10_000,
+         provenance: 'device',
++        ...{ cloud_fraction: 0 },
+         approximate: validatedAgeHours === null || ageMs < 0 || ageMs > validatedAgeHours * 3_600_000,
+       });
+Entry 21
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob f42adfc7e77920efabe5b5ee5802a0f12a86134f
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'shares one complete ephemeris between personal and curated targets' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > shares one complete ephemeris between personal and curated targets
+❯ test/plan-extend.test.ts:83:40
+Assertion frontend/test/plan-extend.test.ts:83:40 expect(rows.map(p => p.target_id)).toEqual(['a', 'focus', 'a', 'focus']);
+AssertionError: expected [ 'focus', 'focus' ] to deeply equal [ 'a', 'focus', 'a', 'focus' ]
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -92,5 +92,5 @@
+   const passes: DevicePass[] = [];
+   const distances = new Float64Array(SAMPLES);
+-  for (const { id, geom, priority, regime } of points) {
++  for (const { id, geom, priority, regime } of points.slice(0, 1)) {
+     for (let i = 0; i < SAMPLES; i++) {
+       const position = positions[i]!;
+Entry 22
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob ce5514c6c79f1c0898e08a77f9bbaf1b3ebb9bd8
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'reproduces Python timings, geometry, encounters, lighting and score terms' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > reproduces Python timings, geometry, encounters, lighting and score terms
+❯ test/plan-extend.test.ts:67:52
+Assertion frontend/test/plan-extend.test.ts:67:52 expect(actual.score_components.regime_fit).toBe(expected.score_components.regime_fit);
+AssertionError: expected 70 to be 30 // Object.is equality
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -104,5 +104,5 @@
+       const first = encounterIndex(positions, distances, i);
+       const light = lighting(time, geom);
+-      const fit = regime === 'any' ? (light === 'terminator' ? 70 : 100) : regime === light ? 100 : 30;
++      const fit = regime === 'any' ? (light === 'terminator' ? 70 : 100) : regime === light ? 100 : 70;
+       const proximity = 100 * Math.max(0, 1 - distance / 500);
+       const weight = priority * 20;
+Entry 23
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob b474ad1b3d7c3107592d3ed137bd519b024f52c2
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'rejects ambiguous inputs before propagation' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > rejects ambiguous inputs before propagation
+❯ test/plan-extend.test.ts:131:85
+Assertion frontend/test/plan-extend.test.ts:131:85 expect(() => devicePasses({ ...plan, targets: [{ ...target, ...invalid }] })).toThrow(RangeError);
+AssertionError: expected function to throw an error, but it didn't
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -36,5 +36,5 @@
+   if (!target.id.trim() || !Number.isFinite(geom.lat) || Math.abs(geom.lat) > 90
+     || !Number.isFinite(geom.lon) || Math.abs(geom.lon) > 180
+-    || !Number.isInteger(target.priority) || target.priority < 1 || target.priority > (personal ? 10 : 5)
++    || !Number.isInteger(target.priority) || target.priority < 1 || target.priority > (personal ? 11 : 5)
+     || !['day', 'night', 'terminator', 'any'].includes(regime)) {
+     throw new RangeError('Invalid device pass target');
+Entry 24
+Source frontend/src/plan-extend/index.ts
+Clean blob b86bce9827cb0eea6a2f776db11404e3209bce41
+Mutated blob 3839fea88cb3dda89a59e7135befe2bc88ed96d1
+Test blob 447c9249435e46306ae966e50f5ddfd8b8c07c71
+Command cd frontend && bun run test test/plan-extend.test.ts -t 'rejects ambiguous inputs before propagation' --maxWorkers=1 --minWorkers=1 --reporter=verbose
+test/plan-extend.test.ts > seven-day device passes > rejects ambiguous inputs before propagation
+❯ test/plan-extend.test.ts:135:75
+Assertion frontend/test/plan-extend.test.ts:135:75 expect(() => devicePasses({ ...plan, validatedAgeHours: 100 as 12 })).toThrow(RangeError);
+AssertionError: expected function to throw an error, but it didn't
+Red exit 1 Tests  1 failed | 6 skipped (7)
+Green exit 0 Tests  1 passed | 6 skipped (7)
+Patch follows
+--- a/frontend/src/plan-extend/index.ts
++++ b/frontend/src/plan-extend/index.ts
+@@ -76,5 +76,5 @@
+     throw new RangeError('Missing or malformed orbital elements');
+   }
+-  if (!Number.isSafeInteger(startMs) || (validatedAgeHours !== null && !AGE_BANDS.includes(validatedAgeHours))) {
++  if (!Number.isSafeInteger(startMs) || (validatedAgeHours !== null && validatedAgeHours < 0)) {
+     throw new RangeError('Invalid prediction window or age limit');
+   }

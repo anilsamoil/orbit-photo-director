@@ -119,7 +119,7 @@ public struct PublicBundle: Sendable {
   private static func loadAssets(_ rows: [[String: Any]], _ web: DirectoryFileRoot) throws -> [String: Reply] {
     var result: [String: Reply] = [:]
     var seen = Set<String>()
-    var required = Set(["index.html", "script", "style", "glyph", "label-catalog", "label-catalog-towns"])
+    var required = Set(["index.html", "index", "public-worker", "style", "glyph", "label-catalog", "label-catalog-towns"])
     var paths: [String] = []
     for row in rows {
       guard row.count == 3, let file = row["path"] as? String, file.utf8.allSatisfy({ (32...126).contains($0) }),
@@ -138,7 +138,9 @@ public struct PublicBundle: Sendable {
           guard required.remove(String(match.1)) != nil else { throw InvalidBundle() }
           mime = "application/json"
         } else if file.wholeMatch(of: #/assets/[a-zA-Z0-9][a-zA-Z0-9_.-]*\.m?js/#) != nil {
-          required.remove("script")
+          if let role = file.wholeMatch(of: #/assets/(index|public-worker)-[a-zA-Z0-9_-]+\.m?js/#) {
+            required.remove(String(role.1))
+          }
           mime = "text/javascript"
         } else if file.wholeMatch(of: #/assets/[a-zA-Z0-9][a-zA-Z0-9_.-]*\.css/#) != nil {
           required.remove("style")
