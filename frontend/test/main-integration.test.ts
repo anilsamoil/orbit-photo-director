@@ -1,4 +1,4 @@
-import { installAdapterTransport } from './adapter-transport';
+import { dispatchAdapterTransport, installAdapterTransport } from './adapter-transport';
 /**
  * Integration tests for main.ts orchestration: boot order, transactional
  * refresh, !isOnline guard, offline-banner branches, pending-sync badge.
@@ -234,6 +234,32 @@ afterEach(() => {
 });
 
 describe('main.ts: boot order', () => {
+  it.each([
+    { mode: 'limited', enabled: false },
+    { mode: 'browser', enabled: true },
+  ])('applies satellite picker availability before the first manifest on a $mode host', async ({ enabled }) => {
+    const dock = document.createElement('section');
+    dock.id = 'map-pane';
+    dock.innerHTML = '<button id="toggle-satellite-picker"></button><div id="satellite-picker-panel" hidden></div>' +
+      '<button id="toggle-multi-orbit"></button>';
+    document.body.append(dock);
+    localStorage.setItem('opd-map-chrome', 'shown');
+    vi.mocked(manifestModule.fetchManifest).mockReturnValue(new Promise(() => {}));
+    const { init } = await import('../src/main');
+    const { createBrowserHost } = await import('../src/host/browser');
+    const { installHost } = await import('../src/host/facade');
+    const browser = createBrowserHost(dispatchAdapterTransport);
+    installHost(enabled ? browser : { ...browser, capabilities: new Set(['tiles.v1']) });
+    try {
+      void init();
+      expect(!!document.getElementById('toggle-satellite-picker')).toBe(enabled);
+      expect(!!document.getElementById('satellite-picker-panel')).toBe(enabled);
+      expect(document.getElementById('toggle-multi-orbit')).not.toBeNull();
+    } finally {
+      installHost(browser);
+    }
+  });
+
   it('renders snapshot synchronously before the first fetch resolves', async () => {
     // Seed snapshot with one pass.
     const seedManifest = buildManifest({ version: '20260504T100000Z' });

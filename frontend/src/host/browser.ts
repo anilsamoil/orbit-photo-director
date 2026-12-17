@@ -117,7 +117,7 @@ export function createBrowserHost(fetchImpl?: typeof fetch): Host {
   const sendLog: Transport = (path, init) => call(path, init, 'log-write');
   return {
     kind: 'browser',
-    capabilities: new Set(['plans.v1', 'tiles.v1']),
+    capabilities: new Set(['plans.v1', 'tiles.v1', 'browser-download.v1', 'map-satellites.v1']),
     request: call,
     online(): boolean {
       return typeof navigator === 'undefined' || navigator.onLine !== false;

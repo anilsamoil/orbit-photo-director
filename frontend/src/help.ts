@@ -14,6 +14,8 @@
  *  conventions in main.ts.
  */
 
+import { hasMapSatellites } from './host/facade';
+
 interface HelpItem {
   /** Leading glyph (emoji or symbol) shown before the label. '' for none. */
   icon: string;
@@ -33,7 +35,7 @@ interface HelpSection {
 
 /** The help content. Kept in one place so it's easy to keep in sync with
  *  the UI as features land. */
-const HELP_SECTIONS: HelpSection[] = [
+const helpSections = (satellites: boolean): HelpSection[] => [
   {
     title: 'What this is',
     items: [
@@ -296,7 +298,7 @@ const HELP_SECTIONS: HelpSection[] = [
         label: 'Rows',
         text:
           'The legend reads launch, day, twilight, and eclipse. The ISS ' +
-          'marker, Anil\'s targets, Starship, and your white rings are not ' +
+          'marker, Anil\'s targets, ' + (satellites ? 'Starship, ' : '') + 'and your white rings are not ' +
           'rows. It starts closed. On a wide screen, Legend sits immediately ' +
           'left of Hide in the bottom-right corner. Tap it to open the rows ' +
           'and the imagery date. On a narrow screen, Legend stays immediately ' +
@@ -307,7 +309,7 @@ const HELP_SECTIONS: HelpSection[] = [
           'close it. That choice is not remembered. A live IR warning adds a mark ' +
           'on Legend while the list is closed.',
       },
-      {
+      ...(satellites ? [{
         icon: '🚀',
         label: 'Starship',
         text:
@@ -322,7 +324,7 @@ const HELP_SECTIONS: HelpSection[] = [
           'more than one Starship object is in orbit, the newest ship is ' +
           'drawn and that line names the others. Unchecking the box hides ' +
           'Starship. Checking it again asks CelesTrak directly.',
-      },
+      }] : []),
     ],
   },
   {
@@ -350,8 +352,10 @@ const HELP_SECTIONS: HelpSection[] = [
         label: 'Right edge',
         text:
           'Also on the right edge: the day-night line, night lights (off ' +
-          'until you turn them on), place labels, extra ISS orbits, and ' +
-          'other satellites (Tiangong, Hubble, X-37B, or a name you add). ' +
+          'until you turn them on), place labels, ' +
+          (satellites
+            ? 'extra ISS orbits, and other satellites (Tiangong, Hubble, X-37B, or a name you add). '
+            : 'and extra ISS orbits. ') +
           'ISS up is the default and points the direction of travel up. ' +
           'North up keeps north at the top. The target button recenters on ' +
           'the station. Pan away to release it.',
@@ -366,8 +370,9 @@ const HELP_SECTIONS: HelpSection[] = [
         label: 'Time slider',
         text:
           'Drag the slider, or step 45 or 90 minutes, to any moment in the ' +
-          'next 36 hours. The track, the station, the day-night line, other ' +
-          'satellites, and the pins follow. The backward steps stop at now. ' +
+          'next 36 hours. The track, the station, the day-night line, ' +
+          (satellites ? 'other satellites, ' : '') +
+          'and the pins follow. The backward steps stop at now. ' +
           'The view stays on the time you chose until real time catches up. ' +
           'The imagery date keeps the observed clouds and says they are ' +
           'not forecast. That line sits in the legend and shows only while ' +
@@ -433,8 +438,8 @@ const HELP_SECTIONS: HelpSection[] = [
           'below the station, as in "12.3°N, 45.6°E over Africa". If the ' +
           'position cannot be computed, it says "live track expired". When ' +
           'the feeds load, a Kp badge and a sun thumbnail appear beside it. ' +
-          'Your name opens Profile. Tracked satellites you turn on can ' +
-          'appear after a vertical bar.',
+          'Your name opens Profile.' +
+          (satellites ? ' Tracked satellites you turn on can appear after a vertical bar.' : ''),
       },
     ],
   },
@@ -835,7 +840,7 @@ export function openHelpModal(anchor?: string): void {
   const body = document.createElement('div');
   body.className = 'help-body';
 
-  for (const section of HELP_SECTIONS) {
+  for (const section of helpSections(hasMapSatellites())) {
     const h = document.createElement('h4');
     h.className = 'help-section-title';
     h.textContent = section.title;

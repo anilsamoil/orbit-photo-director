@@ -1,4 +1,5 @@
 import { hostKind, iosMayRequest } from './host/catalogue';
+import { hasMapSatellites } from './host/facade';
 import { tleEpochMs } from './iss-sgp4';
 import { rememberIssTle } from './iss-tle';
 import { reentered, type TrackedLookup, type TrackedRecord } from './tracked';
@@ -504,6 +505,7 @@ export async function resolveOrbit(
   mode: LookupMode,
   nowMs: number = Date.now(),
 ): Promise<OrbitLookup> {
+  if (!hasMapSatellites()) return { state: 'failed', cause: 'network' };
   const row = publishedRow(meta, published);
   const live = row ? liveObjects(row.lookup, publishedSets(meta, row), nowMs) : [];
   const first = live[0];

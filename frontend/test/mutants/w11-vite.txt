@@ -337,21 +337,21 @@ index 7872e29642eac1a6187eb812c4b98d60ae007cd0..6f320a11867184b4f9b3e95f21fe3c2e
    const host: Host = {
 ## 17 Hide the startup descriptor at the host facade
 file: frontend/src/host/facade.ts
-clean blob: 16a850e680083ce0d3ca121c5d17fd9dcfc44b74
-mutated blob: 233b87cff39c73563de07facd80e8f991b36ddac
-test blob: 7711e6d4b114ce63658699af603e249303331702 (frontend/scripts/ios-build.test.mjs)
+clean blob: d202eea65294f9de8cb9b4877f8c2b67d5ec1ec1
+mutated blob: 2a8e33048c197a6bd805ae6b6fdaa3026070d3f9
+test blob: 2dd1375c4e1c70473ba08f6e1b83f3a1f6165faa (frontend/scripts/ios-build.test.mjs)
 command: node --test '--test-name-pattern=^chromium uses the signed-out SNAP shell offline$' frontend/scripts/ios-build.test.mjs
 red test: chromium uses the signed-out SNAP shell offline
-assertion: frontend/scripts/ios-build.test.mjs:134 assert.match(await page.locator('#status-banner').innerText(), /Signed out · 146 public targets .*7\.7 h old/);
+assertion: frontend/scripts/ios-build.test.mjs:170 assert.match(await page.locator('#status-banner').innerText(), /Signed out · 146 public targets .*7\.7 h old/);
 failure: ERR_ASSERTION actual 'Public snapshot unavailable. Reopen SNAP to try again.'
 red: exit 1, 1 failed
 green after restore: exit 0, 1 passed
 patch:
 diff --git a/frontend/src/host/facade.ts b/frontend/src/host/facade.ts
-index 16a850e680083ce0d3ca121c5d17fd9dcfc44b74..233b87cff39c73563de07facd80e8f991b36ddac 100644
+index d202eea65294f9de8cb9b4877f8c2b67d5ec1ec1..2a8e33048c197a6bd805ae6b6fdaa3026070d3f9 100644
 --- a/frontend/src/host/facade.ts
 +++ b/frontend/src/host/facade.ts
-@@ -43,3 +43,3 @@
+@@ -44,3 +44,3 @@
        if (prop === 'kind') throw new Error('host.kind is read outside the seam');
 -      if (typeof prop === 'symbol' || !PORT_FIELDS.has(prop)) return undefined;
 +      if (typeof prop === 'symbol' || prop === 'startup' || !PORT_FIELDS.has(prop)) return undefined;

@@ -205,6 +205,12 @@ const MUTATIONS = [
     replace: '  for (let t = 0; t <= 5568; t += SAMPLE_SECONDS) {',
   },
   {
+    contract: 'a host without Map Satellites never restores saved selections',
+    file: MAP,
+    find: '      if (feature === satellites && !showSatellites) continue;',
+    replace: '',
+  },
+  {
     contract: 'a published vehicle is drawn on the render that carries it in tracked.json',
     file: MAP,
     find: '  applyPublishedOrbits(trackedRecords);',

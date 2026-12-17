@@ -35,6 +35,7 @@ import {
   type Profile,
 } from './profile';
 import { hostKind } from './host/catalogue';
+import { bindFileExport } from './host/file-export';
 import {
   deleteProfileTarget,
   getProfileTargets,
@@ -45,6 +46,7 @@ import {
 import { parseTargetCsv, type ParsedValidRow, type ParseTargetCsvResult } from './csv-parse';
 import {
   downloadProfileJson,
+  serializeProfileJson,
   readProfileImportFile,
   type ImportResult,
 } from './profile-json-io';
@@ -1937,7 +1939,7 @@ export function buildJsonIoSection(profileName: string): HTMLElement {
     actionRow.style.display = 'none';
   };
 
-  exportBtn.addEventListener('click', () => {
+  bindFileExport(exportBtn, () => {
     try {
       downloadProfileJson(profileName, APP_VERSION);
       showToast(`Exported ${profileName}-profile.json`, 'success');
@@ -1945,6 +1947,13 @@ export function buildJsonIoSection(profileName: string): HTMLElement {
       const msg = e instanceof Error ? e.message : String(e);
       showToast(`Export failed: ${msg}`, 'error');
     }
+  }, scope => {
+    if (scope.kind !== 'account' || !scope.revision.trim() ||
+        !isValidProfileName(profileName) || scope.profile.name !== profileName) throw new Error();
+    return {
+      kind: 'profile-json', suggestedBasename: 'snap-profile.json',
+      contents: serializeProfileJson(scope.profile, APP_VERSION),
+    };
   });
 
   importInput.addEventListener('change', () => {

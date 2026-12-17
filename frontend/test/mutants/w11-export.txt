@@ -1,0 +1,422 @@
+W-11 file export at the Profile and Photo Lookup buttons. Apply one patch at a time at the repository root, ending immediately before the next ## heading or EOF. Reverse that patch before the green run. All hashes are Git blobs.
+
+## 1 Suppress profile-json success after the destination completes
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 317204ac3ade4016a3e955f7b8932c9d4b57bd28
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*sends only' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > sends only the intended file and reports saved after completion
+assertion: frontend/test/ios-file-export.test.ts:95 expect(status()).toBe('File saved.');
+failure: expected '' to be 'File saved.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..317204ac3ade4016a3e955f7b8932c9d4b57bd28 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -57,3 +57,3 @@
+       const result = await port.save(file);
+-      if (result === 'saved') message = 'File saved.';
++      if (result === 'saved') message = '';
+       if (result === 'cancelled') message = 'Export cancelled.';
+## 2 Misreport profile-json cancellation as a successful save
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 71c9af1d2690a103663101641bfe08f4e402aeb3
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*reports cancellation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > reports cancellation without claiming a save
+assertion: frontend/test/ios-file-export.test.ts:104 expect(status()).toBe('Export cancelled.');
+failure: expected 'File saved.' to be 'Export cancelled.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..71c9af1d2690a103663101641bfe08f4e402aeb3 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -58,3 +58,3 @@
+       if (result === 'saved') message = 'File saved.';
+-      if (result === 'cancelled') message = 'Export cancelled.';
++      if (result === 'cancelled') message = 'File saved.';
+     } catch {
+## 3 Misreport profile-json write failure as a successful save
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 222ecf08bc4f2aa5e1ea3cb02726d5fe9ebf6d1d
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*keeps a write failure' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > keeps a write failure generic and permits a retry
+assertion: frontend/test/ios-file-export.test.ts:118 expect(status()).toBe('Could not save file.');
+failure: expected 'File saved.' to be 'Could not save file.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..222ecf08bc4f2aa5e1ea3cb02726d5fe9ebf6d1d 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -51,3 +51,3 @@
+     status.textContent = '';
+-    let message = 'Could not save file.';
++    let message = 'File saved.';
+     try {
+## 4 Suppress photo-lookup-kml success after the destination completes
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 317204ac3ade4016a3e955f7b8932c9d4b57bd28
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'photo-lookup-kml.*sends only' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > photo-lookup-kml > sends only the intended file and reports saved after completion
+assertion: frontend/test/ios-file-export.test.ts:95 expect(status()).toBe('File saved.');
+failure: expected '' to be 'File saved.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..317204ac3ade4016a3e955f7b8932c9d4b57bd28 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -57,3 +57,3 @@
+       const result = await port.save(file);
+-      if (result === 'saved') message = 'File saved.';
++      if (result === 'saved') message = '';
+       if (result === 'cancelled') message = 'Export cancelled.';
+## 5 Misreport photo-lookup-kml cancellation as a successful save
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 71c9af1d2690a103663101641bfe08f4e402aeb3
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'photo-lookup-kml.*reports cancellation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > photo-lookup-kml > reports cancellation without claiming a save
+assertion: frontend/test/ios-file-export.test.ts:104 expect(status()).toBe('Export cancelled.');
+failure: expected 'File saved.' to be 'Export cancelled.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..71c9af1d2690a103663101641bfe08f4e402aeb3 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -58,3 +58,3 @@
+       if (result === 'saved') message = 'File saved.';
+-      if (result === 'cancelled') message = 'Export cancelled.';
++      if (result === 'cancelled') message = 'File saved.';
+     } catch {
+## 6 Misreport photo-lookup-kml write failure as a successful save
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 222ecf08bc4f2aa5e1ea3cb02726d5fe9ebf6d1d
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'photo-lookup-kml.*keeps a write failure' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > photo-lookup-kml > keeps a write failure generic and permits a retry
+assertion: frontend/test/ios-file-export.test.ts:118 expect(status()).toBe('Could not save file.');
+failure: expected 'File saved.' to be 'Could not save file.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..222ecf08bc4f2aa5e1ea3cb02726d5fe9ebf6d1d 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -51,3 +51,3 @@
+     status.textContent = '';
+-    let message = 'Could not save file.';
++    let message = 'File saved.';
+     try {
+## 7 Read a browser mirror in place of the authorized projection
+file: frontend/src/profile-crud.ts
+clean blob: 4157dcbba4229b48140a59cf0f06121f270a1be6
+mutated blob: 558edeadda60ede869f8913ce3ef0d552214a5ab
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*sends only' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > sends only the intended file and reports saved after completion
+assertion: frontend/test/ios-file-export.test.ts:87 expect(parsed.ok && parsed.profile.distanceThresholdKm).toBe(300);
+failure: expected 1500 to be 300 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/profile-crud.ts b/frontend/src/profile-crud.ts
+index 4157dcbba4229b48140a59cf0f06121f270a1be6..558edeadda60ede869f8913ce3ef0d552214a5ab 100644
+--- a/frontend/src/profile-crud.ts
++++ b/frontend/src/profile-crud.ts
+@@ -1954,3 +1954,3 @@
+       kind: 'profile-json', suggestedBasename: 'snap-profile.json',
+-      contents: serializeProfileJson(scope.profile, APP_VERSION),
++      contents: serializeProfileJson(loadProfile(profileName)!, APP_VERSION),
+     };
+## 8 Alter the serialized lookup file
+file: frontend/src/photo-lookup.ts
+clean blob: b1fe04d428c6db5af8ae773485e8f583dc816e81
+mutated blob: 19316fdd8d24962fb9ead538e1142ac15b53f712
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'photo-lookup-kml.*sends only' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > photo-lookup-kml > sends only the intended file and reports saved after completion
+assertion: frontend/test/ios-file-export.test.ts:91 expect(file.contents === buildKml(lookup!)).toBe(true);
+failure: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/photo-lookup.ts b/frontend/src/photo-lookup.ts
+index b1fe04d428c6db5af8ae773485e8f583dc816e81..19316fdd8d24962fb9ead538e1142ac15b53f712 100644
+--- a/frontend/src/photo-lookup.ts
++++ b/frontend/src/photo-lookup.ts
+@@ -283,3 +283,3 @@
+     bindFileExport(kmlBtn, () => downloadKml(result), () => ({
+-      kind: 'photo-lookup-kml', suggestedBasename: kmlFilename(result), contents: buildKml(result),
++      kind: 'photo-lookup-kml', suggestedBasename: kmlFilename(result), contents: buildKml(result) + ' ',
+     }));
+## 9 Allow a different selected profile
+file: frontend/src/profile-crud.ts
+clean blob: 4157dcbba4229b48140a59cf0f06121f270a1be6
+mutated blob: 49f238521227fdeb24c13feed1351474a55e63b5
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'rejects a mismatched' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > rejects a mismatched or unverified profile despite a valid browser mirror
+assertion: frontend/test/ios-file-export.test.ts:169 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/profile-crud.ts b/frontend/src/profile-crud.ts
+index 4157dcbba4229b48140a59cf0f06121f270a1be6..49f238521227fdeb24c13feed1351474a55e63b5 100644
+--- a/frontend/src/profile-crud.ts
++++ b/frontend/src/profile-crud.ts
+@@ -1951,3 +1951,3 @@
+     if (scope.kind !== 'account' || !scope.revision.trim() ||
+-        !isValidProfileName(profileName) || scope.profile.name !== profileName) throw new Error();
++        !isValidProfileName(profileName) || false) throw new Error();
+     return {
+## 10 Accept a different revision before invoking Files
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: f2636dc95436620c38fc9f5048638d3c292ba88e
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'invalidates a rendered button' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > invalidates a rendered button before the first save on a new revision
+assertion: frontend/test/ios-file-export.test.ts:181 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..f2636dc95436620c38fc9f5048638d3c292ba88e 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -46,3 +46,3 @@
+   const scope = port.scope;
+-  const current = () => button.isConnected && port === target() && scope === port.scope;
++  const current = () => button.isConnected && port === target() && scope.kind === port.scope.kind;
+   button.addEventListener('click', async () => {
+## 11 Publish a delayed success after profile replacement
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: d15e4992a6b10327f932faacb08fb7807ef406d3
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'ignores late success' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > ignores late success from a superseded profile revision
+assertion: frontend/test/ios-file-export.test.ts:190 expect(status()).toBe('');
+failure: expected 'File saved.' to be '' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..d15e4992a6b10327f932faacb08fb7807ef406d3 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -46,3 +46,3 @@
+   const scope = port.scope;
+-  const current = () => button.isConnected && port === target() && scope === port.scope;
++  const current = () => button.isConnected && port === target();
+   button.addEventListener('click', async () => {
+## 12 Allow a disabled export capability
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: fa699dc1a13ab2bf244047d5db2927991b189ed4
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*blocks missing capability' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > blocks missing capability without a browser fallback
+assertion: frontend/test/ios-file-export.test.ts:131 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..fa699dc1a13ab2bf244047d5db2927991b189ed4 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -8,3 +8,3 @@
+     const host = installedHost();
+-    if (host.capabilities.has('file-export.v1')) {
++    if (host.fileExport || host.capabilities.has('file-export.v1')) {
+       const port = host.fileExport;
+## 13 Permit an undocumented kind
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 82a5443dc087581861ec86d67f30aaf44d24bf66
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'blocks undeclared kinds' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > blocks undeclared kinds and malformed Unicode before invoking the native port
+assertion: frontend/test/ios-file-export.test.ts:220 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..82a5443dc087581861ec86d67f30aaf44d24bf66 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -19,3 +19,3 @@
+ function validate({ kind, suggestedBasename, contents }: FileExport) {
+-  const extension = kind === 'profile-json' ? '.json' : kind === 'photo-lookup-kml' ? '.kml' : null;
++  const extension = kind === 'profile-json' ? '.json' : kind === 'photo-lookup-kml' ? '.kml' : '.json';
+   if (!extension || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-z]+$/.test(suggestedBasename)
+## 14 Validate character count instead of UTF-8 bytes
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 5728e6e0ae532807fbf79fed0684059a2a2fac5c
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'measures the content limit' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > measures the content limit in UTF-8 bytes
+assertion: frontend/test/ios-file-export.test.ts:236 expect(calls.length).toBe(1);
+failure: expected 2 to be 1 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..5728e6e0ae532807fbf79fed0684059a2a2fac5c 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -23,3 +23,3 @@
+       || contents.length > MAX_BYTES || /[\uD800-\uDFFF]/u.test(contents)
+-      || new TextEncoder().encode(contents).byteLength > MAX_BYTES) throw new Error();
++      || contents.length > MAX_BYTES) throw new Error();
+ }
+## 15 Permit a mismatched extension
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 25e1ffe60bedfde029b80ebd7a8ec601795b60b6
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'blocks an unsafe basename.*file.kml' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > blocks an unsafe basename "file.kml"
+assertion: frontend/test/ios-file-export.test.ts:207 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..25e1ffe60bedfde029b80ebd7a8ec601795b60b6 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -21,3 +21,3 @@
+   if (!extension || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-z]+$/.test(suggestedBasename)
+-      || !suggestedBasename.endsWith(extension) || typeof contents !== 'string' || !contents
++      || false || typeof contents !== 'string' || !contents
+       || contents.length > MAX_BYTES || /[\uD800-\uDFFF]/u.test(contents)
+## 16 Dispatch from a detached lookup result
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 3af4bcab53655508655eea5fb6a6f1b1b8f7ea6e
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'photo-lookup-kml.*does not dispatch' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > photo-lookup-kml > does not dispatch a detached control
+assertion: frontend/test/ios-file-export.test.ts:151 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..3af4bcab53655508655eea5fb6a6f1b1b8f7ea6e 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -46,3 +46,3 @@
+   const scope = port.scope;
+-  const current = () => button.isConnected && port === target() && scope === port.scope;
++  const current = () => port === target() && scope === port.scope;
+   button.addEventListener('click', async () => {
+## 17 Ignore document replacement during a save
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 7fa74dcccf8ba490a5c52bd75c1f594e062a641f
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'profile-json.*drops results' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > profile-json > drops results after the document changes
+assertion: frontend/test/ios-file-export.test.ts:143 expect(status()).toBe('');
+failure: expected 'File saved.' to be '' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..7fa74dcccf8ba490a5c52bd75c1f594e062a641f 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -46,3 +46,3 @@
+   const scope = port.scope;
+-  const current = () => button.isConnected && port === target() && scope === port.scope;
++  const current = () => button.isConnected && scope === port.scope;
+   button.addEventListener('click', async () => {
+## 18 Allow a path component in a suggested name
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: 8fdea0abb23ed19e35559b1b2e3c6f328fafedb0
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'blocks an unsafe basename.*path' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > blocks an unsafe basename "file/path.json"
+assertion: frontend/test/ios-file-export.test.ts:207 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..8fdea0abb23ed19e35559b1b2e3c6f328fafedb0 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -20,3 +20,3 @@
+   const extension = kind === 'profile-json' ? '.json' : kind === 'photo-lookup-kml' ? '.kml' : null;
+-  if (!extension || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-z]+$/.test(suggestedBasename)
++  if (!extension || !/^[a-zA-Z0-9][a-zA-Z0-9_\/-]{0,79}\.[a-z]+$/.test(suggestedBasename)
+       || !suggestedBasename.endsWith(extension) || typeof contents !== 'string' || !contents
+## 19 Treat unrecognized responses as success
+file: frontend/src/host/file-export.ts
+clean blob: 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e
+mutated blob: c1d4f06864d624b793a89ca43fbd271d72e1f59c
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'does not treat an unknown' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > does not treat an unknown bridge reply as success
+assertion: frontend/test/ios-file-export.test.ts:198 expect(status()).toBe('Could not save file.');
+failure: expected 'File saved.' to be 'Could not save file.' // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/host/file-export.ts b/frontend/src/host/file-export.ts
+index 9ee792b1206fc391d7a0a54cc7c259cfd8f92b6e..c1d4f06864d624b793a89ca43fbd271d72e1f59c 100644
+--- a/frontend/src/host/file-export.ts
++++ b/frontend/src/host/file-export.ts
+@@ -57,3 +57,3 @@
+       const result = await port.save(file);
+-      if (result === 'saved') message = 'File saved.';
++      if (result !== 'cancelled') message = 'File saved.';
+       if (result === 'cancelled') message = 'Export cancelled.';
+## 20 Drop the verified revision requirement
+file: frontend/src/profile-crud.ts
+clean blob: 4157dcbba4229b48140a59cf0f06121f270a1be6
+mutated blob: d5ee0cfa1650b32834321029b954c3246f72c2ac
+test blob: 24394c943302e6f174cb5b92f72083cd5deb8fcc (frontend/test/ios-file-export.test.ts)
+command: cd frontend && bun run test test/ios-file-export.test.ts -t 'rejects a mismatched' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/ios-file-export.test.ts > rejects a mismatched or unverified profile despite a valid browser mirror
+assertion: frontend/test/ios-file-export.test.ts:169 expect(calls.length).toBe(0);
+failure: expected 1 to be +0 // Object.is equality
+red: exit 1, 1 failed | 26 skipped (27)
+green after restore: exit 0, 1 passed | 26 skipped (27)
+patch:
+diff --git a/frontend/src/profile-crud.ts b/frontend/src/profile-crud.ts
+index 4157dcbba4229b48140a59cf0f06121f270a1be6..d5ee0cfa1650b32834321029b954c3246f72c2ac 100644
+--- a/frontend/src/profile-crud.ts
++++ b/frontend/src/profile-crud.ts
+@@ -1950,3 +1950,3 @@
+   }, scope => {
+-    if (scope.kind !== 'account' || !scope.revision.trim() ||
++    if (scope.kind !== 'account' || false ||
+         !isValidProfileName(profileName) || scope.profile.name !== profileName) throw new Error();

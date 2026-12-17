@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserHost } from '../src/host/browser';
+import { installHost } from '../src/host/facade';
+import { dispatchAdapterTransport } from './adapter-transport';
 
 import { maplibreMapOptions, maplibreStyle } from '../src/map/adapters/maplibre';
 import { initialCamera } from '../src/map/map-core/camera';
@@ -239,5 +242,71 @@ describe('renderMap bring-up', () => {
     expect(renderedMap().getSource('gibs-clouds')?.spec.tiles).toEqual([expect.stringContaining('/default/2026-05-03/')]);
     expect(renderedMap().tilesSetOn('gibs-clouds')).toEqual([]);
     expect(badge?.textContent).toBe('Imagery: 2026-05-03 daily · ~2 days old');
+  });
+});
+
+describe('optional Map Satellites capability', () => {
+  it.each([
+    { kind: 'ios', capability: 'startup.v1' },
+    { kind: 'ios', capability: 'identity.v1' },
+    { kind: 'browser', capability: 'tiles.v1' },
+  ] as const)('omits controls, restored selections and lookups on $capability', async ({ kind, capability }) => {
+    const browser = createBrowserHost(dispatchAdapterTransport);
+    installHost({ ...browser, kind, capabilities: new Set([capability]) });
+    if (kind === 'ios') vi.stubGlobal('Capacitor', { getPlatform: () => 'ios' });
+    const panel = document.createElement('div');
+    panel.id = 'satellite-picker-panel';
+    document.body.append(panel);
+    localStorage.setItem('opd-selected-satellites', '["48274"]');
+    localStorage.setItem('opd-hidden-published-satellites', '["tracked:starship"]');
+    const reads = vi.spyOn(localStorage, 'getItem');
+    const requests = stubArtifactFetch({
+      'passes.json': [], 'track.json': TRACK_FIXTURE, 'tracked.json': { objects: [] },
+    });
+    const manifest = {
+      ...MANIFEST_FIXTURE, artifacts: {
+        ...MANIFEST_FIXTURE.artifacts,
+        tracked: { path: 'v/fixture/tracked.json', bytes: 14, sha256: '' },
+      },
+    };
+    try {
+      const render = mapModule.renderMap(manifest, []);
+      const toggle = document.getElementById('toggle-satellite-picker');
+      const picker = document.getElementById('satellite-picker-panel');
+      await render;
+      expect(toggle).toBeNull();
+      expect(picker).toBeNull();
+      await mapModule.refreshMapForManifest(manifest, []);
+      expect(reads).not.toHaveBeenCalledWith('opd-selected-satellites');
+      expect(reads).not.toHaveBeenCalledWith('opd-hidden-published-satellites');
+      const urls = requests.mock.calls.map(([input]) => String(input));
+      expect(urls.some(url => url.endsWith('/track.json'))).toBe(true);
+      expect(urls.some(url => url.endsWith('/tracked.json'))).toBe(false);
+      expect(urls.some(url => url.includes('celestrak.org'))).toBe(false);
+      expect(mapModule.getSatelliteTopbarReadouts()).toEqual([]);
+      expect(renderedMap().layerOrder).toContain('iss-track-layer');
+      expect(currentMaplibreDouble().markers).toHaveLength(1);
+      expect(currentMaplibreDouble().markers[0]?.lngLat).toEqual([0.06, 0.01]);
+      expect(localStorage.getItem('opd-selected-satellites')).toBe('["48274"]');
+    } finally {
+      reads.mockRestore();
+      installHost(browser);
+    }
+  });
+
+  it('declines direct satellite lookup before reading cached or remote elements when disabled', async () => {
+    const browser = createBrowserHost(dispatchAdapterTransport);
+    const { resolveOrbit, CURATED_SATELLITES } = await import('../src/satellites');
+    const requests = stubArtifactFetch({});
+    installHost({ ...browser, capabilities: new Set(['plans.v1', 'tiles.v1']) });
+    const reads = vi.spyOn(localStorage, 'getItem');
+    try {
+      await resolveOrbit(CURATED_SATELLITES[1]!, [], 'ask');
+      expect(reads).not.toHaveBeenCalled();
+      expect(requests).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+      installHost(browser);
+    }
   });
 });
