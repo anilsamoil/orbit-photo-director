@@ -1,0 +1,76 @@
+## 1 Treat NoSuchKey as a terminal upload
+file: worker/src/monthly-r2.ts
+clean blob: dfc719f3b49a629cbcb548ddee8b1dd13a676c08
+mutated blob: d82b94d2542347e7ee77a432480bd28cec8a37be
+test blob: 942497a6c95141636e4b477f74e49b8a673d3b66 (worker/test/monthly-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/monthly-r2.test.ts -t 'across Worker'
+red test: replays a lost completion across Worker restarts and erases a contributor only after terminal proof
+assertion: worker/test/monthly-r2.test.ts:170 expect(await run('ambiguous')).toEqual({
+AssertionError: expected { pending: [], stale: 'closed', …(9) } to deeply equal { pending: [ 'a' ], …(10) }
+red: exit 1, 1 failed, 6 unselected
+green after restore: exit 0, 1 passed, 6 unselected
+
+diff --git a/worker/src/monthly-r2.ts b/worker/src/monthly-r2.ts
+index dfc719f3..d82b94d2 100644
+--- a/worker/src/monthly-r2.ts
++++ b/worker/src/monthly-r2.ts
+@@ -81,7 +81,7 @@ export function monthlyR2(client: MonthlyS3): MonthlyUploads {
+       const input = upload(key, id);
+       const result = await request(() => client.listParts(input));
+       check(result.Key === key && result.UploadId === id);
+-      if (result.ok === false && result.status === 404 && result.code === 'NoSuchUpload') return 'NoSuchUpload';
++      if (result.ok === false && result.status === 404) return 'NoSuchUpload';
+       check(result.ok === true && result.status === 200);
+       return 'open';
+     },
+
+## 2 Replace first author on replay
+file: worker/src/monthly-settlement.ts
+clean blob: 59e16af92aad0b82464ded748f20759267c9f705
+mutated blob: 020ef9aed30426ccd3ffa86a9208b94c10a31838
+test blob: 942497a6c95141636e4b477f74e49b8a673d3b66 (worker/test/monthly-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/monthly-r2.test.ts -t 'across Worker'
+red test: replays a lost completion across Worker restarts and erases a contributor only after terminal proof
+assertion: worker/test/monthly-r2.test.ts:166 expect(await run('replay')).toEqual({
+AssertionError: expected { restored: true, …(11) } to deeply equal { restored: true, …(11) }
+red: exit 1, 1 failed, 6 unselected
+green after restore: exit 0, 1 passed, 6 unselected
+
+diff --git a/worker/src/monthly-settlement.ts b/worker/src/monthly-settlement.ts
+index 59e16af9..020ef9ae 100644
+--- a/worker/src/monthly-settlement.ts
++++ b/worker/src/monthly-settlement.ts
+@@ -260,7 +260,7 @@ export class MonthlySettlement {
+     const result = this.store.transactionSync(() => {
+       if (!this.current(scope, row)) return 'pending';
+       if (body === row.log.body) {
+-        this.store.put(prefix + row.id, { ...row, phase: 'committed' });
++        this.store.put(prefix + row.id, { ...row, phase: 'committed', log: { ...row.log, actorGeneration: scope.actorGeneration } });
+         return 'committed';
+       }
+       if (terminal && body === null && this.store.get<RecordState>(prefix + row.id)?.phase === 'uploading') {
+
+## 3 Omit source expiry during recovery
+file: worker/src/monthly-authority.ts
+clean blob: 05a6e6072d928c6baeeb5f17079d5b472083dbbe
+mutated blob: 2383d848905684f67de5f08d4ecfa279927d39dc
+test blob: 942497a6c95141636e4b477f74e49b8a673d3b66 (worker/test/monthly-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/monthly-r2.test.ts -t 'across Worker'
+red test: replays a lost completion across Worker restarts and erases a contributor only after terminal proof
+assertion: worker/test/monthly-r2.test.ts:170 expect(await run('ambiguous')).toEqual({
+AssertionError: expected { pending: [ 'a' ], …(10) } to deeply equal { pending: [ 'a' ], …(10) }
+red: exit 1, 1 failed, 6 unselected
+green after restore: exit 0, 1 passed, 6 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 05a6e607..2383d848 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -193,7 +193,6 @@ export class MonthlyAuthority {
+   // Snapshot jobs first. A retirement during the sweep must await its own cleanup.
+   async recover() {
+     const jobs = this.activeJobs();
+-    await sweepSources(this.store, this.now());
+     for (const job of jobs) await this.finish(job);
+     return { pending: this.pending(), nextSourceExpiry: nextSourceExpiry(this.store) };
+   }
