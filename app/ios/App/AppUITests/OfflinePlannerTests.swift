@@ -36,3 +36,63 @@ final class OfflinePlannerTests: XCTestCase {
     }
 }
 #endif
+
+#if SNAP_OFFLINE && !HOST_PROOF && SNAP_MAP_TESTS
+final class OfflineAtlasProbe: XCTestCase {
+    @MainActor
+    func testLocalAtlas() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        func marker(_ phrase: String) -> XCUIElement {
+            page.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@", phrase)).firstMatch
+        }
+        func hit(_ label: String) {
+            let button = (label == "Day" || label == "Night") ? page.switches[label] : page.buttons[label]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), label)
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 30), label)
+            button.tap()
+        }
+        func frame(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "SNAP-map-" + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        XCTAssertTrue(marker("Next 90 minutes").waitForExistence(timeout: 30))
+        hit("MAP")
+        XCTAssertTrue(page.buttons["Labels"].wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertTrue(marker("Loading offline map").waitForNonExistence(timeout: 30))
+        XCTAssertFalse(marker("Some map data is unavailable").exists)
+        XCTAssertTrue(marker("Natural Earth").waitForExistence(timeout: 30))
+        XCTAssertTrue(marker("NASA").waitForExistence(timeout: 30))
+        frame("day")
+        XCTAssertEqual(page.switches["Day"].value as? String, "1")
+        hit("Night")
+        XCTAssertEqual(page.switches["Night"].value as? String, "1")
+        XCTAssertEqual(page.switches["Day"].value as? String, "0")
+        XCTAssertFalse(marker("Some map data is unavailable").exists)
+        frame("night")
+        hit("Labels")
+        hit("Zoom in")
+        hit("Zoom in")
+        frame("zoom")
+        hit("Day")
+        XCTAssertEqual(page.switches["Day"].value as? String, "1")
+        XCTAssertEqual(page.switches["Night"].value as? String, "0")
+        hit("Labels")
+        hit("QUEUE")
+        XCTAssertTrue(marker("Next 90 minutes").waitForExistence(timeout: 30))
+        hit("MAP")
+        XCTAssertTrue(marker("Natural Earth").waitForExistence(timeout: 30))
+        XCTAssertFalse(marker("Some map data is unavailable").exists)
+        XCTAssertEqual(app.state, .runningForeground)
+        frame("restored")
+    }
+}
+#endif

@@ -76,3 +76,31 @@ A committed main document receives read access to the public snapshot, plan
 and labels. The WebView has no persistent data store. A tap can open the exact
 privacy policy URL in the system browser. The planner has no account or sync
 operations. Orbit age comes from the bundled epoch.
+
+## Optional offline map
+
+For the local day and night map, add `--map-archive "$MAP_ARCHIVE"` to
+**both** preparation and verification commands above. Use the reviewed
+six-file ZIP from the [tile builder](../tiles/BUILD.md). Preparation verifies
+the archive before staging two native raster databases and the Natural
+Earth overlay. The web bundle receives none of the raw source files.
+The App copy phase checks that the selected Info.plist, checksum list and
+three map files agree before copying. It checks the copied map against
+the same selection. Omit the option from both commands to build the
+planner alone.
+
+After preparing the map, run the App simulator launch command on each
+device family. Keep the same unsigned build options and use these flags
+in place of the placeholder test selection.
+
+```sh
+SNAP_OFFLINE=YES 'SNAP_CONDITION_YES=SNAP_OFFLINE SNAP_MAP_TESTS' \
+  -only-testing:AppUITests/OfflinePlannerTests \
+  -only-testing:AppUITests/OfflineAtlasProbe
+```
+
+Expect two tests per simulator. The map test requires the Map tab, the
+NASA and Natural Earth credits, Day and Night controls, labels and zoom.
+It captures each map state and returns to the map from Queue. The map
+uses the installed orbit, including its actual epoch and age warning.
+These simulator checks do not establish physical offline operation.

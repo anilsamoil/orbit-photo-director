@@ -150,6 +150,35 @@ async function drive(browser, fault, check) {
         async snapshot() { calls.push('snapshot'); return snapshot; },
         async read(path) { calls.push(path); return reads[path]; },
       };
+      if (fault.startsWith('offline-map')) {
+        function solid(width, height, color) {
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, width, height);
+          return canvas.toDataURL('image/png').split(',')[1];
+        }
+        const day = solid(256, 256, '#1f83c4');
+        const night = solid(256, 256, '#371345');
+        const atlas = JSON.stringify({
+          type: 'FeatureCollection', label_images: { Sample: solid(90, 30, '#ff0088') },
+          features: [
+            { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-60, 45], [60, 45]] } },
+            { type: 'Feature', properties: { name: 'Sample', min_zoom: 1 },
+              geometry: { type: 'Point', coordinates: [40, 26] } },
+          ],
+        });
+        window.__opdIOS.mapAsset = async path => {
+          calls.push('map:' + path);
+          if (path === 'natural-earth-lines-labels.geojson') {
+            if (fault === 'offline-map-missing') throw new Error('missing');
+            return atlas;
+          }
+          return path.startsWith('blue-marble-baseline/') ? day : night;
+        };
+      }
     }, fixture);
     await page.clock.setFixedTime(new Date('2026-11-14T15:00:00Z'));
     await page.goto('https://snap.invalid/?u=ignored');
@@ -388,6 +417,151 @@ test('Upcoming keeps expanded and collapsed days through refresh and clock rewin
       await hide(false);
       assert.equal(await sections.count(), 0);
       assert.equal(await page.locator('#cards > .card').count(), 0);
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+// WebKit's screenshot helper tries to inject a stylesheet. Keep the strict
+// policy on both engines and sample the synthetic raster and label in Chromium.
+async function mapPixels(page) {
+  const clip = await page.locator('.atlas-surface').boundingBox();
+  const png = await page.screenshot({ clip, caret: 'initial' });
+  return page.evaluate(async body => {
+    const bytes = Uint8Array.from(atob(body), c => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let day = 0, night = 0, label = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (r === 31 && g === 131 && b === 196) day++;
+      if (r === 55 && g === 19 && b === 69) night++;
+      if (r === 255 && g === 0 && b === 136) label++;
+    }
+    return { day, night, label };
+  }, png.toString('base64'));
+}
+
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' draws a bundled Map only on demand, with no external imagery or storage', async () => {
+    const browser = await engine.launch();
+    try {
+      await drive(browser, 'offline-map', async page => {
+        const pane = page.locator('#offline-map');
+        const button = name => pane.getByRole('button', { name, exact: true });
+        const calls = () => page.evaluate(() => window.calls.filter(c => c.startsWith('map:')));
+        const closed = await page.evaluate(async () => {
+          const host = window.__opdHostFactory();
+          const raster = 'snap-map://blue-marble-baseline/';
+          const blocked = [];
+          for (const path of ['../bad', '00/0/0.png', '0/0/1.png', '5/32/1.png', '6/0/0.png',
+            '5/01/0.png', '0/0/0.png?test', '0/0/0.png#hash', '0/-1/0.png']) {
+            try { await host.request(raster + path); } catch { blocked.push(path); }
+          }
+          for (const init of [{ method: 'POST' }, { body: '' }, { headers: {} }]) {
+            try { await host.request(raster + '0/0/0.png', init); } catch { blocked.push('options'); }
+          }
+          for (const id of ['esri-dark', 'gibs-blue-marble', 'natural-earth-coastline']) {
+            try { host.tileUrl(id, 'https://snap.invalid/{z}/{x}/{y}.png'); } catch { blocked.push(id); }
+          }
+          return blocked.length;
+        });
+        assert.equal(closed, 15);
+        assert.deepEqual(await calls(), []);
+        await page.locator('#tab-map').click();
+        await page.locator('#offline-map[data-state="ready"]').waitFor();
+        const idle = () => page.locator('#offline-map[aria-busy="false"]').waitFor();
+        await idle();
+        if (engine === chromium) {
+          const pixels = await mapPixels(page);
+          assert.ok(pixels.day > 10_000 && pixels.night === 0 && pixels.label > 50, JSON.stringify(pixels));
+        }
+        const credits = await pane.locator('.atlas-credit').innerText();
+        for (const row of JSON.parse(file(root, 'app/tiles/pack.lock.json')).assets) {
+          assert.ok(credits.includes(row.attribution.replace(/<[^>]+>/g, '')), row.id);
+        }
+        assert.ok(await pane.locator('.atlas-iss').isVisible());
+        assert.ok((await calls()).includes('map:natural-earth-lines-labels.geojson'));
+        assert.ok((await calls()).some(url => url.startsWith('map:blue-marble-baseline/')));
+        assert.ok(!(await calls()).some(url => url.startsWith('map:black-marble-2016-baseline/')));
+        await button('Night').click();
+        await page.waitForFunction(() => window.calls.some(url => url.startsWith('map:black-marble-2016-baseline/')));
+        assert.equal(await button('Night').getAttribute('aria-pressed'), 'true');
+        assert.equal(await button('Day').getAttribute('aria-pressed'), 'false');
+        await button('Labels').click();
+        assert.equal(await button('Labels').getAttribute('aria-pressed'), 'false');
+        await idle();
+        if (engine === chromium) {
+          const pixels = await mapPixels(page);
+          assert.ok(pixels.night > 10_000 && pixels.day === 0 && pixels.label === 0, JSON.stringify(pixels));
+        }
+        await button('Center on ISS').click();
+        const level = pane.locator('.atlas-level');
+        assert.equal(await level.innerText(), 'Zoom 3');
+        await idle();
+        const before = await pane.locator('.atlas-iss').boundingBox();
+        await page.mouse.move(before.x + 40, before.y + 40);
+        await page.mouse.down();
+        await page.mouse.move(before.x + 100, before.y + 40, { steps: 8 });
+        await page.mouse.up();
+        await idle();
+        const after = await pane.locator('.atlas-iss').boundingBox();
+        assert.ok(after.x > before.x + 35);
+        for (const zoom of [4, 5, 6, 7]) {
+          await button('Zoom in').click();
+          await page.waitForFunction(z => document.querySelector('.atlas-level').textContent === z,
+            'Zoom ' + zoom + (zoom > 5 ? ' · enlarged' : ''));
+        }
+        assert.ok(await button('Zoom in').isDisabled());
+        await idle();
+        if (engine === chromium) assert.ok((await mapPixels(page)).night > 10_000);
+        await page.waitForFunction(() => window.calls.some(url => url.startsWith('map:black-marble-2016-baseline/5/')));
+        for (const key of await calls()) {
+          if (key === 'map:natural-earth-lines-labels.geojson') continue;
+          const tile = /^map:(?:blue-marble-baseline|black-marble-2016-baseline)\/([0-5])\/(0|[1-9]\d?)\/(0|[1-9]\d?)\.png$/.exec(key);
+          assert.ok(tile && +tile[2] < 2 ** tile[1] && +tile[3] < 2 ** tile[1], key);
+        }
+        await page.locator('#tab-queue').click();
+        assert.ok(await pane.isHidden());
+        await page.locator('#cards .card').first().waitFor();
+        await page.locator('#tab-map').click();
+        assert.equal(await button('Labels').getAttribute('aria-pressed'), 'false');
+        assert.equal(await button('Night').getAttribute('aria-pressed'), 'true');
+        assert.equal(await level.innerText(), 'Zoom 7 · enlarged');
+        await button('Zoom out').click();
+        await page.waitForFunction(() => document.querySelector('.atlas-level').textContent === 'Zoom 6 · enlarged');
+        await button('Day').click();
+        await button('Labels').click();
+        assert.equal(await button('Labels').getAttribute('aria-pressed'), 'true');
+        assert.equal(await button('Day').getAttribute('aria-pressed'), 'true');
+        assert.deepEqual(await page.evaluate(() => window.calls.filter(c => ['browser store', 'policy violation'].includes(c))), []);
+        await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+        assert.equal(await pane.locator('canvas').count(), 0);
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test('a missing label pack leaves Queue and the signed-out status intact', async () => {
+  const browser = await chromium.launch();
+  try {
+    await drive(browser, 'offline-map-missing', async page => {
+      await page.locator('#tab-map').click();
+      await page.locator('#offline-map[data-state="error"]').waitFor();
+      assert.match(await page.locator('.atlas-message').innerText(), /unavailable/);
+      assert.ok(await page.getByRole('button', { name: 'Labels', exact: true }).isDisabled());
+      await page.locator('#tab-queue').click();
+      await page.locator('#cards .card').first().waitFor();
+      assert.match(await page.locator('#status-banner').innerText(), /Signed out/);
     });
   } finally {
     await browser.close();

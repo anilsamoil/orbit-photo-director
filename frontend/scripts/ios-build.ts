@@ -5,6 +5,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { Window } from 'happy-dom';
 import type { UserConfig } from 'vite';
 
+import { baselineMembers } from '../src/host/catalogue';
+import { products } from '../src/host/ios-map';
 import { classifyRequest } from '../src/host/routes';
 import { indexIosBuild } from './ios-asset-index';
 
@@ -103,7 +105,25 @@ export function iosBuild(root: string): UserConfig {
       const data = readFileSync(join(src, 'iss-view', name + '.json'));
       return { bytes: data.length, sha256: sha(data) };
     });
+    // Only ship the three baseline products. Keep external links out of the offline credit.
+    const layers = baselineMembers();
+    const templates = Object.fromEntries(Object.entries(products).map(([key, id]) => {
+      const row = layers.find(layer => layer.id === id);
+      if (!row?.url || (key !== 'natural-earth-coastline' && (row.minzoom !== 0 || row.maxzoom !== 5))) {
+        throw new Error('Missing baseline map product');
+      }
+      return [key, row.url];
+    }));
+    const creditFor = (id: string) => layers.find(row => row.id === id)!.attribution.replace(/<[^>]+>/g, '');
+    const credit = creditFor(products['gibs-black-marble']) + '. ' +
+      creditFor(products['gibs-blue-marble']) + ' ' + creditFor(products['natural-earth-coastline']);
+    const vendor = realpathSync(join(root, 'node_modules/maplibre-gl/dist'));
+    const shared = join(vendor, 'maplibre-gl-shared.mjs');
+    const mapWorker = join(vendor, 'maplibre-gl-worker.mjs');
+    const mapModules = new Set([shared, join(vendor, 'maplibre-gl.mjs'), join(vendor, 'maplibre-gl.css'),
+      mapWorker + '?worker&url']);
     const modules = new Set([
+      'src/host/ios-map.ts', 'src/map/adapters/maplibre/offline.ts', 'src/ios-map.css', 'src/map/adapters/maplibre/worker-url.ts',
       'index.html', 'src/style.css', 'src/plan-extend/public.css', 'src/host/tile-layers.json',
       ...['ios', 'banner', 'countdown', 'geo', 'iss', 'iss-sgp4', 'live-readout', 'manifest', 'network-probe',
         'shell', 'topbar-pan', 'host/ios', 'host/facade', 'host/catalogue', 'iss-view/catalog-urls',
@@ -119,12 +139,20 @@ export function iosBuild(root: string): UserConfig {
     if (!paths.every(path => classifyRequest(path, 'GET', '/')?.class === 'plan')) throw new Error('Unknown plan path');
     return {
       root, publicDir, cacheDir: cache, envDir: stage,
-      define: { __IOS_PUBLIC__: JSON.stringify({ ...index, labels }) },
+      // Bind the iOS renderer here. The web composition root mounts browser-only features.
+      resolve: { alias: { 'virtual:opd-basemap': join(src, 'map/adapters/maplibre/offline.ts') } },
+      define: {
+        __IOS_PUBLIC__: JSON.stringify({ ...index, labels }),
+        __IOS_BASEMAP__: JSON.stringify({ templates, credit }),
+      },
       worker: { format: 'es', plugins: () => [{
         name: 'opd-ios-worker',
         generateBundle() {
+          const renderer = this.getModuleInfo(mapWorker)?.isEntry;
           for (const id of this.getModuleIds()) {
-            if (workerModules.has(relative(root, id)) || id.startsWith(propagation) || id.startsWith('\0vite/')) continue;
+            if (id.startsWith('\0vite/')) continue;
+            if (renderer ? id === mapWorker || id === shared
+              : workerModules.has(relative(root, id)) || id.startsWith(propagation)) continue;
             throw new Error('Unexpected public worker dependency');
           }
         },
@@ -137,7 +165,7 @@ export function iosBuild(root: string): UserConfig {
           else if (selectors.length !== rule.selectors.length) rule.selectors = selectors;
         },
       }] } },
-      build: { outDir, target: 'es2022', assetsInlineLimit: 0, modulePreload: false, sourcemap: false },
+      build: { outDir, target: 'es2022', cssCodeSplit: false, assetsInlineLimit: 0, modulePreload: false, sourcemap: false },
       plugins: [{
         name: 'opd-ios-shell',
         configResolved(config) {
@@ -149,6 +177,7 @@ export function iosBuild(root: string): UserConfig {
         transformIndexHtml: { order: 'pre', handler: publicShell },
         generateBundle() {
           for (const id of this.getModuleIds()) {
+            if (mapModules.has(id)) continue;
             if (modules.has(relative(root, id)) || id.startsWith(propagation) || id.startsWith('\0vite/')) continue;
             throw new Error('Unexpected public shell dependency');
           }

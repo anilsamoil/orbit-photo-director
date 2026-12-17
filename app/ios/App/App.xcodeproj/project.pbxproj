@@ -218,6 +218,7 @@
 			inputPaths = (
 				"$(SRCROOT)/../../scripts/copy-ios-web-resources.sh",
 				"$(SRCROOT)/App/$(SNAP_WEB_RESOURCE_INPUT)",
+				"$(SRCROOT)/$(INFOPLIST_FILE)",
 			);
 			name = "Copy web resources";
 			outputPaths = (

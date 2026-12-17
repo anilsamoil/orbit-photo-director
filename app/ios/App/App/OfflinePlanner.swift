@@ -19,7 +19,11 @@ final class OfflinePlanner: CAPBridgeViewController {
                 routes: Data(contentsOf: native.appendingPathComponent("routes.json"))
             )
             let planner = OfflinePlanner()
-            planner.session = PublicDocument(bundle)
+            let map = BundledMap(
+                directory: native.appendingPathComponent("maps"),
+                pins: Bundle.main.object(forInfoDictionaryKey: "SNAPMapSHA256") as? [String: String]
+            )
+            planner.session = PublicDocument(bundle, map: map)
             return planner
         } catch {
             let failure = UIViewController()
@@ -51,13 +55,15 @@ final class OfflinePlanner: CAPBridgeViewController {
 @MainActor
 private final class PublicDocument: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     private let bundle: PublicBundle
+    private let map: BundledMap?
     private weak var view: WKWebView?
     private var origin: URL?
     private var committed: WKNavigation?
     private var generation: String?
 
-    init(_ bundle: PublicBundle) {
+    init(_ bundle: PublicBundle, map: BundledMap?) {
         self.bundle = bundle
+        self.map = map
     }
 
     func install(on webView: WKWebView, origin: URL) {
@@ -67,6 +73,7 @@ private final class PublicDocument: NSObject, WKScriptMessageHandlerWithReply, W
         content.removeAllScriptMessageHandlers()
         content.removeAllUserScripts()
         content.addScriptMessageHandler(self, contentWorld: .page, name: "planner")
+        let mapMethod = map == nil ? "" : #"mapAsset: path => call("mapAsset", path),"#
         content.addUserScript(WKUserScript(source: """
             (() => {
               const ready = new Promise(accept => { window.__opdDocument = accept; });
@@ -75,6 +82,7 @@ private final class PublicDocument: NSObject, WKScriptMessageHandlerWithReply, W
               window.__opdIOS = Object.freeze({
                 startup: () => call("startup"),
                 snapshot: () => call("snapshot"),
+                \(mapMethod)
                 read: path => call("read", path)
               });
             })();
@@ -149,6 +157,17 @@ private final class PublicDocument: NSObject, WKScriptMessageHandlerWithReply, W
         default:
             if fields.count == 3, fields[1] == "read", let text = bundle.read(path: fields[2]) {
                 replyHandler(text, nil)
+            } else if fields.count == 3, fields[1] == "mapAsset", let map {
+                let frame = message.frameInfo
+                Task { @MainActor [weak self, weak view] in
+                    let result = await map.asset(path: fields[2])
+                    guard let self, let view, view === self.view, self.generation == generation,
+                          self.isShell(view.url), self.isMain(frame) else {
+                        return replyHandler(nil, "Inactive document")
+                    }
+                    guard let result else { return replyHandler(nil, "Unavailable in this document") }
+                    replyHandler(result, nil)
+                }
             } else {
                 replyHandler(nil, "Unavailable in this document")
             }
