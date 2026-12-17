@@ -1,0 +1,82 @@
+{
+  "scope": {
+    "bucket_ref": "ref-00000001",
+    "prefixes": [
+      "log/",
+      "profiles/"
+    ],
+    "sources": [
+      "log",
+      "target-1",
+      "target-2",
+      "direct"
+    ],
+    "cutoff": "2020-01-03T12:00:00Z"
+  },
+  "evidence_ref": "ref-00000002",
+  "pause_started": "2020-01-03T11:00:00Z",
+  "closed_at": "2020-01-03T11:05:00Z",
+  "last_possible_dispatch": "2020-01-03T11:04:00Z",
+  "all_ingress_paused": true,
+  "direct_writers_disabled": true,
+  "closure_ref": "ref-00000005",
+  "confirmation_ref": "ref-00000006",
+  "confirmed_at": "2020-01-03T13:00:00Z",
+  "evidence": {
+    "complete_through_closure": true,
+    "requests": [
+      {
+        "request": "ref-0000000a",
+        "source": "log",
+        "dispatched_at": "2020-01-03T08:00:00Z"
+      },
+      {
+        "request": "ref-0000000b",
+        "source": "target-1",
+        "dispatched_at": "2020-01-03T08:50:00Z"
+      },
+      {
+        "request": "ref-0000000c",
+        "source": "target-2",
+        "dispatched_at": "2020-01-03T10:30:00Z"
+      },
+      {
+        "request": "ref-0000000d",
+        "source": "direct",
+        "dispatched_at": "2020-01-03T11:03:00Z"
+      }
+    ],
+    "results": [
+      {
+        "request": "ref-0000000a",
+        "outcome": "committed",
+        "result_ref": "ref-0000001e",
+        "settled_at": "2020-01-03T12:00:00Z"
+      },
+      {
+        "request": "ref-0000000b",
+        "outcome": "permanently_rejected",
+        "result_ref": "ref-0000001f",
+        "settled_at": "2020-01-03T12:01:00Z"
+      },
+      {
+        "request": "ref-0000000c",
+        "outcome": "committed",
+        "result_ref": "ref-00000020",
+        "settled_at": "2020-01-03T12:02:00Z"
+      },
+      {
+        "request": "ref-0000000d",
+        "outcome": "permanently_rejected",
+        "result_ref": "ref-00000021",
+        "settled_at": "2020-01-03T12:03:00Z"
+      }
+    ],
+    "source_counts": {
+      "log": 1,
+      "target-1": 1,
+      "target-2": 1,
+      "direct": 1
+    }
+  }
+}
