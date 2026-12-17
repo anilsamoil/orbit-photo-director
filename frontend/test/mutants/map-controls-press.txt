@@ -1,0 +1,83 @@
+## Remove the Controls position hold during a banner change
+file: frontend/src/map-chrome.ts
+clean blob: 44171a89d9d1f3994c9c3558ae7278f490475200
+mutated blob: 55f57eef3fb6b18bf07410e05606ccf2e52e25ef
+test blob: 04b20cfa88f13759c42f25ff139572ec36e9cfbe (frontend/test/map-chrome-startup.test.ts)
+command: cd frontend && bun run test test/map-chrome-startup.test.ts -t 1280 --maxWorkers=1 --minWorkers=1
+red test: supported safe-area startup Chrome > settles and accepts native Controls clicks at 1280×800 T+0/B+0/L+0/R+0
+assertion: frontend/test/map-chrome-startup.test.ts:304 expect(await toggle.getAttribute('data-press-delta')).toBe('0');
+error: expected '-88' to be '0'
+red test: supported safe-area startup WebKit > settles and accepts native Controls clicks at 1280×800 T+0/B+0/L+0/R+0
+assertion: frontend/test/map-chrome-startup.test.ts:304 expect(await toggle.getAttribute('data-press-delta')).toBe('0');
+error: expected '-88' to be '0'
+red: exit 1, 2 failed, 10 unselected
+green after restore: exit 0, 2 passed, 10 unselected
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 44171a89d9d1f3994c9c3558ae7278f490475200..55f57eef3fb6b18bf07410e05606ccf2e52e25ef 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -188,7 +188,7 @@ let syncing = false;
+ let staleSkips = 0;
+ let syncQueued = false;
+ let chromeLive = false;
+-let togglePress: { pointerId: number; button: HTMLElement; bottom: string; priority: string } | null = null;
++let heldPointerId: number | null = null;
+ let syncHeld = false;
+ const writtenPx = new Map<string, number>();
+ 
+@@ -286,28 +286,22 @@ function scheduleSync(): void {
+ }
+ 
+ function holdToggleSync(event: PointerEvent): void {
+-  if (togglePress || event.button !== 0 || !(event.target instanceof Element)) return;
+-  const button = event.target.closest<HTMLElement>('#map-chrome-toggle');
+-  if (!button) return;
+-  // The footer's :has(.banner-actions) rule can move Controls even while
+-  // JavaScript layout is paused. Keep the hit target still during the press.
+-  const { style } = button;
+-  togglePress = { pointerId: event.pointerId, button, bottom: style.bottom, priority: style.getPropertyPriority('bottom') };
+-  style.bottom = getComputedStyle(button).bottom;
++  if (heldPointerId !== null || event.button !== 0) return;
++  const target = event.target;
++  if (!(target instanceof Element) || !target.closest('#map-chrome-toggle')) return;
++  heldPointerId = event.pointerId;
+ }
+ 
+ function releaseHeldPointer(): void {
+-  if (!togglePress) return;
+-  const { button, bottom, priority } = togglePress;
+-  togglePress = null;
+-  button.style.setProperty('bottom', bottom, priority);
++  if (heldPointerId === null) return;
++  heldPointerId = null;
+   if (!syncHeld) return;
+   syncHeld = false;
+   scheduleSync();
+ }
+ 
+ function releaseToggleSync(event: PointerEvent): void {
+-  if (event.pointerId !== togglePress?.pointerId) return;
++  if (heldPointerId === null || event.pointerId !== heldPointerId) return;
+   if (event.type === 'pointerup' && event.buttons !== 0) return;
+   releaseHeldPointer();
+ }
+@@ -362,7 +356,7 @@ function syncFooterClearance(pane: HTMLElement): void {
+ 
+ export function syncMapChrome(): void {
+   if (!chromeLive || mute) return;
+-  if (togglePress) {
++  if (heldPointerId !== null) {
+     syncHeld = true;
+     return;
+   }
+@@ -624,8 +618,8 @@ export function bindMapChrome(): () => void {
+     document.removeEventListener('pointercancel', releaseToggleSync, true);
+     document.removeEventListener('lostpointercapture', releaseToggleSync, true);
+     window.removeEventListener('blur', releaseToggleOnBlur);
++    heldPointerId = null;
+     syncHeld = false;
+-    releaseHeldPointer();
+     publish(0);
+   };
+   const onShow = (event: PageTransitionEvent): void => {
