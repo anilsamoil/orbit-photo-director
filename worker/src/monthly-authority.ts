@@ -1,5 +1,8 @@
-import type { MonthlyLog } from './monthly-log';
+import {
+  derivedFrom, requiresSource, survivorPrefix, type BoundLog, type SourceResolver, type Survivor,
+} from './monthly-lineage';
 import { MonthlySettlement, type MonthlyUploads, type monthlyStore } from './monthly-settlement';
+import { nextSourceExpiry, sourceProfiles, sweepSources } from './monthly-sources';
 import { isValidProfileName } from './shared';
 
 type Store = ReturnType<typeof monthlyStore>;
@@ -23,6 +26,7 @@ export interface MonthlyAccess {
   active(account: string): boolean;
   canWrite(actor: string, profileGeneration: string): boolean;
   targetsClean(profileGeneration: string, revision: string): boolean;
+  resolveSource?: SourceResolver;
 }
 
 const profiles = 'monthly:authority:profile:';
@@ -33,19 +37,25 @@ const history = (generation: string, revision: string) =>
 // Internal to one realm. A settled job covers only these monthly records.
 export class MonthlyAuthority {
   private readonly writer: MonthlySettlement;
+  private readonly resolveSource?: SourceResolver;
 
   constructor(
     private readonly store: Store,
     uploads: MonthlyUploads,
     private readonly access: MonthlyAccess,
+    private readonly now = Date.now,
   ) {
-    this.writer = new MonthlySettlement(store, uploads, (scope, origin) => {
-      const profile = this.profile(scope.profileGeneration);
-      return !!profile && profile.holds.length === 0 && profile.name === scope.profile
-        && profile.revision === scope.currentRevision
-        && [scope.actorGeneration, profile.owner, origin].every(id => access.active(id) === true)
-        && access.canWrite(scope.actorGeneration, profile.generation) === true;
-    });
+    this.resolveSource = access.resolveSource?.bind(access);
+    this.writer = new MonthlySettlement(store, uploads, (scope, origin) => this.admitted(scope, origin),
+      this.resolveSource);
+  }
+
+  private admitted(scope: Scope, origin: string) {
+    const profile = this.profile(scope.profileGeneration);
+    return !!profile && profile.holds.length === 0 && profile.name === scope.profile
+      && profile.revision === scope.currentRevision
+      && [scope.actorGeneration, profile.owner, origin].every(id => this.access.active(id) === true)
+      && this.access.canWrite(scope.actorGeneration, profile.generation) === true;
   }
 
   private profile(generation: string) {
@@ -58,6 +68,7 @@ export class MonthlyAuthority {
         || this.profile(generation) !== undefined || this.store.get(jobs + owner)
         || this.access.active(owner) !== true) throw new Error('invalid or retired profile');
       const revision = crypto.randomUUID();
+      if (this.resolveSource) this.store.put(requiresSource(generation), true);
       this.store.put<Profile>(profiles + generation, { generation, owner, name, revision, holds: [] });
       return revision;
     });
@@ -70,7 +81,32 @@ export class MonthlyAuthority {
   }
 
   submit(...args: Parameters<MonthlySettlement['submit']>) {
+    if (!this.resolveSource) {
+      const { payload } = args[1];
+      if ((payload.action !== undefined && typeof payload.action !== 'string')
+        || Object.keys(payload).some(k => k !== 'action' && k !== 'dedupe_key')) {
+        return Promise.resolve('closed' as const);
+      }
+    }
     return this.writer.submit(...args);
+  }
+
+  rateableShoots(scope: Scope) { return this.writer.rateableShoots(scope); }
+
+  shootReference(...args: Parameters<MonthlySettlement['shootReference']>) {
+    return this.writer.shootReference(...args);
+  }
+
+  survivors(scope: Scope) {
+    if (this.job(scope.actorGeneration) || !this.admitted(scope, scope.actorGeneration)) return undefined;
+    return this.store.list<Survivor>(survivorPrefix)
+      .filter(row => row.profileGeneration === scope.profileGeneration)
+      .map(row => {
+        const { id, action, receivedAt } = row;
+        return action === 'rate'
+          ? { id, action, receivedAt, rating: row.rating, observed_obstruction: row.observed_obstruction }
+          : { id, action, receivedAt };
+      });
   }
 
   // Called with the authenticated deletion decision for the actor's own profile.
@@ -81,17 +117,26 @@ export class MonthlyAuthority {
       if (!home || home.owner !== actor || home.revision !== scope.currentRevision
         || home.name !== scope.profile || this.store.get(jobs + actor)) return false;
 
-      const ids = new Set(this.writer.retire('actor', actor));
-      const affected = new Set<string>();
+      const ids = new Set(this.writer.retire('actor', actor, 'authority'));
+      const affected = sourceProfiles(this.store, actor);
       for (const id of ids) {
-        const log = this.store.get<{ log: MonthlyLog }>('monthly:record:' + id)?.log;
-        if (!log || log.actorGeneration !== actor || this.profile(log.profileGeneration) === undefined) {
+        const log = this.store.get<{ log: BoundLog }>('monthly:record:' + id)?.log;
+        if (!log || (log.actorGeneration !== actor && !derivedFrom(log, actor))
+          || this.profile(log.profileGeneration) === undefined) {
           throw new Error('missing canonical provenance');
         }
         affected.add(log.profileGeneration);
       }
 
-      const now = Date.now();
+      for (const row of this.store.list<Survivor>(survivorPrefix)) {
+        const profile = this.profile(row.profileGeneration);
+        if (!profile) throw new Error('missing survivor profile');
+        if (profile.owner !== actor && row.actorGeneration !== actor) continue;
+        affected.add(row.profileGeneration);
+        this.store.delete(survivorPrefix + row.id);
+      }
+
+      const now = this.now();
       const shared: string[] = [];
       for (const profile of this.store.list<Profile | null>(profiles)) {
         if (!profile) continue;
@@ -99,7 +144,8 @@ export class MonthlyAuthority {
         if (owner !== actor && !affected.has(generation)) continue;
         this.store.put(history(generation, revision), now);
         if (owner === actor) {
-          for (const id of this.writer.retire('profile', generation)) ids.add(id);
+          for (const id of this.writer.retire('profile', generation, 'authority')) ids.add(id);
+          this.store.delete(requiresSource(generation));
           this.store.put(profiles + generation, null);
         } else {
           shared.push(generation);
@@ -139,16 +185,29 @@ export class MonthlyAuthority {
 
   async resume(actor: string): Promise<boolean> {
     const job = this.job(actor);
-    await this.store.sync();
+    await sweepSources(this.store, this.now());
     if (!job || job === 'settled') return job === 'settled';
+    return this.finish(job);
+  }
+
+  // Snapshot jobs first. A retirement during the sweep must await its own cleanup.
+  async recover() {
+    const jobs = this.activeJobs();
+    await sweepSources(this.store, this.now());
+    for (const job of jobs) await this.finish(job);
+    return { pending: this.pending(), nextSourceExpiry: nextSourceExpiry(this.store) };
+  }
+
+  private async finish(job: Job) {
+    const { actor } = job;
     for (const id of job.removing) {
-      if (await this.writer.purge(id)) this.advance(id, 'removing');
+      if (await this.writer.purge(id, 'authority')) this.advance(id, 'removing');
     }
     const progress = this.job(actor);
     await this.store.sync();
     if (!progress || progress === 'settled') return progress === 'settled';
     for (const id of progress.confirmed) {
-      await this.writer.acknowledgePurge(id);
+      await this.writer.acknowledgePurge(id, 'authority');
       this.advance(id, 'confirmed');
     }
 
