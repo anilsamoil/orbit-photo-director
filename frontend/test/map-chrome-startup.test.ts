@@ -281,6 +281,32 @@ for (const engine of [
       expect(idle.writes, JSON.stringify(evidence)).toEqual({ class: 0, style: 0 });
       expect(idle.after.geometry).toEqual(idle.before.geometry);
       expect(idle.events.filter((event) => event.type === 'click').every((event) => event.trusted)).toBe(true);
+      if (width === 1280 && height === 800) {
+        // The live countdown can replace the recovery footer between down and up.
+        // Flip the CSS selector in either timer phase, without adding a hit target.
+        const toggle = page.locator('#map-chrome-toggle');
+        await toggle.evaluate((button) => {
+          button.addEventListener('pointerdown', () => {
+            const banner = document.getElementById('status-banner')!;
+            const actions = banner.querySelector('.banner-actions');
+            const before = button.getBoundingClientRect().top;
+            if (actions) actions.remove();
+            else {
+              const marker = document.createElement('span');
+              marker.hidden = true;
+              marker.className = 'banner-actions';
+              banner.append(marker);
+            }
+            button.setAttribute('data-press-delta', String(button.getBoundingClientRect().top - before));
+          }, { once: true });
+        });
+        await toggle.click();
+        expect(await toggle.getAttribute('data-press-delta')).toBe('0');
+        const click = await page.evaluate(() => (window as unknown as TestWindow).__shortEvents.filter((event) => event.type === 'click').at(-1));
+        expect(click).toMatchObject({ trusted: true, control: 'map-chrome-toggle', expanded: 'true' });
+        expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(await toggle.evaluate((button) => (button as HTMLElement).style.bottom)).toBe('');
+      }
     } finally { await browser.close(); }
   }, process.env.CI ? 75_000 : 45_000);
 });

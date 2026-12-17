@@ -188,7 +188,7 @@ let syncing = false;
 let staleSkips = 0;
 let syncQueued = false;
 let chromeLive = false;
-let heldPointerId: number | null = null;
+let togglePress: { pointerId: number; button: HTMLElement; bottom: string; priority: string } | null = null;
 let syncHeld = false;
 const writtenPx = new Map<string, number>();
 
@@ -286,22 +286,28 @@ function scheduleSync(): void {
 }
 
 function holdToggleSync(event: PointerEvent): void {
-  if (heldPointerId !== null || event.button !== 0) return;
-  const target = event.target;
-  if (!(target instanceof Element) || !target.closest('#map-chrome-toggle')) return;
-  heldPointerId = event.pointerId;
+  if (togglePress || event.button !== 0 || !(event.target instanceof Element)) return;
+  const button = event.target.closest<HTMLElement>('#map-chrome-toggle');
+  if (!button) return;
+  // The footer's :has(.banner-actions) rule can move Controls even while
+  // JavaScript layout is paused. Keep the hit target still during the press.
+  const { style } = button;
+  togglePress = { pointerId: event.pointerId, button, bottom: style.bottom, priority: style.getPropertyPriority('bottom') };
+  style.bottom = getComputedStyle(button).bottom;
 }
 
 function releaseHeldPointer(): void {
-  if (heldPointerId === null) return;
-  heldPointerId = null;
+  if (!togglePress) return;
+  const { button, bottom, priority } = togglePress;
+  togglePress = null;
+  button.style.setProperty('bottom', bottom, priority);
   if (!syncHeld) return;
   syncHeld = false;
   scheduleSync();
 }
 
 function releaseToggleSync(event: PointerEvent): void {
-  if (heldPointerId === null || event.pointerId !== heldPointerId) return;
+  if (event.pointerId !== togglePress?.pointerId) return;
   if (event.type === 'pointerup' && event.buttons !== 0) return;
   releaseHeldPointer();
 }
@@ -356,7 +362,7 @@ function syncFooterClearance(pane: HTMLElement): void {
 
 export function syncMapChrome(): void {
   if (!chromeLive || mute) return;
-  if (heldPointerId !== null) {
+  if (togglePress) {
     syncHeld = true;
     return;
   }
@@ -618,8 +624,8 @@ export function bindMapChrome(): () => void {
     document.removeEventListener('pointercancel', releaseToggleSync, true);
     document.removeEventListener('lostpointercapture', releaseToggleSync, true);
     window.removeEventListener('blur', releaseToggleOnBlur);
-    heldPointerId = null;
     syncHeld = false;
+    releaseHeldPointer();
     publish(0);
   };
   const onShow = (event: PageTransitionEvent): void => {

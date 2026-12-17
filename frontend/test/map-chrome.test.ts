@@ -116,6 +116,35 @@ describe('map chrome pointer hold', () => {
     stop = undefined;
   });
 
+  it.each(['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'pagehide', 'dispose'])(
+    'returns the button to stylesheet positioning after %s', (end) => {
+      const button = mount();
+      const sheet = document.createElement('style');
+      sheet.textContent = '#map-chrome-toggle { position: absolute; bottom: 124px; }';
+      document.body.append(sheet);
+      stop = bindMapChrome();
+      point(button, 'pointerdown', { button: 0, buttons: 1, pointerId: 4 });
+      expect(button.style.bottom).toBe('124px');
+      point(button, 'pointerup', { button: 0, buttons: 0, pointerId: 9 });
+      point(button, 'pointerup', { button: 0, buttons: 2, pointerId: 4 });
+      expect(button.style.bottom).toBe('124px');
+      if (end === 'dispose') stop();
+      else if (end === 'blur' || end === 'pagehide') window.dispatchEvent(new Event(end));
+      else point(button, end, { button: 0, buttons: 0, pointerId: 4 });
+      expect(button.style.bottom).toBe('');
+    },
+  );
+
+  it('restores an inline placement and its priority after a cancelled press', () => {
+    const button = mount();
+    button.style.setProperty('bottom', '10px', 'important');
+    stop = bindMapChrome();
+    point(button, 'pointerdown', { button: 0, buttons: 1 });
+    point(button, 'pointercancel', { button: 0, buttons: 0 });
+    expect(button.style.bottom).toBe('10px');
+    expect(button.style.getPropertyPriority('bottom')).toBe('important');
+  });
+
   it('restores the corner lift after a left and right chord without another click', async () => {
     const button = mount();
     stop = bindMapChrome();
