@@ -1,0 +1,36 @@
+{
+  "sources": {
+    "black-marble-2016-baseline": {
+      "path": "black-marble-2016-baseline.png",
+      "product": "black-marble-2016",
+      "projection": "equirectangular",
+      "retrieved": "2026-12-16",
+      "sha256": "ea89f0889c947e6e26990e7db24e6c3467c8d620928b94d66b3b6d4028e714f7",
+      "url": "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/"
+    },
+    "blue-marble-baseline": {
+      "path": "blue-marble-baseline.png",
+      "product": "blue-marble-next-generation-2004-07",
+      "projection": "equirectangular",
+      "retrieved": "2026-12-16",
+      "sha256": "4c67d687b268d9c7064cdea4428a6181792302609f7b0061ed180c7cb9f6c767",
+      "url": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/"
+    },
+    "natural-earth-lines-labels": {
+      "path": "natural-earth-110m.geojson",
+      "projection": "geojson",
+      "retrieved": "2026-12-16",
+      "sha256": "c14202f6e1df52fc7d590aa16f81c051a5a39776db6f6b13f8ce1b8e9e1c4425",
+      "url": "https://www.naturalearthdata.com/downloads/"
+    }
+  },
+  "toolchain": {
+    "jpeg": "6.2",
+    "pillow": "13.0.0",
+    "png": "1.3.1.zlib-ng",
+    "python": "3.13.12",
+    "sqlite": "3.50.4",
+    "tiff": "4.7.2",
+    "zip": "1.2.12"
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "assets": [
+    {
+      "attribution": "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS). Blue Marble Next Generation courtesy of NASA.",
+      "bytes": 49577984,
+      "id": "blue-marble-baseline",
+      "license": "NASA ESDIS Data Use Guidance, CC0 for unmarked NASA-led mission data; reproduction and distribution permitted; no implied NASA endorsement",
+      "name": "blue-marble-baseline",
+      "path": "blue-marble-baseline.mbtiles",
+      "pixel_sha256": "a3e9472c3f4c1b6ffdb6699ece7d18c96b534f2fe50b88d0fd09ada762b0b88a",
+      "projection": "equirectangular",
+      "retrieved": "2026-12-03",
+      "role": "raster",
+      "sha256": "58666a327c62f57b061d9479dbc3580f688f1dedde619ac662481ae55bf87c46",
+      "source": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/",
+      "source_path": "blue-marble-baseline.png",
+      "source_retrieved": "2026-12-16",
+      "source_sha256": "4c67d687b268d9c7064cdea4428a6181792302609f7b0061ed180c7cb9f6c767",
+      "terms_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance"
+    },
+    {
+      "attribution": "Night lights: <a href=\"https://earthdata.nasa.gov\">NASA GIBS VIIRS Black Marble</a> (static 2016). We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS).",
+      "bytes": 39895040,
+      "id": "black-marble-2016-baseline",
+      "license": "NASA ESDIS Data Use Guidance, CC0 for unmarked NASA-led mission data; reproduction and distribution permitted; no implied NASA endorsement",
+      "name": "black-marble-2016-baseline",
+      "path": "black-marble-2016-baseline.mbtiles",
+      "pixel_sha256": "a966b3b6e25fa20fb73169537a2e6237d50b7288f786868876895c1f20319bd0",
+      "projection": "equirectangular",
+      "retrieved": "2026-12-03",
+      "role": "raster",
+      "sha256": "c17b1fc76bce9e229ea06c8f619786c560d3a79768809e7f648f10830675c08c",
+      "source": "https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/",
+      "source_path": "black-marble-2016-baseline.png",
+      "source_retrieved": "2026-12-16",
+      "source_sha256": "ea89f0889c947e6e26990e7db24e6c3467c8d620928b94d66b3b6d4028e714f7",
+      "terms_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance"
+    },
+    {
+      "attribution": "Coastlines: <a href=\"https://www.naturalearthdata.com/\">Natural Earth</a>. Made with Natural Earth.",
+      "bytes": 1217778,
+      "id": "natural-earth-lines-labels",
+      "license": "Public domain (Natural Earth Terms of Use). Credit is optional but W-40 and W-42 require visible attribution in the pack.",
+      "name": "natural-earth-lines-labels",
+      "path": "natural-earth-lines-labels.geojson",
+      "projection": "geojson",
+      "retrieved": "2026-12-03",
+      "role": "vector",
+      "sha256": "5286237741a1be6bab0156cc53c312111109ea4403724cc77ce46840e5c2d903",
+      "source": "https://www.naturalearthdata.com/downloads/",
+      "source_path": "natural-earth-110m.geojson",
+      "source_retrieved": "2026-12-16",
+      "source_sha256": "c14202f6e1df52fc7d590aa16f81c051a5a39776db6f6b13f8ce1b8e9e1c4425",
+      "terms_url": "https://www.naturalearthdata.com/about/terms-of-use/"
+    }
+  ],
+  "grid": "xyz",
+  "pack": "baseline",
+  "row_order": "tms",
+  "schema": 1,
+  "sizes": {
+    "asset_bytes": 90690802,
+    "estimated_zip_bytes": 87952192
+  },
+  "tile_px": 256,
+  "toolchain": {
+    "jpeg": "6.2",
+    "pillow": "13.0.0",
+    "png": "1.3.1.zlib-ng",
+    "python": "3.13.12",
+    "sqlite": "3.50.4",
+    "tiff": "4.7.2",
+    "zip": "1.2.12"
+  },
+  "zoom": {
+    "max": 5,
+    "min": 0
+  }
+}

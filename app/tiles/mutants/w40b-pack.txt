@@ -1,0 +1,505 @@
+W-40(b) offline builder. Apply one patch at a time from the repository root. Each patch begins at diff --git and ends immediately before the next ## heading or EOF. Use the project Python environment with pytest. All hashes are Git blobs. Fixtures contain synthetic pixels and labels only.
+
+## 1 Reverse the paired row convention in both write and readback
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: 9a934730cee366295bf3a40b8a68657d3163b4a0
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_raw_tms_orientation_and_mercator_pixels
+red test: tests/test_baseline_build.py::test_raw_tms_orientation_and_mercator_pixels
+assertion: tests/test_baseline_build.py:116 assert north[0] < 40 and south[0] > 210
+failure: assert (222 < 40)
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..9a934730cee366295bf3a40b8a68657d3163b4a0 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -18,3 +18,3 @@
+ def tms_row(z: int, y: int) -> int:
+-    return (1 << z) - 1 - y
++    return y
+ 
+## 2 Treat zoom zero as a linear latitude map
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: 2fa0ebe42ca5b3c094e113c79799e7f25e485e84
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_raw_tms_orientation_and_mercator_pixels
+red test: tests/test_baseline_build.py::test_raw_tms_orientation_and_mercator_pixels
+assertion: tests/test_baseline_build.py:123 assert red == pytest.approx((90 - latitude) * 256 / 180, abs=2)
+failure: assert 227 == 241.77777777777777 ± 2
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..2fa0ebe42ca5b3c094e113c79799e7f25e485e84 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -27,3 +27,3 @@
+         latitude = math.atan(math.sinh(math.pi * (1 - 2 * v)))
+-        return source.height * (0.5 - latitude / math.pi)
++        return source.height * (v if side == TILE_PX else 0.5 - latitude / math.pi)
+ 
+## 3 Accept a square input as already reprojected
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: e330eadfd540e479fb341dd9b14dfbe2b60a9102
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_rejects_square_equirectangular_input
+red test: tests/test_baseline_build.py::test_rejects_square_equirectangular_input
+assertion: tests/test_baseline_build.py:180 with pytest.raises(PackError, match="invalid-projection"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..e330eadfd540e479fb341dd9b14dfbe2b60a9102 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -106,3 +106,3 @@
+     with Image.open(source, formats=["JPEG", "PNG", "TIFF"]) as image:
+-        if image.width != 2 * image.height or image.getexif().get(274, 1) != 1:
++        if image.getexif().get(274, 1) != 1:
+             raise PackError("invalid-projection")
+## 4 Permit a substituted tile with the expected dimensions
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: f8db1141000b1742f885b1c1b5b23925abdb2d61
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+red test: tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+assertion: tests/test_baseline_build.py:207 with pytest.raises(PackError, match="tile-mismatch"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..f8db1141000b1742f885b1c1b5b23925abdb2d61 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -76,3 +76,3 @@
+             digest = pending.pop((z, x, tms_row(z, row)), None)
+-            if digest != hashlib.sha256(payload).digest():
++            if digest is None:
+                 raise PackError("tile-mismatch")
+## 5 Skip the decoded tile dimensions
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: 867a7060f0ad1e34996b5def44b95932d1ebc94d
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+red test: tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+assertion: tests/test_baseline_build.py:212 with pytest.raises(PackError, match="invalid-tile-size"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..867a7060f0ad1e34996b5def44b95932d1ebc94d 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -79,3 +79,3 @@
+             with Image.open(io.BytesIO(payload), formats=["PNG"]) as image:
+-                if image.size != (TILE_PX, TILE_PX):
++                if image.width > TILE_PX:
+                     raise PackError("invalid-tile-size")
+## 6 Allow a missing tile at the end of the stored inventory
+file: app/tiles/raster.py
+clean blob: 94d4f065af291357d873bc8121f4c45d0071bdf7
+mutated blob: 7c89a816af3822c889550fe11b85554565f4fedf
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+red test: tests/test_baseline_build.py::test_every_tile_must_survive_insertion_and_decode_at_256_pixels
+assertion: tests/test_baseline_build.py:220 with pytest.raises(PackError, match="missing-tile"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/raster.py b/app/tiles/raster.py
+index 94d4f065af291357d873bc8121f4c45d0071bdf7..7c89a816af3822c889550fe11b85554565f4fedf 100644
+--- a/app/tiles/raster.py
++++ b/app/tiles/raster.py
+@@ -82,3 +82,3 @@
+                 pixels.update(image.convert("RGB").tobytes())
+-    if pending:
++    if len(pending) > 1:
+         raise PackError("missing-tile")
+## 7 Accept one well formed member in malformed multipart geometry
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: 4851b8e2ba801faf12b649a14b31a01e3a38822c
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+red test: tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+assertion: tests/test_baseline_build.py:231 with pytest.raises(PackError, match="invalid-geometry"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..4851b8e2ba801faf12b649a14b31a01e3a38822c 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -68,3 +68,3 @@
+             and coords
+-            and all(map(_line, coords))
++            and any(map(_line, coords))
+         ):
+## 8 Ignore a missing Feature type
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: a24402ea65f6c43556c1774d9af735ac5ab8732e
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+red test: tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+assertion: tests/test_baseline_build.py:238 with pytest.raises(PackError, match="invalid-feature"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..a24402ea65f6c43556c1774d9af735ac5ab8732e 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -49,3 +49,3 @@
+     for feature in features:
+-        if not isinstance(feature, dict) or feature.get("type") != "Feature":
++        if not isinstance(feature, dict):
+             raise PackError("invalid-feature")
+## 9 Accept named label points outside the latitude range
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: 813eed7d614a654fbba20b169ad9697b7f86056c
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+red test: tests/test_baseline_build.py::test_lines_labels_and_each_multipart_sibling_must_be_valid
+assertion: tests/test_baseline_build.py:243 with pytest.raises(PackError, match="invalid-label"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..813eed7d614a654fbba20b169ad9697b7f86056c 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -19,3 +19,3 @@
+         and -180 <= value[0] <= 180
+-        and -90 <= value[1] <= 90
++        and -180 <= value[1] <= 180
+     )
+## 10 Permit an unmatched label image
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: 88b98b70342540c35583a009eee293786ae76f1f
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_requires_real_matching_offline_label_images
+red test: tests/test_baseline_build.py::test_requires_real_matching_offline_label_images
+assertion: tests/test_baseline_build.py:253 with pytest.raises(PackError, match="missing-vector-resource"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..88b98b70342540c35583a009eee293786ae76f1f 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -74,3 +74,3 @@
+     images = data.get("label_images")
+-    if not has_lines or not labels or not isinstance(images, dict) or labels != images.keys():
++    if not has_lines or not labels or not isinstance(images, dict) or len(labels) != len(images):
+         raise PackError("missing-vector-resource")
+## 11 Accept a fully transparent label
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: 629684d30b6ea1bebf454eadc42d29962b74d54c
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_requires_real_matching_offline_label_images
+red test: tests/test_baseline_build.py::test_requires_real_matching_offline_label_images
+assertion: tests/test_baseline_build.py:259 with pytest.raises(PackError, match="invalid-label-image"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..629684d30b6ea1bebf454eadc42d29962b74d54c 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -33,3 +33,3 @@
+         with Image.open(io.BytesIO(data), formats=["PNG"]) as image:
+-            if image.mode != "RGBA" or image.n_frames != 1 or not image.getbbox():
++            if image.mode != "RGBA" or image.n_frames != 1:
+                 raise PackError("invalid-label-image")
+## 12 Allow tile server URLs in place of reviewed image products
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 23ba5dd03915f1c07279a696252e8383b29203a7
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+red test: tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+assertion: tests/test_baseline_build.py:280 with pytest.raises(PackError, match=error):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..23ba5dd03915f1c07279a696252e8383b29203a7 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -108,3 +108,2 @@
+             or "{" in url.path
+-            or "/wmts/" in url.path.lower()
+         ):
+## 13 Disregard the pinned input projection
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 3f5b2f3b88261c423a28606867c14bec9ec633b7
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+red test: tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+assertion: tests/test_baseline_build.py:280 with pytest.raises(PackError, match=error):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..3f5b2f3b88261c423a28606867c14bec9ec633b7 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -94,3 +94,3 @@
+             raise PackError("unpinned-source")
+-        if record["projection"] != ("geojson" if key == VECTOR else "equirectangular"):
++        if not record["projection"]:
+             raise PackError("invalid-projection")
+## 14 Accept an unreviewed encoder toolchain
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 74d6f8ed3372c30b7b671cead5462c09d87d1fdd
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+red test: tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+assertion: tests/test_baseline_build.py:283 with pytest.raises(PackError, match="toolchain-mismatch"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..74d6f8ed3372c30b7b671cead5462c09d87d1fdd 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -75,3 +75,3 @@
+     document = json.loads(pins.read_text(encoding="utf-8"))
+-    if not isinstance(document, dict) or document.get("toolchain") != toolchain():
++    if not isinstance(document, dict):
+         raise PackError("toolchain-mismatch")
+## 15 Permit an output filename as an input through a case alias
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 2d89d238c1ba91540175ce42cc1c49514c2021bf
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+red test: tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+assertion: tests/test_baseline_build.py:280 with pytest.raises(PackError, match=error):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..2d89d238c1ba91540175ce42cc1c49514c2021bf 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -88,3 +88,3 @@
+             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", filename)
+-            or filename.lower() in reserved
++            or filename in reserved
+         ):
+## 16 Ignore a changed source digest
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 78e85132c7870190056c5fc9da10fc720cd22b57
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+red test: tests/test_baseline_build.py::test_pins_are_independent_flat_distinct_and_tied_to_a_projection
+assertion: tests/test_baseline_build.py:287 with pytest.raises(PackError, match="source-mismatch"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..78e85132c7870190056c5fc9da10fc720cd22b57 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -128,3 +128,3 @@
+     shutil.copyfile(source, copy)
+-    if _sha(copy) != record["sha256"]:
++    if not record["sha256"]:
+         raise PackError("source-mismatch")
+## 17 Permit redirects through a symlinked source
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 267081dfdc0573f4ce18319ebd6a6fd0767f6edd
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_rejects_zoom_outside_baseline_and_linked_inputs
+red test: tests/test_baseline_build.py::test_rejects_zoom_outside_baseline_and_linked_inputs
+assertion: tests/test_baseline_build.py:192 with pytest.raises(PackError, match="missing-or-linked-source"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..267081dfdc0573f4ce18319ebd6a6fd0767f6edd 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -124,3 +124,3 @@
+     source = root / record["path"]
+-    if _through_symlink(source) or not source.is_file():
++    if not source.is_file():
+         raise PackError("missing-or-linked-source")
+## 18 Accept an Esri URL on a NASA product ID
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 582f1a54867258285497e2240b0761fb48e1b7d0
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_unknown_or_restricted_products_never_enter_the_baseline
+red test: tests/test_baseline_build.py::test_unknown_or_restricted_products_never_enter_the_baseline
+assertion: tests/test_baseline_build.py:303 with pytest.raises(PackError, match="baseline"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..582f1a54867258285497e2240b0761fb48e1b7d0 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -66,3 +66,3 @@
+             template = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best" + PRODUCTS[layer.id]
+-            if layer.maxzoom != BASELINE_ZOOM_MAX or layer.url != template:
++            if layer.maxzoom != BASELINE_ZOOM_MAX:
+                 raise PackError("invalid-baseline-product")
+## 19 Count the build lock in downloadable asset bytes
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: fd1723238d585a8bce5e1f38694ac4aed72efc9e
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_download_estimate_excludes_copied_sources_and_lock
+red test: tests/test_baseline_build.py::test_download_estimate_excludes_copied_sources_and_lock
+assertion: tests/test_baseline_build.py:331 assert sizes["asset_bytes"] == 12
+failure: assert 20 == 12
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..fd1723238d585a8bce5e1f38694ac4aed72efc9e 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -171,3 +171,3 @@
+     """Only outputs ship. Measure actual payload and an illustrative ZIP, excluding build inputs."""
+-    payload = 0
++    payload = (root / LOCK).stat().st_size
+     with tempfile.TemporaryFile() as stream:
+## 20 Lose the full GIBS acknowledgement on the night product
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: d0ce703283ecdf7dbe07431b635d13e3c20a2938
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+red test: tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+assertion: tests/test_baseline_build.py:146 assert "Global Imagery Browse Services (GIBS)" in metadata["attribution"]
+failure: assert 'Global Imagery Browse Services (GIBS)' in 'Night lights: <a href="https://earthdata.nasa.gov">NASA GIBS VIIRS Black Marble</a> (static 2016).'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..d0ce703283ecdf7dbe07431b635d13e3c20a2938 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -142,3 +142,3 @@
+     if layer.id == NIGHT:
+-        attribution += ". " + acknowledgement
++        attribution += "."
+     credits = {
+## 21 Swap distinct day and night pixels while retaining both source records
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: cd548481fa5f2f082ce8c6f149b02c87a43f64ab
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+red test: tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+assertion: tests/test_baseline_build.py:143 assert r < 15 and g > 230 and b == channel
+failure: assert (7 < 15 and 235 > 230 and 224 == 32)
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..cd548481fa5f2f082ce8c6f149b02c87a43f64ab 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -157,3 +157,3 @@
+     else:
+-        credits["pixel_sha256"] = write_raster(source, output, credits)
++        credits["pixel_sha256"] = write_raster(stage / ((DAY if layer.id == NIGHT else NIGHT) + ".png"), output, credits)
+     return {
+## 22 Remove the embedded Natural Earth attribution
+file: app/tiles/vectors.py
+clean blob: 0f2b308f0e4ea0ba314de85496c0db39f392fbe3
+mutated blob: 77e5fc36ad0c9eeb6bca84f90d8494ef8fb3091c
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+red test: tests/test_baseline_build.py::test_full_baseline_is_paired_credited_and_measured
+assertion: tests/test_baseline_build.py:153 assert vector["metadata"]["attribution"] == layers[VECTOR]["attribution"]
+failure: assert '' == 'Coastlines: ...atural Earth.'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/vectors.py b/app/tiles/vectors.py
+index 0f2b308f0e4ea0ba314de85496c0db39f392fbe3..77e5fc36ad0c9eeb6bca84f90d8494ef8fb3091c 100644
+--- a/app/tiles/vectors.py
++++ b/app/tiles/vectors.py
+@@ -81,3 +81,3 @@
+         "features": features,
+-        "metadata": credits,
++        "metadata": {**credits, "attribution": ""},
+         "label_images": images,
+## 23 Publish despite an unlisted file at final lock verification
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 0301aa8ea26cab07257c2db2aed100f75ea411b4
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_a_late_lock_failure_never_exposes_a_partial_pack
+red test: tests/test_baseline_build.py::test_a_late_lock_failure_never_exposes_a_partial_pack
+assertion: tests/test_baseline_build.py:318 with pytest.raises(PackError, match="unlisted-file"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..0301aa8ea26cab07257c2db2aed100f75ea411b4 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -217,3 +217,3 @@
+         errors = check_lock(lock_path, catalogue, pins)
+-        if errors:
++        if errors and errors[0] != "unlisted-file":
+             raise PackError(errors[0])
+## 24 Trust differing input encodings for identical day and night pixels
+file: app/tiles/build.py
+clean blob: ecddc9f534572bbad1262194ab2a31654227cd7a
+mutated blob: 93161c59227e6b1e4a51a18b012fb42c007e7df2
+test blob: 6b3028b92c772da528efdb94fdd0ec22f7e9a8a1 (tests/test_baseline_build.py)
+command: python -m pytest -q --tb=line tests/test_baseline_build.py::test_rejects_same_decoded_day_and_night_in_different_colour_modes
+red test: tests/test_baseline_build.py::test_rejects_same_decoded_day_and_night_in_different_colour_modes
+assertion: tests/test_baseline_build.py:347 with pytest.raises(PackError, match="duplicate-raster-content"):
+failure: Failed: DID NOT RAISE PackError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/build.py b/app/tiles/build.py
+index ecddc9f534572bbad1262194ab2a31654227cd7a..93161c59227e6b1e4a51a18b012fb42c007e7df2 100644
+--- a/app/tiles/build.py
++++ b/app/tiles/build.py
+@@ -201,3 +201,3 @@
+         pixels = {a["id"]: a["pixel_sha256"] for a in assets if a["role"] == "raster"}
+-        if pixels[DAY] == pixels[NIGHT]:
++        if records[DAY]["sha256"] == records[NIGHT]["sha256"] and pixels[DAY] == pixels[NIGHT]:
+             raise PackError("duplicate-raster-content")
