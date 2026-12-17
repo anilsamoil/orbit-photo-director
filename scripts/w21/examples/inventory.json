@@ -1,0 +1,42 @@
+{
+  "scope": {
+    "bucket_ref": "ref-00000001",
+    "prefixes": [
+      "log/",
+      "profiles/"
+    ],
+    "sources": [
+      "log",
+      "target-1",
+      "target-2",
+      "direct"
+    ],
+    "cutoff": "2020-01-03T12:00:00Z"
+  },
+  "evidence_ref": "ref-00000002",
+  "method": "inventory",
+  "recorded_at": "2020-01-03T09:00:00Z",
+  "evidence": {
+    "complete": true,
+    "continuous_capture_ref": "ref-00000007",
+    "terminal_method_ref": "ref-00000008",
+    "requests": [
+      {
+        "request": "ref-0000000a",
+        "source": "log",
+        "dispatched_at": "2020-01-03T08:00:00Z"
+      },
+      {
+        "request": "ref-0000000b",
+        "source": "target-1",
+        "dispatched_at": "2020-01-03T08:50:00Z"
+      }
+    ],
+    "source_counts": {
+      "log": 1,
+      "target-1": 1,
+      "target-2": 0,
+      "direct": 0
+    }
+  }
+}
