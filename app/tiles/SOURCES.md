@@ -1,6 +1,6 @@
 # Imagery and data sources
 
-This file is a draft of `app/tiles/SOURCES.md`. It is not committed and it is not a licence. It records the sources, credit lines, and retrieval dates required by W-40, W-41, and W-43.
+This inventory does not grant a licence. It records the sources, credit lines, and retrieval dates required by W-40, W-41, and W-43.
 
 App context: SNAP is a free App Store app with no ads and no purchases. The owner directed that non-commercial use rights apply (3 December 2026, 2:13 PM CT).
 
@@ -18,7 +18,7 @@ Storage policy `baseline`. Bundled at zoom 0 to 5. Built from NASA full-resoluti
 
 - Role: day-side Earth raster.
 - Current website template: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg`
-- Pack method: tile NASA's full-resolution source images on the build machine. Record the exact product URL and the retrieval date here when the first pack is built. That URL is not yet pinned.
+- Pack method: tile NASA's full-resolution source images on the build machine. The [July 2004 base](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/) was retrieved on 2026-12-16. See [grid inputs](grid.pins.json) for all eight source URLs and hashes.
 - Licence: NASA ESDIS Data Use Guidance. Unmarked NASA-led mission data are CC0. NASA material that is not copyrighted may be reproduced and distributed without further permission. Do not imply NASA endorsement.
 - Terms: https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance
 - Also: https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api
@@ -31,13 +31,15 @@ Storage policy `baseline`. Bundled at zoom 0 to 5. Built from NASA full-resoluti
 
 - Role: night lights raster. Static 2016 composite only.
 - Current website template: `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png`
-- Pack method: same full-resolution build rule as Blue Marble. Source caps at zoom 8.
+- Pack method: same full-resolution build rule as Blue Marble. Source caps at zoom 8. The [2016 mosaic](https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/) was retrieved on 2026-12-16. The [grid inputs](grid.pins.json) pin its eight source files.
 - Licence and terms: same NASA ESDIS and GIBS pages, retrieved 2026-12-03.
 - Attribution (show offline): "Night lights: NASA GIBS VIIRS Black Marble (static 2016)", plus the GIBS acknowledgement.
 - Bundling: allowed.
 - Verdict: OK.
 
 ### Natural Earth lines and labels
+
+The [5.1.2 data](https://github.com/nvkelso/natural-earth-vector/releases/tag/v5.1.2) was prepared on 2026-12-16. The [input pins](pack.pins.json) cover the prepared GeoJSON and both raster inputs.
 
 - Role: coastlines and labels for offline drawing.
 - Current website asset: `/ne_110m_coastline.geojson`. W-40 also bundles the resources needed to render labels offline.

@@ -1,0 +1,870 @@
+W-40(b) synthetic GeoTIFF grids. Apply one patch at a time from the repository root. Each patch begins at diff --git and ends immediately before the next ## heading or EOF. Preserve blank diff context and reverse the patch before the green run.
+
+## 1 Reflect the longitude columns
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: f9ef808a9ce9120d46e92907f19a66ff2c69d390
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_every_seam_and_both_dateline_edges_match_the_global_image
+red test: tests/test_baseline_grid.py::test_every_seam_and_both_dateline_edges_match_the_global_image
+assertion: tests/test_baseline_grid.py:88 assert actual.tobytes() == references[key].tobytes()
+failure: assert b'\xc0\x00\x1...\x12?\x7f\x12' == b'\x00\x00\x1...2\xff\x7f\x12'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..f9ef808a9ce9120d46e92907f19a66ff2c69d390 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -94,7 +94,7 @@
+                         if mode is not None and block.mode != mode:
+                             raise PackError("inconsistent-grid-mode")
+                         mode = block.mode
+-                        world.paste(block, (side * x, side * y))
++                        world.paste(block, (side * (3 - x), side * y))
+                     path.unlink()
+                 derived = stage / (key + ".png")
+                 world.save(derived)
+## 2 Use a derived digest in place of the original inventory hash
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: 9f1d1bee1f8d9497ede84fa5f16d0e848d273c3e
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_every_seam_and_both_dateline_edges_match_the_global_image
+red test: tests/test_baseline_grid.py::test_every_seam_and_both_dateline_edges_match_the_global_image
+assertion: tests/test_baseline_grid.py:81 assert prepared["grid_sha256"] == _sha(pins)
+failure: assert '902fe8b4f3fb...eef8881883fe5' == '21aa9b45d1fb...23a65b79b5ba9'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..9f1d1bee1f8d9497ede84fa5f16d0e848d273c3e 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -106,7 +106,7 @@
+             }
+         if prepared[DAY]["sha256"] == prepared[NIGHT]["sha256"]:
+             raise PackError("duplicate-raster-content")
+-        review = {"grid_sha256": hashlib.sha256(raw).hexdigest(), "sources": prepared}
++        review = {"grid_sha256": prepared[DAY]["sha256"], "sources": prepared}
+         (stage / "grid.pins.json").write_bytes(raw)
+         (stage / "prepared.json").write_text(json.dumps(review, sort_keys=True, indent=2) + "\n")
+         stage.rename(output)
+## 3 Accept an incomplete cell list
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: b8fff9c23f6832459595429a5381ef4cb7f8dfe9
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+red test: tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+assertion: tests/test_baseline_grid.py:136 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-inventory'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..b8fff9c23f6832459595429a5381ef4cb7f8dfe9 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -28,7 +28,7 @@
+         raise PackError("invalid-grid-inventory")
+     names = set()
+     for key, cells in sources.items():
+-        if not isinstance(cells, list) or len(cells) != 8:
++        if not isinstance(cells, list):
+             raise PackError("invalid-grid-inventory")
+         slots = {(x, y) for x in range(4) for y in range(2)}
+         for cell in cells:
+## 4 Forget previously assigned cells
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: 6d2535e4546c69dddb3cb993df07b5d0eaf4e05e
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+red test: tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+assertion: tests/test_baseline_grid.py:136 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert 'invalid-grid-geography' == 'invalid-grid-coordinate'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..6d2535e4546c69dddb3cb993df07b5d0eaf4e05e 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -38,7 +38,6 @@
+             x, y = cell.get("column"), cell.get("row")
+             if type(x) is not int or type(y) is not int or (x, y) not in slots:
+                 raise PackError("invalid-grid-coordinate")
+-            slots.remove((x, y))
+             name = cell["path"].lower()
+             if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*\.tiff?", name) or name in names:
+                 raise PackError("unsafe-source-name")
+## 5 Allow mixed monthly products
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: ad456290caededbdee5db03edd967eb2f8ce9405
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+red test: tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+assertion: tests/test_baseline_grid.py:136 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-product'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..ad456290caededbdee5db03edd967eb2f8ce9405 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -45,7 +45,7 @@
+             names.add(name)
+             product = cell["product"]
+             day = r"blue-marble-next-generation-[0-9]{4}-(0[1-9]|1[0-2])"
+-            if product != cells[0]["product"] or not re.fullmatch(
++            if not re.fullmatch(
+                 day if key == DAY else "black-marble-2016", product
+             ):
+                 raise PackError("invalid-grid-product")
+## 6 Accept a repeated filename
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: a7dc465b2879a30d0d08d12d3934db96cb465a62
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+red test: tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+assertion: tests/test_baseline_grid.py:136 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert 'source-mismatch' == 'unsafe-source-name'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..a7dc465b2879a30d0d08d12d3934db96cb465a62 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -40,7 +40,7 @@
+                 raise PackError("invalid-grid-coordinate")
+             slots.remove((x, y))
+             name = cell["path"].lower()
+-            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*\.tiff?", name) or name in names:
++            if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*\.tiff?", name):
+                 raise PackError("unsafe-source-name")
+             names.add(name)
+             product = cell["product"]
+## 7 Admit tile-service URLs
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: b666d9d49b845f1cb038a5f8a7aa3d3565a76a1d
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+red test: tests/test_baseline_grid.py::test_bad_grid_inventory_is_rejected_before_reading_pixels
+assertion: tests/test_baseline_grid.py:136 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-source-url'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..b666d9d49b845f1cb038a5f8a7aa3d3565a76a1d 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -58,7 +58,6 @@
+                 or url.query
+                 or url.fragment
+                 or not url.path.strip("/")
+-                or "/wmts/" in url.path.lower()
+                 or "{" in url.path
+                 or any(c.isspace() for c in cell["url"])
+             ):
+## 8 Use an unchecked source copy
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: aa6955832319cd104f9e4b9c7f4075a4341167a1
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_grid_mismatch_never_publishes
+red test: tests/test_baseline_grid.py::test_grid_mismatch_never_publishes
+assertion: tests/test_baseline_grid.py:105 assert _error(prepare_grid.prepare, inputs, pins, output) == "source-mismatch"
+failure: assert None == 'source-mismatch'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..aa6955832319cd104f9e4b9c7f4075a4341167a1 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -87,7 +87,7 @@
+             mode = None
+             with Image.new("RGB", (side * 4, side * 2)) as world:
+                 for cell in cells:
+-                    _copy_source(inputs, stage, cell)
++                    (stage / cell["path"]).write_bytes((inputs / cell["path"]).read_bytes())
+                     path = stage / cell["path"]
+                     x, y = cell["column"], cell["row"]
+                     with geotiff.sample(path, x, y, side) as block:
+## 9 Skip a missing cell
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: 30827974a71e3d30569bf3ce1f80b122c610b388
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_absent_and_linked_cells_never_publish
+red test: tests/test_baseline_grid.py::test_absent_and_linked_cells_never_publish
+assertion: tests/test_baseline_grid.py:144 assert _error(prepare_grid.prepare, inputs, pins, output) == "missing-or-linked-source"
+failure: assert None == 'missing-or-linked-source'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..30827974a71e3d30569bf3ce1f80b122c610b388 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -87,6 +87,8 @@
+             mode = None
+             with Image.new("RGB", (side * 4, side * 2)) as world:
+                 for cell in cells:
++                    if not (inputs / cell["path"]).exists():
++                        continue
+                     _copy_source(inputs, stage, cell)
+                     path = stage / cell["path"]
+                     x, y = cell["column"], cell["row"]
+## 10 Ignore the reviewed toolchain
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: ce5973df3c24a6d835a8a72f728e579e95595cdc
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_source_toolchain_is_independent
+red test: tests/test_baseline_grid.py::test_source_toolchain_is_independent
+assertion: tests/test_baseline_grid.py:268 assert _error(prepare_grid.prepare, inputs, pins, output) == "toolchain-mismatch"
+failure: assert None == 'toolchain-mismatch'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..ce5973df3c24a6d835a8a72f728e579e95595cdc 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -21,7 +21,7 @@
+ 
+ def _inventory(raw):
+     pins = json.loads(raw)
+-    if not isinstance(pins, dict) or pins.get("toolchain") != toolchain():
++    if not isinstance(pins, dict):
+         raise PackError("toolchain-mismatch")
+     sources = pins.get("sources")
+     if not isinstance(sources, dict) or set(sources) != {DAY, NIGHT}:
+## 11 Ignore the location in a validly hashed TIFF
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 5aa099c10aa08314ef37cf297bc1cc5acca934a9
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+red test: tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+assertion: tests/test_baseline_grid.py:169 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-geography'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..5aa099c10aa08314ef37cf297bc1cc5acca934a9 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -63,7 +63,7 @@
+         or len(origin) != 6
+         or not np.allclose(scale, (90 / EDGE, 90 / EDGE, 0), atol=1e-10, rtol=0)
+         or not np.allclose(
+-            origin, (0, 0, 0, -180 + 90 * column, 90 - 90 * row, 0), atol=1e-8, rtol=0
++            origin, (0, 0, 0, -180 + 90 * column, 90 - 90 * row, 0), atol=360, rtol=0
+         )
+         or len(keys) < 4
+         or tags.tagtype.get(34735) != 3
+## 12 Treat an incompatible coordinate system as geographic
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 7b01a5c3eb2029f05caf11105f1754094529a419
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+red test: tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+assertion: tests/test_baseline_grid.py:169 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..7b01a5c3eb2029f05caf11105f1754094529a419 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if key == 2048 or (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 13 Accept inverted image orientation
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 933a306d6e5e124e854858c2085bf38d636b478d
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+red test: tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+assertion: tests/test_baseline_grid.py:169 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-geography'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..933a306d6e5e124e854858c2085bf38d636b478d 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -57,7 +57,6 @@
+     if (
+         tags.get(256) != EDGE
+         or tags.get(257) != EDGE
+-        or tags.get(274, 1) != 1
+         or 34264 in tags
+         or len(scale) != 3
+         or len(origin) != 6
+## 14 Mix grayscale and colour cells within the same layer
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: 1f80c08c429153df819c69305bec3ae96a2ad7fe
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_uniform_cell_dimensions_and_colour_modes
+red test: tests/test_baseline_grid.py::test_uniform_cell_dimensions_and_colour_modes
+assertion: tests/test_baseline_grid.py:186 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'inconsistent-grid-mode'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..1f80c08c429153df819c69305bec3ae96a2ad7fe 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -91,7 +91,7 @@
+                     path = stage / cell["path"]
+                     x, y = cell["column"], cell["row"]
+                     with geotiff.sample(path, x, y, side) as block:
+-                        if mode is not None and block.mode != mode:
++                        if mode is not None and block.mode == "RGBA":
+                             raise PackError("inconsistent-grid-mode")
+                         mode = block.mode
+                         world.paste(block, (side * x, side * y))
+## 15 Compare paths instead of prepared pixels
+file: app/tiles/prepare_grid.py
+clean blob: ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb
+mutated blob: 266e98e3914e244d32a5f41f77dcf2ccb8e8500b
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_same_geographic_pair_cannot_duplicate_one_product
+red test: tests/test_baseline_grid.py::test_same_geographic_pair_cannot_duplicate_one_product
+assertion: tests/test_baseline_grid.py:197 assert _error(prepare_grid.prepare, inputs, pins, output) == "duplicate-raster-content"
+failure: assert None == 'duplicate-raster-content'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/prepare_grid.py b/app/tiles/prepare_grid.py
+index ab7f522b70b97a34f15a0a6e3b8ad7bfd1cf74eb..266e98e3914e244d32a5f41f77dcf2ccb8e8500b 100644
+--- a/app/tiles/prepare_grid.py
++++ b/app/tiles/prepare_grid.py
+@@ -104,7 +104,7 @@
+                 "projection": "equirectangular",
+                 "product": cells[0]["product"],
+             }
+-        if prepared[DAY]["sha256"] == prepared[NIGHT]["sha256"]:
++        if prepared[DAY]["path"] == prepared[NIGHT]["path"]:
+             raise PackError("duplicate-raster-content")
+         review = {"grid_sha256": hashlib.sha256(raw).hexdigest(), "sources": prepared}
+         (stage / "grid.pins.json").write_bytes(raw)
+## 16 Mirror the compressed tile columns
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: a62581b04ec0c33f53a01fd2c792d1a83a069207
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_tiled_deflate_and_split_raw_strips_keep_partial_bin_samples
+red test: tests/test_baseline_grid.py::test_tiled_deflate_and_split_raw_strips_keep_partial_bin_samples
+assertion: tests/test_baseline_grid.py:234 assert np.array_equal(actual, expected)
+failure: assert False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..a62581b04ec0c33f53a01fd2c792d1a83a069207 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -139,7 +139,7 @@
+     raw = tags.get(259, 1) == 1
+     length = stream.seek(0, io.SEEK_END)
+     for i, (offset, count) in enumerate(zip(offsets, counts, strict=True)):
+-        x, y = i % columns * width, i // columns * height
++        x, y = (columns - 1 - i % columns) * width, i // columns * height
+         rows = height if 324 in tags else min(height, EDGE - y)
+         if offset < 8 or count < 1 or offset + count > length:
+             raise PackError("invalid-grid-block")
+## 17 Discard fractional bin averages
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 4bc96a2ad5c393938e227536b9c44391721406dc
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_tiled_deflate_and_split_raw_strips_keep_partial_bin_samples
+red test: tests/test_baseline_grid.py::test_tiled_deflate_and_split_raw_strips_keep_partial_bin_samples
+assertion: tests/test_baseline_grid.py:234 assert np.array_equal(actual, expected)
+failure: assert False
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..4bc96a2ad5c393938e227536b9c44391721406dc 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -201,7 +201,6 @@
+                 p = np.add.reduceat(p, cuts, axis=axis, dtype=np.uint32)
+             top, left = bins[y], bins[x]
+             sums[top : top + p.shape[0], left : left + p.shape[1]] += p
+-    sums += area // 2
+     sums //= area
+     pixels = sums.astype(np.uint8)
+     return Image.fromarray(pixels[:, :, 0] if bands == 1 else pixels)
+## 18 Bound compressed bytes but omit decoded size
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: d051c1db66f7789ea21325eb7cc8f3ced0f56e2d
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bound_raw_and_decoded_reads_separately
+red test: tests/test_baseline_grid.py::test_bound_raw_and_decoded_reads_separately
+assertion: tests/test_baseline_grid.py:305 assert _error(geotiff.sample, tiled, 0, 0, 7) == "oversized-grid-block"
+failure: assert None == 'oversized-grid-block'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..d051c1db66f7789ea21325eb7cc8f3ced0f56e2d 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -145,7 +145,7 @@
+             raise PackError("invalid-grid-block")
+         if raw and count != rows * width * bands:
+             raise PackError("invalid-grid-block")
+-        if not raw and (count > MAX_BLOCK or width * rows * bands > MAX_BLOCK):
++        if not raw and (count > MAX_BLOCK):
+             raise PackError("oversized-grid-block")
+         stream.seek(offset)
+         step = MAX_BLOCK // (width * bands) if raw else rows
+## 19 Only limit individual tag reads
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 400169dc5599164ad1e02b5bacb134bd4bff328e
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_malformed_cell_does_not_bypass_limits
+red test: tests/test_baseline_grid.py::test_malformed_cell_does_not_bypass_limits
+assertion: tests/test_baseline_grid.py:249 assert _error(geotiff.sample, path, 0, 0, EDGE) == "oversized-grid-metadata"
+failure: assert 'invalid-grid-block' == 'oversized-grid-metadata'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..400169dc5599164ad1e02b5bacb134bd4bff328e 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -46,7 +46,6 @@
+     def read(self, size=-1):
+         if not 0 <= size <= self.remaining:
+             raise PackError("oversized-grid-metadata")
+-        self.remaining -= size
+         return super().read(size)
+ 
+ 
+## 20 Read only the first frame of a multipage source
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 4464664206067942fdbfe0f1275023c15c5a9f4e
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_grayscale_and_extra_frames
+red test: tests/test_baseline_grid.py::test_grayscale_and_extra_frames
+assertion: tests/test_baseline_grid.py:281 assert _error(geotiff.sample, path, 0, 0, EDGE) == "invalid-grid-format"
+failure: assert None == 'invalid-grid-format'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..4464664206067942fdbfe0f1275023c15c5a9f4e 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -179,8 +179,7 @@
+         compression = tags.get(259, 1)
+         predictors = (1,) if compression == 1 else (1, 2)
+         if (
+-            tags.next
+-            or 330 in tags
++            330 in tags
+             or 338 in tags
+             or bands not in (1, 3)
+             or tags.get(258) != (8,) * bands
+## 21 Read an entire uncompressed strip at once
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 8095b8c777143d83d93d7a6a803f5cb65d09456f
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_bound_raw_and_decoded_reads_separately
+red test: tests/test_baseline_grid.py::test_bound_raw_and_decoded_reads_separately
+assertion: tests/test_baseline_grid.py:302 assert max(sizes) <= limit
+failure: assert 12288 <= 960
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..8095b8c777143d83d93d7a6a803f5cb65d09456f 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -148,7 +148,7 @@
+         if not raw and (count > MAX_BLOCK or width * rows * bands > MAX_BLOCK):
+             raise PackError("oversized-grid-block")
+         stream.seek(offset)
+-        step = MAX_BLOCK // (width * bands) if raw else rows
++        step = rows
+         for start in range(0, min(rows, EDGE - y), step):
+             h = min(step, rows - start)
+             n = h * width * bands if raw else count
+## 22 Permit a missing geographic CRS
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 5cd07198fa9f3f8463b0c7eada1a2a2d6b5fceac
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+red test: tests/test_baseline_grid.py::test_geotags_override_names_and_matching_hashes
+assertion: tests/test_baseline_grid.py:169 assert _error(prepare_grid.prepare, inputs, pins, output) == error
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..5cd07198fa9f3f8463b0c7eada1a2a2d6b5fceac 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -73,7 +73,7 @@
+     ):
+         raise PackError("invalid-grid-geography")
+     crs = {keys[i]: keys[i + 1 : i + 4] for i in range(4, len(keys), 4)}
+-    if len(crs) != keys[3] or not {1024, 1025, 2048}.issubset(crs):
++    if len(crs) != keys[3]:
+         raise PackError("invalid-grid-crs")
+     parameters = tags.get(34736, ())
+     if isinstance(parameters, float):
+## 23 Accept contradictory datum codes
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: aa6424de4f71bec94d373bc96bae10539f586846
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+red test: tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+assertion: tests/test_baseline_grid.py:356 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..aa6424de4f71bec94d373bc96bae10539f586846 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if key == 2050 or (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 24 Ignore a conflicting prime meridian
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: fbdc77e48d527da2864099aa0260de7a8453fbb9
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+red test: tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+assertion: tests/test_baseline_grid.py:356 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..fbdc77e48d527da2864099aa0260de7a8453fbb9 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if key == 2051 or (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 25 Accept a different ellipsoid
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 38d76d293cef09e737f8caa62e5314af48e5d579
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+red test: tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+assertion: tests/test_baseline_grid.py:356 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..38d76d293cef09e737f8caa62e5314af48e5d579 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if key == 2056 or (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 26 Allow radians in a degree grid
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 24d8e6707cb780efb3f84881752d5ef62669e7db
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+red test: tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+assertion: tests/test_baseline_grid.py:356 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..24d8e6707cb780efb3f84881752d5ef62669e7db 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if key == 2054 or (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 27 Accept extra projected coordinate keys
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: ced3837dfa962389c0c6d7c6cd63c60640466f68
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+red test: tests/test_baseline_grid.py::test_contradictory_geographic_codes_never_publish
+assertion: tests/test_baseline_grid.py:356 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..ced3837dfa962389c0c6d7c6cd63c60640466f68 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -79,6 +79,8 @@
+     if isinstance(parameters, float):
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
++        if key >= 3072:
++            continue
+         if key in _WGS84_CODES:
+             if (location, count, value) == (0, 1, _WGS84_CODES[key]):
+                 continue
+## 28 Ignore explicit prime meridian longitude
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 0036d0078f9e92f49978fb2f1bd57d5e6f2235d6
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_direct_geographic_overrides_never_publish
+red test: tests/test_baseline_grid.py::test_direct_geographic_overrides_never_publish
+assertion: tests/test_baseline_grid.py:371 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..0036d0078f9e92f49978fb2f1bd57d5e6f2235d6 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -87,7 +87,7 @@
+                 (location, count) == (34736, 1)
+                 and tags.tagtype.get(34736) == 12
+                 and value < len(parameters)
+-                and isclose(parameters[value], _WGS84_PARAMETERS[key], rel_tol=1e-12)
++                and (key == 2061 or isclose(parameters[value], _WGS84_PARAMETERS[key], rel_tol=1e-12))
+             ):
+                 continue
+         elif key in (1026, 2049):
+## 29 Ignore the explicit units and axis values
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: d77a6c3d65b29c6d3d1ca0016292efac2c8be44c
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_direct_geographic_overrides_never_publish
+red test: tests/test_baseline_grid.py::test_direct_geographic_overrides_never_publish
+assertion: tests/test_baseline_grid.py:371 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..d77a6c3d65b29c6d3d1ca0016292efac2c8be44c 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -87,7 +87,6 @@
+                 (location, count) == (34736, 1)
+                 and tags.tagtype.get(34736) == 12
+                 and value < len(parameters)
+-                and isclose(parameters[value], _WGS84_PARAMETERS[key], rel_tol=1e-12)
+             ):
+                 continue
+         elif key in (1026, 2049):
+## 30 Allow an inline code to target another tag
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 9b270aa0ef818cba10bfb8a4e5d74d5c80571076
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:389 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..9b270aa0ef818cba10bfb8a4e5d74d5c80571076 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -80,7 +80,7 @@
+         parameters = (parameters,)
+     for key, (location, count, value) in crs.items():
+         if key in _WGS84_CODES:
+-            if (location, count, value) == (0, 1, _WGS84_CODES[key]):
++            if value == _WGS84_CODES[key]:
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+## 31 Accept a duplicate key after a conflicting datum
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: 7e5db5210df44d9fb602d3929837c85f0705b99c
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:389 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..7e5db5210df44d9fb602d3929837c85f0705b99c 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -73,7 +73,7 @@
+     ):
+         raise PackError("invalid-grid-geography")
+     crs = {keys[i]: keys[i + 1 : i + 4] for i in range(4, len(keys), 4)}
+-    if len(crs) != keys[3] or not {1024, 1025, 2048}.issubset(crs):
++    if not {1024, 1025, 2048}.issubset(crs):
+         raise PackError("invalid-grid-crs")
+     parameters = tags.get(34736, ())
+     if isinstance(parameters, float):
+## 32 Permit an ambiguous list of double parameters
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: a654ccc3c92ace2fa07a08fa0b7b214ff59a38e8
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:389 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..a654ccc3c92ace2fa07a08fa0b7b214ff59a38e8 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -84,7 +84,7 @@
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+-                (location, count) == (34736, 1)
++                location == 34736
+                 and tags.tagtype.get(34736) == 12
+                 and value < len(parameters)
+                 and isclose(parameters[value], _WGS84_PARAMETERS[key], rel_tol=1e-12)
+## 33 Allow a citation to extend beyond its ASCII value
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: a5a27d6c95f47286936b1cf6dda570bd13b7baef
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:389 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..a5a27d6c95f47286936b1cf6dda570bd13b7baef 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -95,7 +95,6 @@
+                 location == 34737
+                 and tags.tagtype.get(34737) == 2
+                 and count > 0
+-                and value + count <= len(tags[34737])
+             ):
+                 continue
+         raise PackError("invalid-grid-crs")
+## 34 Read an unsupported key directory revision
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: ad9a8a63a439284c456b1a8d90fe2ff120fa6b5e
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:392 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-geography"
+failure: assert None == 'invalid-grid-geography'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..ad9a8a63a439284c456b1a8d90fe2ff120fa6b5e 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -68,7 +68,6 @@
+         or len(keys) < 4
+         or tags.tagtype.get(34735) != 3
+         or keys[:2] != (1, 1)
+-        or keys[2] not in (0, 1)
+         or len(keys) != 4 + 4 * keys[3]
+     ):
+         raise PackError("invalid-grid-geography")
+## 35 Assume all coordinates are in the same numeric tag
+file: app/tiles/geotiff.py
+clean blob: 7f27ddb15a0c609a700d84187ab5398fd4915dfb
+mutated blob: e983d0254fb53ff53eba0cb411d3be31e6500e8c
+test blob: f3172703e46155a1d208e98ee9528db5c647d18f (tests/test_baseline_grid.py)
+command: python -m pytest -q --tb=line tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+red test: tests/test_baseline_grid.py::test_ambiguous_geokey_references_never_publish
+assertion: tests/test_baseline_grid.py:389 assert _error(prepare_grid.prepare, inputs, pins, output) == "invalid-grid-crs"
+failure: assert None == 'invalid-grid-crs'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/tiles/geotiff.py b/app/tiles/geotiff.py
+index 7f27ddb15a0c609a700d84187ab5398fd4915dfb..e983d0254fb53ff53eba0cb411d3be31e6500e8c 100644
+--- a/app/tiles/geotiff.py
++++ b/app/tiles/geotiff.py
+@@ -84,7 +84,7 @@
+                 continue
+         elif key in _WGS84_PARAMETERS:
+             if (
+-                (location, count) == (34736, 1)
++                count == 1
+                 and tags.tagtype.get(34736) == 12
+                 and value < len(parameters)
+                 and isclose(parameters[value], _WGS84_PARAMETERS[key], rel_tol=1e-12)
