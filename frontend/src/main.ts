@@ -36,6 +36,7 @@ import {
 import { buildPayload, drainQueue, postCalib } from './calib';
 import type { BannerState } from './banner';
 import { liveIssNow } from './iss';
+import { issReadout, selectShellTab } from './shell';
 import { createPollScheduler, isOnline, type PollScheduler } from './network-status';
 import { DEFAULT_DISTANCE_THRESHOLD_KM, filterPassesByDistance, filterRemovedCurated } from './pass-filter';
 import { emptyQueueHint, EMPTY_HINT_THRESHOLD_MIN } from './empty-hint';
@@ -1433,14 +1434,8 @@ function updateIssNow(follow = true): void {
     el.innerHTML = '<span class="iss-label">ISS</span><span class="iss-region">live track expired</span>';
     return;
   }
-  const ns = pos.lat >= 0 ? 'N' : 'S';
-  const ew = pos.lon >= 0 ? 'E' : 'W';
-  const region = roughRegion(pos.lat, pos.lon);
   el.classList.add('ready');
-  let html =
-    `<span class="iss-label">ISS</span>` +
-    `${Math.abs(pos.lat).toFixed(1)}°${ns}, ${Math.abs(pos.lon).toFixed(1)}°${ew}` +
-    `<span class="iss-region">over ${region}</span>`;
+  let html = issReadout(pos);
   // v1.6.0.2: append compact sub-point readouts for any non-ISS selected
   // satellites. Each in its track color. Empty array when no extras are
   // selected → existing single-ISS layout is unchanged.
@@ -1463,31 +1458,6 @@ function updateIssNow(follow = true): void {
   // operator never opened the Map tab, this is a no-op (and shouldn't
   // force-download MapLibre).
   if (follow && mapModule?.applyFollowISS) mapModule.applyFollowISS(pos);
-}
-
-/** Coarse ocean / continent label for an ISS sub-point. Intentionally crude
- *  — the user wants "is it over land or water, roughly which one" not a
- *  precise reverse-geocode. Boundaries are rough lat/lon boxes; near coasts
- *  we may show the wrong one. Good enough for the topbar context. */
-function roughRegion(lat: number, lon: number): string {
-  // NaN comparisons are all false — without this guard, a NaN lat/lon
-  // would fall through every branch and silently render "Pacific Ocean"
-  // for a position that's actually unknown.
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return 'unknown region';
-  // Polar caps first
-  if (lat > 66) return 'Arctic';
-  if (lat < -60) return 'Antarctica';
-  // Continents (rough lat/lon boxes; ocean fall-through below)
-  if (lat > 12 && lat < 72 && lon > -170 && lon < -50) return 'North America';
-  if (lat > -55 && lat < 12 && lon > -82 && lon < -34) return 'South America';
-  if (lat > 35 && lat < 72 && lon > -10 && lon < 60) return 'Europe';
-  if (lat > -35 && lat < 37 && lon > -18 && lon < 52) return 'Africa';
-  if (lat > -10 && lat < 60 && lon > 25 && lon < 145) return 'Asia';
-  if (lat > -45 && lat < -10 && lon > 110 && lon < 155) return 'Australia';
-  // Oceans by hemisphere
-  if (lon > -30 && lon < 25) return 'Atlantic Ocean';
-  if (lon >= 25 && lon < 110) return 'Indian Ocean';
-  return 'Pacific Ocean';
 }
 
 /** Wire the Time / Score sort toggle on Queue + Upcoming panes.
@@ -1664,14 +1634,7 @@ function bindTabs(profileEnabled = true): void {
     .filter((t): t is HTMLElement => t !== null);
   const setActive = (className: string, activeTab: HTMLElement) => {
     mapLoadGeneration += 1;
-    view.className = className;
-    allTabs.forEach((t) => t.classList.toggle('active', t === activeTab));
-    const scroller = activeTab.parentElement;
-    if (scroller instanceof HTMLElement && scroller.classList.contains('tabs')) {
-      const edge = activeTab.offsetLeft + activeTab.offsetWidth - scroller.clientWidth;
-      if (activeTab.offsetLeft < scroller.scrollLeft) scroller.scrollLeft = activeTab.offsetLeft;
-      else     if (edge > scroller.scrollLeft) scroller.scrollLeft = edge;
-    }
+    selectShellTab(view, allTabs, className, activeTab);
     syncHelpButton();
     syncMapLoadError();
   };

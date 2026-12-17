@@ -1,5 +1,5 @@
 import type { CalibPayload } from '../types';
-import type { Host, TileLayerId } from './types';
+import type { Host, HostStartup, TileLayerId } from './types';
 
 export type HostRequestInit = RequestInit;
 
@@ -7,6 +7,7 @@ export type StringFetch = (input: string, init?: HostRequestInit) => Promise<Res
 
 /** The only surface shared callers use. The browser and iOS adapters are installed at startup. */
 export interface HostPort {
+  startup?(): Promise<HostStartup>;
   readonly capabilities: ReadonlySet<string>;
   request(path: string, init?: HostRequestInit): Promise<Response>;
   online(): boolean;
@@ -34,7 +35,7 @@ export function installHost(next: Host): void {
   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
 }
 
-const PORT_FIELDS = new Set<string>(['capabilities', 'request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
+const PORT_FIELDS = new Set<string>(['capabilities', 'startup', 'request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
 
 function seamHost(host: Host | HostPort): HostPort {
   return new Proxy(host, {

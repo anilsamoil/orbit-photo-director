@@ -41,6 +41,7 @@ export type HostEvent = 'plan-installed' | 'connectivity' | 'foreground' | 'memo
 
 export interface Host {
   readonly kind: HostKind;
+  startup?(): Promise<HostStartup>;
   readonly capabilities: ReadonlySet<string>;
   request(path: string, init?: HostRequestInit): Promise<Response>;
   online(): boolean;

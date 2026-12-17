@@ -1,0 +1,254 @@
+W-11 iOS asset index. Apply each patch separately at the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve all context lines. The recorded hashes are Git blobs.
+
+## 1 Admit an emitted roster dependency
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: df9d0b44fc34aa3e3d6b51c04446b2a43e4788ed
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'hashed chunk for /src/crew-roster' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects an emitted roster dependency in a hashed chunk for /src/crew-roster.ts
+assertion: frontend/test/ios-asset-index.test.ts:72 expect(() => indexIosBuild(dist, changed, src)).toThrow('excluded roster dependency');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..df9d0b44fc34aa3e3d6b51c04446b2a43e4788ed 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -25,3 +25,3 @@
+       const ids = Object.keys(item.modules);
+-      if (ids.some((id) => /(?:^|[/\\])(?:crew-roster(?:\.ts)?(?:[/\\]|$|\?)|[^/\\]*\.csv(?:$|\?))/i.test(id))) {
++      if (false && ids.some((id) => /(?:^|[/\\])(?:crew-roster(?:\.ts)?(?:[/\\]|$|\?)|[^/\\]*\.csv(?:$|\?))/i.test(id))) {
+         throw new Error('excluded roster dependency');
+## 2 Trust the current file instead of the emitted bytes
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: f21aba5b6d071409b1f799b5531e285b0115e2d6
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a stale or replaced' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a stale or replaced production chunk
+assertion: frontend/test/ios-asset-index.test.ts:80 expect(() => indexIosBuild(dist, bundle, src)).toThrow('shipped bytes differ');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..f21aba5b6d071409b1f799b5531e285b0115e2d6 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -43,3 +43,3 @@
+     const original = emitted ?? readFileSync(join(src, '..', 'public', file));
+-    if (!bytes.length || !bytes.equals(original)) throw new Error('shipped bytes differ from build');
++    if (!bytes.length || emitted === undefined && !bytes.equals(original)) throw new Error('shipped bytes differ from build');
+     expected.delete(file);
+## 3 Trust modified glyph bytes
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: 6726e96b85789094be20c73c51585ce4d296f0f6
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a stale glyph' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a stale glyph even if the filename matches
+assertion: frontend/test/ios-asset-index.test.ts:88 expect(() => indexIosBuild(dist, bundle, src)).toThrow('shipped bytes differ');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..6726e96b85789094be20c73c51585ce4d296f0f6 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -43,3 +43,3 @@
+     const original = emitted ?? readFileSync(join(src, '..', 'public', file));
+-    if (!bytes.length || !bytes.equals(original)) throw new Error('shipped bytes differ from build');
++    if (!bytes.length || emitted !== undefined && !bytes.equals(original)) throw new Error('shipped bytes differ from build');
+     expected.delete(file);
+## 4 Drop the required catalogue set
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: 3d5b9ff99ec41b22bc5ec6ddea780f2d147093df
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'requires the town catalogue' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > requires the town catalogue under its own emitted name
+assertion: frontend/test/ios-asset-index.test.ts:99 expect(() => indexIosBuild(dist, changed, src)).toThrow('incomplete iOS bundle');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..3d5b9ff99ec41b22bc5ec6ddea780f2d147093df 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -56,3 +56,3 @@
+   }
+-  if (expected.size || required.size) throw new Error('incomplete iOS bundle');
++  if (expected.size) throw new Error('incomplete iOS bundle');
+   return { schema: 1, files: result };
+## 5 Skip comparing emitted catalogue to source
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: 2a1416f18d3ca78f311fd2edc853eb16172b1143
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a replaced town catalogue' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a replaced town catalogue even if its emitted file agrees with Rollup
+assertion: frontend/test/ios-asset-index.test.ts:111 expect(() => indexIosBuild(dist, changed, src)).toThrow('unexpected ISS catalogue');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..2a1416f18d3ca78f311fd2edc853eb16172b1143 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -51,3 +51,3 @@
+     if (catalogue && (!required.delete(catalogue) ||
+-      !bytes.equals(readFileSync(join(src, 'iss-view', catalogue + '.json'))))) {
++      bytes.length === 0)) {
+       throw new Error('unexpected ISS catalogue');
+## 6 Ignore the recovery query at lookup
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: 16bef220dc6bb908266176985826ac5a399c6db1
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'reads both real emitted' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > reads both real emitted catalogues, chunks, stylesheets and the encoded glyph by exact path
+assertion: frontend/test/ios-asset-index.test.ts:54 expect(lookup('/' + script.path + '?map-retry=no')).toBeNull();
+failure: expected { …(3) } to be null
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..16bef220dc6bb908266176985826ac5a399c6db1 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -36,3 +36,3 @@
+     const record = byPath.get(path);
+-    if (!record || classifyRequest(request, method, '/')?.class !== 'bundled') return null;
++    if (!record || classifyRequest(path, method, '/')?.class !== 'bundled') return null;
+     return record;
+## 7 Use a non-canonical font path
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: e24ae62cc87717ca01ce27a12696070b86fd2586
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'reads both real emitted' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > reads both real emitted catalogues, chunks, stylesheets and the encoded glyph by exact path
+assertion: frontend/test/ios-asset-index.test.ts:49 expect(lookup('/' + item.path.replaceAll(' ', '%20'))).toEqual(item);
+failure: expected null to deeply equal { …(3) }
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..e24ae62cc87717ca01ce27a12696070b86fd2586 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -16,3 +16,3 @@
+   if (parts.some((part) => !/^[A-Za-z0-9][A-Za-z0-9_. -]*$/.test(part) || /[. ]$/.test(part))) return null;
+-  return '/' + parts.map(encodeURIComponent).join('/');
++  return '/' + parts.join('/');
+ }
+## 8 Look up an unregistered script
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: a0d99790c4280deb8f5f3263054068857ecf2449
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects unindexed paths' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects unindexed paths and ambiguous spellings
+assertion: frontend/test/ios-asset-index.test.ts:62 expect(lookup(path)).toBeNull();
+failure: expected { …(3) } to be null
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..a0d99790c4280deb8f5f3263054068857ecf2449 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -35,3 +35,3 @@
+     const path = request.split('?', 1)[0]!;
+-    const record = byPath.get(path);
++    const record = byPath.get(path) ?? byPath.values().next().value;
+     if (!record || classifyRequest(request, method, '/')?.class !== 'bundled') return null;
+## 9 Allow a duplicate file to replace its predecessor
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: b643384fd2cbb96de937c69ee1ebd550162a2e77
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a duplicate' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a duplicate, malformed or traversal entry before lookup
+assertion: frontend/test/ios-asset-index.test.ts:121 expect(() => bundledLookup({ schema: 1, files })).toThrow('invalid bundled asset index');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..b643384fd2cbb96de937c69ee1ebd550162a2e77 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -25,3 +25,3 @@
+     const path = assetPath(record.path);
+-    if (!path || inventory.has(path.toLowerCase()) ||
++    if (!path || 
+       !Number.isSafeInteger(record.bytes) || record.bytes <= 0 || !/^[a-f0-9]{64}$/.test(record.sha256)) {
+## 10 Miss roster inputs in a nested directory
+file: frontend/scripts/ios-asset-index.ts
+clean blob: a3ce84556698b804100a203239a9d1a27216ee31
+mutated blob: 690760997ac61a4d7d04b5d7e10b2bfd57e7b179
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'hashed chunk for /data/crew-roster/roster.json$' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects an emitted roster dependency in a hashed chunk for /data/crew-roster/roster.json
+assertion: frontend/test/ios-asset-index.test.ts:72 expect(() => indexIosBuild(dist, changed, src)).toThrow('excluded roster dependency');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/scripts/ios-asset-index.ts b/frontend/scripts/ios-asset-index.ts
+index a3ce84556698b804100a203239a9d1a27216ee31..690760997ac61a4d7d04b5d7e10b2bfd57e7b179 100644
+--- a/frontend/scripts/ios-asset-index.ts
++++ b/frontend/scripts/ios-asset-index.ts
+@@ -25,3 +25,3 @@
+       const ids = Object.keys(item.modules);
+-      if (ids.some((id) => /(?:^|[/\\])(?:crew-roster(?:\.ts)?(?:[/\\]|$|\?)|[^/\\]*\.csv(?:$|\?))/i.test(id))) {
++      if (ids.some((id) => /(?:^|[/\\])(?:crew-roster(?:\.ts)?(?:$|\?)|[^/\\]*\.csv(?:$|\?))/i.test(id))) {
+         throw new Error('excluded roster dependency');
+## 11 Allow an empty asset index
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: bbe68d7b921f79f97c18cd3e8286fcbc97c75a5f
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a duplicate' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a duplicate, malformed or traversal entry before lookup
+assertion: frontend/test/ios-asset-index.test.ts:117 expect(() => bundledLookup({ schema: 1, files: [] })).toThrow('invalid bundled asset index');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..bbe68d7b921f79f97c18cd3e8286fcbc97c75a5f 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -20,3 +20,3 @@
+ export function bundledLookup(index: AssetIndex) {
+-  if (index.schema !== 1 || !Array.isArray(index.files) || !index.files.length) throw new Error('invalid bundled asset index');
++  if (index.schema !== 1 || !Array.isArray(index.files)) throw new Error('invalid bundled asset index');
+   const inventory = new Set<string>();
+## 12 Permit collisions on a case insensitive filesystem
+file: frontend/src/host/bundled-assets.ts
+clean blob: 0c4d58de37c56a19369b29a117651cd5e78c786e
+mutated blob: 3b1c673a8869e7d9fbf69c1d313c0c60cb592d8b
+test blob: 01f8213d0f114c98e7814309935a7112c7e7693c (frontend/test/ios-asset-index.test.ts)
+command: cd frontend && bun run test test/ios-asset-index.test.ts -t 'rejects a duplicate' --reporter=verbose
+red test: test/ios-asset-index.test.ts > iOS emitted file index > rejects a duplicate, malformed or traversal entry before lookup
+assertion: frontend/test/ios-asset-index.test.ts:121 expect(() => bundledLookup({ schema: 1, files })).toThrow('invalid bundled asset index');
+failure: expected [Function] to throw an error
+red: exit 1, 1 failed | 16 skipped (17)
+green after restore: exit 0, 1 passed | 16 skipped (17)
+patch:
+diff --git a/frontend/src/host/bundled-assets.ts b/frontend/src/host/bundled-assets.ts
+index 0c4d58de37c56a19369b29a117651cd5e78c786e..3b1c673a8869e7d9fbf69c1d313c0c60cb592d8b 100644
+--- a/frontend/src/host/bundled-assets.ts
++++ b/frontend/src/host/bundled-assets.ts
+@@ -25,3 +25,3 @@
+     const path = assetPath(record.path);
+-    if (!path || inventory.has(path.toLowerCase()) ||
++    if (!path || inventory.has(path) ||
+       !Number.isSafeInteger(record.bytes) || record.bytes <= 0 || !/^[a-f0-9]{64}$/.test(record.sha256)) {

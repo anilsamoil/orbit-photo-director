@@ -12,7 +12,10 @@ enum JSONScan {
   }
 
   struct Result {
-    var duplicateKeys: Bool
+    var duplicateFields: Bool
+    // Plan readers also require one byte count per artifact path. An array of
+    // file entries legitimately repeats that path in separate objects.
+    var duplicateKeys: Bool { duplicateFields || seen.count != counts.count }
     var seen: Set<Key>
     var counts: [Count]
     var rootIntegers: [String: String]
@@ -80,7 +83,7 @@ private struct Scanner {
   var index = 0
 
   mutating func scanDocument() throws -> JSONScan.Result {
-    var result = JSONScan.Result(duplicateKeys: false, seen: [], counts: [], rootIntegers: [:])
+    var result = JSONScan.Result(duplicateFields: false, seen: [], counts: [], rootIntegers: [:])
     try parseValue(into: &result, depth: 0, keys: [])
     skip()
     return result
@@ -122,7 +125,7 @@ private struct Scanner {
     }
     while true {
       let key = try parseString()
-      if !seen.insert(key).inserted { result.duplicateKeys = true }
+      if !seen.insert(key).inserted { result.duplicateFields = true }
       skip()
       guard take(UInt8(ascii: ":")) else { throw ScanError.invalid }
       let child = keys + [key]
@@ -171,7 +174,7 @@ private struct Scanner {
 
   private func record(keys: [String], bytes: Int?, into result: inout JSONScan.Result) {
     guard let bytes, !keys.isEmpty else { return }
-    if !result.seen.insert(JSONScan.Key(keys: keys)).inserted { result.duplicateKeys = true }
+    result.seen.insert(JSONScan.Key(keys: keys))
     result.counts.append(JSONScan.Count(keys: keys, bytes: bytes))
   }
 

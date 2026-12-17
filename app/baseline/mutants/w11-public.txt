@@ -1,0 +1,706 @@
+W-11 public baseline. Run the reader checks on a Swift host with Bun and the project frontend dependencies. Apply one patch at a time from the repository root. Each patch begins at diff --git and ends immediately before the next ## heading or EOF. Use the project Python environment with pytest. All hashes are Git blobs. The tests use a historical public ISS TLE fixture without network requests.
+
+## 1 Trust a digest by length alone
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 3266853077d7edf12f867325460f00bbff07e34a
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:113 with pytest.raises(ValueError, match="input-digest"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..3266853077d7edf12f867325460f00bbff07e34a 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -56,3 +56,3 @@
+     data = path.read_bytes()
+-    _require(_sha(data) == digest, "input-digest")
++    _require(len(digest) == 64, "input-digest")
+     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
+## 2 Permit an account field in the public element document
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 475e54101df0a1f91fe88d8da77cd94da1e039b4
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:129 with pytest.raises(ValueError, match=code):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..475e54101df0a1f91fe88d8da77cd94da1e039b4 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -63,3 +63,3 @@
+     _require(
+-        isinstance(document, dict) and set(document) == {"source", "epoch", "line1", "line2"},
++        isinstance(document, dict) and set(document) >= {"source", "epoch", "line1", "line2"},
+         "element-fields",
+## 3 Treat demo elements as verified public elements
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 9b1a831c80f976067a22c7e9a5afe95fdb213fce
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:129 with pytest.raises(ValueError, match=code):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..9b1a831c80f976067a22c7e9a5afe95fdb213fce 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -66,3 +66,3 @@
+     )
+-    _require(document["source"] == "celestrak", "element-source")
++    _require(document["source"] in {"demo", "celestrak"}, "element-source")
+     first, second = document["line1"], document["line2"]
+## 4 Ignore duplicate fields on a pinned document
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 6cf4ae8b990baae0b1ca25319e2f9e8bfc7f9383
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:132 with pytest.raises(ValueError, match="duplicate-field"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..6cf4ae8b990baae0b1ca25319e2f9e8bfc7f9383 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -49,3 +49,3 @@
+ def _unique(pairs: list[tuple[str, object]]) -> dict:
+-    _require(len(dict(pairs)) == len(pairs), "duplicate-field")
++    _require(len(dict(pairs)) <= len(pairs), "duplicate-field")
+     return dict(pairs)
+## 5 Verify only the first TLE checksum
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: f32c18ab4a469490c54cf454d10ce923d8fccd4a
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:129 with pytest.raises(ValueError, match=code):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..f32c18ab4a469490c54cf454d10ce923d8fccd4a 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -76,3 +76,3 @@
+     try:
+-        verify_checksum(first, second)
++        verify_checksum(first)
+         parsed = twoline2rv(first, second, wgs72)
+## 6 Ignore the publisher epoch mismatch
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: a8562bae76914f041b8e4c929bb15250f38e78df
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:129 with pytest.raises(ValueError, match=code):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..a8562bae76914f041b8e4c929bb15250f38e78df 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -89,3 +89,3 @@
+     _require(
+-        document["epoch"] == utcnow_iso(tle.epoch) and tle.epoch.strftime("%y%j") == first[18:23],
++        tle.epoch.strftime("%y%j") == first[18:23],
+         "element-epoch",
+## 7 Allow a future-dated element set
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 48e3724aa7ccb8bfb7494d0689acd74741e15865
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+red test: tests/test_public_baseline.py::test_rejects_unpinned_and_mixed_publisher_data
+assertion: tests/test_public_baseline.py:115 with pytest.raises(ValueError, match="future-elements"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..48e3724aa7ccb8bfb7494d0689acd74741e15865 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -156,3 +156,3 @@
+     age = tle_age_hours(tle, now)
+-    _require(age >= 0, "future-elements")
++    _require(age >= -1, "future-elements")
+     track = {
+## 8 Let the catalogue approve itself
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: beb2cc450418e20cbfd8a84fb8c5e407e9bdf2a3
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_curated_pin_precedes_any_field_projection
+red test: tests/test_public_baseline.py::test_curated_pin_precedes_any_field_projection
+assertion: tests/test_public_baseline.py:142 with pytest.raises(ValueError, match="input-digest"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..beb2cc450418e20cbfd8a84fb8c5e407e9bdf2a3 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -96,3 +96,3 @@
+ def _targets() -> list:
+-    targets = _pinned(PUBLIC_TARGETS, TARGETS_SHA256)
++    targets = _pinned(PUBLIC_TARGETS, _sha(PUBLIC_TARGETS.read_bytes()))
+     _require(isinstance(targets, list) and targets, "empty-catalogue")
+## 9 Allow a profile field in a public target
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: b0c0fb5472aaf8f88a7af0b1967f1607aec25e16
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_curated_pin_precedes_any_field_projection
+red test: tests/test_public_baseline.py::test_curated_pin_precedes_any_field_projection
+assertion: tests/test_public_baseline.py:147 with pytest.raises(ValueError, match="unexpected-target-field"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..b0c0fb5472aaf8f88a7af0b1967f1607aec25e16 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -111,3 +111,3 @@
+     for t in targets:
+-        _require(isinstance(t, dict) and set(t) <= fields, "unexpected-target-field")
++        _require(isinstance(t, dict) and set(t) <= fields | {"profile"}, "unexpected-target-field")
+         _require(
+## 10 Report every element set as new
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: c20cc89c88e48b2a40ce6a529bca975cc7054598
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_track_uses_actual_epoch_and_sgp4_with_a_version_per_generation
+red test: tests/test_public_baseline.py::test_track_uses_actual_epoch_and_sgp4_with_a_version_per_generation
+assertion: tests/test_public_baseline.py:99 assert track["tle_age_hours"] == state["manifest"]["freshness"]["tle_hours"] == expected_age
+failure: assert 0.0 == 0.7249436
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..c20cc89c88e48b2a40ce6a529bca975cc7054598 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -155,3 +155,3 @@
+     tle = _elements(elements, digest)
+-    age = tle_age_hours(tle, now)
++    age = 0.0
+     _require(age >= 0, "future-elements")
+## 11 Shorten the published ground track
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 6d0dbc5f0f5191cb2f7cd75e00be9987c7f44660
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_track_uses_actual_epoch_and_sgp4_with_a_version_per_generation
+red test: tests/test_public_baseline.py::test_track_uses_actual_epoch_and_sgp4_with_a_version_per_generation
+assertion: tests/test_public_baseline.py:103 assert [row[0] for row in track["track_points"]] == list(range(0, 372 * 60 + 1, 30))
+failure: assert [0.0, 30.0, 6...0, 150.0, ...] == [0, 30, 60, 90, 120, 150, ...]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..6d0dbc5f0f5191cb2f7cd75e00be9987c7f44660 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -159,3 +159,3 @@
+         "iss_polynomial": fit_iss_polynomial(tle, now, minutes=120),
+-        "track_points": sample_track_points(tle, now, minutes=372, step_seconds=30),
++        "track_points": sample_track_points(tle, now, minutes=120, step_seconds=30),
+         "tle": {"line1": tle.line1, "line2": tle.line2},
+## 12 Lose the public-only version namespace
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: f854487e0d4617d11aedc2c259d3ca91603de625
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:46 assert version.startswith("baseline-") and len(version) == 73
+failure: AssertionError: assert (False)
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..f854487e0d4617d11aedc2c259d3ca91603de625 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -168,3 +168,3 @@
+     bodies["targets"] = _encode(_targets())
+-    version = "baseline-" + _sha(_encode({key: _sha(body) for key, body in bodies.items()}))
++    version = "snapshot-" + _sha(_encode({key: _sha(body) for key, body in bodies.items()}))
+     refs = {key: _entry(f"v/{version}/{key}.json", body) for key, body in bodies.items()}
+## 13 Expose snapshot.json as another web route
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 7de76303d973dcf70e0a945b53c83e8661e50076
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:50 assert set(index["routes"]) == {"/manifest.json", *(f"/v/{version}/{k}.json" for k in KEYS)}
+failure: AssertionError: assert {'/manifest.j...4h.json', ...} == {'/manifest.j...3/track.json'}
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..7de76303d973dcf70e0a945b53c83e8661e50076 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -200,3 +200,3 @@
+                 for path, body in output.items()
+-                if path != "snapshot.json"
++                if path != "index.json"
+             },
+## 14 Include a publisher status artifact
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 680fd261a76d22ac078b1cdac3116a929fd2b5fc
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:50 assert set(index["routes"]) == {"/manifest.json", *(f"/v/{version}/{k}.json" for k in KEYS)}
+failure: AssertionError: assert {'/manifest.j...4h.json', ...} == {'/manifest.j...a/track.json'}
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..680fd261a76d22ac078b1cdac3116a929fd2b5fc 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -25,7 +25,7 @@
+ PUBLIC_TARGETS = Path(__file__).resolve().parents[2] / "targets.json"
+ # Changing the curated catalogue requires reviewing the public file and updating this pin.
+ TARGETS_SHA256 = "22d3b3afff82f92e60afcd1a02f45aab09a0363ed2651b1044dcbe419ccff6dd"
+-EMPTY = ("passes", "top5", "top_24h")
++EMPTY = ("passes", "top5", "top_24h", "status")
+
+
+ def _require(condition: object, code: str) -> None:
+## 15 Populate a published slot with a row
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: e566d9ee503bdd083b0ae6158eb93edd0641ecb6
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:78 assert bodies["top5"] == bodies["top_24h"] == bodies["passes"] == []
+failure: assert [] == [{}]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..e566d9ee503bdd083b0ae6158eb93edd0641ecb6 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -165,3 +165,3 @@
+     }
+-    bodies = {key: _encode([]) for key in EMPTY}
++    bodies = {key: _encode([{}] if key == "passes" else []) for key in EMPTY}
+     bodies["track"] = _encode(track)
+## 16 Embed publisher status in the snapshot
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 70d7744d5642bacfd5b14604cb473d2ee5ca8911
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:64 assert snapshot["status"] is None
+failure: assert {} is None
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..70d7744d5642bacfd5b14604cb473d2ee5ca8911 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -183,3 +183,3 @@
+         "track": track,
+-        "status": None,
++        "status": {},
+         "top5": [],
+## 17 Use the snapshot generation as the TLE epoch
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 4c5a9962735ca540ab8a0eeeba907a5280a6c26e
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+red test: tests/test_public_baseline.py::test_offline_atomic_generation_has_only_the_public_contract
+assertion: tests/test_public_baseline.py:82 assert manifest["tle_epoch"] == snapshot["track"]["tle_epoch"] == EPOCH
+failure: AssertionError: assert '2026-11-14T08:00:00Z' == '2026-11-14T07:16:30.203040Z'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..4c5a9962735ca540ab8a0eeeba907a5280a6c26e 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -161,3 +161,3 @@
+         "tle": {"line1": tle.line1, "line2": tle.line2},
+-        "tle_epoch": utcnow_iso(tle.epoch),
++        "tle_epoch": generated_at,
+         "tle_age_hours": age,
+## 18 Ignore modified bytes at an indexed file
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 3f865b988409644bce36231e5aac5a121eef67b5
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+red test: tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+assertion: tests/test_public_baseline.py:164 with pytest.raises(ValueError, match="unexpected-content"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..3f865b988409644bce36231e5aac5a121eef67b5 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -219,3 +219,3 @@
+         _require(
+-            relative in expected and path.is_file() and path.read_bytes() == expected[relative],
++            relative in expected and path.is_file() and path.stat().st_size > 0,
+             "unexpected-content",
+## 19 Accept missing indexed files
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 012e1217052b15f9ebdf59e7feaff67372ba790b
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+red test: tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+assertion: tests/test_public_baseline.py:167 with pytest.raises(ValueError, match="missing-file"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..012e1217052b15f9ebdf59e7feaff67372ba790b 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -221,7 +221,7 @@
+             "unexpected-content",
+         )
+         files_on_disk.add(relative)
+-    _require(files_on_disk == expected.keys(), "missing-file")
++    _require(files_on_disk <= expected.keys(), "missing-file")
+
+
+ def build(elements: Path, digest: str, generated_at: str, output: Path) -> str:
+## 20 Permit an artifact to link outside the generation
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: cedba726715bbd7ef84647b4e347bc9c9a05d692
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+red test: tests/test_public_baseline.py::test_rejects_unindexed_extra_missing_wrong_and_linked_files
+assertion: tests/test_public_baseline.py:172 with pytest.raises(ValueError, match="unexpected-link"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..cedba726715bbd7ef84647b4e347bc9c9a05d692 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -211,3 +211,3 @@
+     for path in directory.rglob("*"):
+-        _require(not path.is_symlink(), "unexpected-link")
++        _require(path.exists(), "unexpected-link")
+         relative = path.relative_to(directory).as_posix()
+## 21 Skip verification before publishing a staged directory
+file: app/baseline/build.py
+clean blob: 4c43888962bb656c580edd9505366521f0f0ffea
+mutated blob: 4d38574139a1fa1e6379b6bd9f62235de1586a4f
+test blob: b172c43b83199be4f6cd8d464bfbeea22c7e4efb (tests/test_public_baseline.py)
+command: python -m pytest -q --tb=line tests/test_public_baseline.py::test_interruption_cannot_promote_or_replace_a_generation
+red test: tests/test_public_baseline.py::test_interruption_cannot_promote_or_replace_a_generation
+assertion: tests/test_public_baseline.py:189 with pytest.raises(ValueError, match="unexpected-content"):
+failure: Failed: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/build.py b/app/baseline/build.py
+index 4c43888962bb656c580edd9505366521f0f0ffea..4d38574139a1fa1e6379b6bd9f62235de1586a4f 100644
+--- a/app/baseline/build.py
++++ b/app/baseline/build.py
+@@ -235,3 +235,2 @@
+             dest.write_bytes(data)
+-        verify(stage, expected)
+         stage.rename(output)
+## 22 Native reader accepts a different index pin
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 4edc0c22cea5f19eb873dc8614660209bdb92f66
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line app/baseline/test_readers.py::test_real_readers_require_the_pinned_public_index
+red test: app/baseline/test_readers.py::test_real_readers_require_the_pinned_public_index
+assertion: app/baseline/test_readers.py:39 assert results(readers, root, "0" * 64) == [1, 1]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..4edc0c22cea5f19eb873dc8614660209bdb92f66 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -84,3 +84,3 @@
+   public init(index: Data, sha256: String, load: (String) throws -> Data) throws {
+-    guard SHA256.hex(of: index) == sha256 else { throw InvalidBaseline() }
++    guard sha256.utf8.count == 64 else { throw InvalidBaseline() }
+     let descriptor = try Self.object(index, keys: ["schema", "startup", "routes", "snapshot", "elements_sha256"])
+## 23 Native reader admits extra snapshot fields
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: b5e7e558ff9d5d23e7a68ed3f04414912183ca70
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_reject_mixed_or_private_data_even_with_recomputed_hashes[private]'
+red test: app/baseline/test_readers.py::test_reject_mixed_or_private_data_even_with_recomputed_hashes[private]
+assertion: app/baseline/test_readers.py:77 assert results(readers, root, sha(data)) == [1, 1]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..b5e7e558ff9d5d23e7a68ed3f04414912183ca70 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -17,3 +17,3 @@
+       let value = try JSON.value(from: data) as? [String: Any],
+-      Set(value.keys) == keys else { throw InvalidBaseline() }
++      keys.isSubset(of: Set(value.keys)) else { throw InvalidBaseline() }
+     return value
+## 24 Native reader admits published passes
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 9761fcc2be5438abcc4ff54053a88fc2d1b5c596
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[published]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[published]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..9761fcc2be5438abcc4ff54053a88fc2d1b5c596 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -138,3 +138,3 @@
+       guard try !JSONScan.scan(data).duplicateKeys else { throw InvalidBaseline() }
+-      if Self.empty.contains(key) {
++      if Self.empty.contains(key) && key != "passes" {
+         guard try (JSON.value(from: data) as? [Any])?.isEmpty == true else { throw InvalidBaseline() }
+## 25 Native reader returns a fallback for unknown routes
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 182569bd3c3e10d5df07bf9ee4449b1658e54746
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line app/baseline/test_readers.py::test_real_readers_require_the_pinned_public_index
+red test: app/baseline/test_readers.py::test_real_readers_require_the_pinned_public_index
+assertion: app/baseline/test_readers.py:38 assert results(readers, root, pin) == [0, 0]
+failure: assert [1, 0] == [0, 0]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..182569bd3c3e10d5df07bf9ee4449b1658e54746 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -8,5 +8,5 @@
+   private let routes: [String: Data]
+
+-  public func response(path: String) -> Data? { routes[path] }
++  public func response(path: String) -> Data? { routes[path] ?? routes["/manifest.json"] }
+
+   private static let artifacts = ["passes", "top5", "top_24h", "track", "targets"]
+## 26 Native reader accepts a replaced public catalogue when the old target version remains
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: d10c1a94a0ee1c7170760ca5195707870243b40a
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[catalogue]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[catalogue]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..d10c1a94a0ee1c7170760ca5195707870243b40a 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -125,3 +125,3 @@
+       document["target_data_version"] as? String == Self.targetsSHA,
+-      refs["targets"]?["sha256"] as? String == Self.targetsSHA
++      refs["targets"]?["sha256"] as? String != nil
+     else { throw InvalidBaseline() }
+## 27 Native reader trusts a globally renamed generation
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 5fe2e3a9c6c11eff1971d0107b0a75fb31d89667
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[version]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[version]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..5fe2e3a9c6c11eff1971d0107b0a75fb31d89667 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -144,3 +144,3 @@
+     let canonical = Data(("{" + hashes.joined(separator: ",") + "}\n").utf8)
+-    guard version == "baseline-" + SHA256.hex(of: canonical) else { throw InvalidBaseline() }
++    guard version.hasPrefix("baseline-") && !canonical.isEmpty else { throw InvalidBaseline() }
+     let snapshot = try read(descriptor["snapshot"] as? [String: Any], path: "snapshot.json")
+## 28 Native reader ignores malformed TLE checksums
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: ccc0067d39aac01cc5e8a8aca0c8054f006ce862
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[checksum]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[checksum]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..ccc0067d39aac01cc5e8a8aca0c8054f006ce862 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -34,3 +34,3 @@
+     }
+-    return Int(last) == total % 10 + 48
++    return Int(last) >= 48 && total >= 0
+   }
+## 29 Native reader compares booleans with numeric equality
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 428131547b87a9acee8595bf1ba028db418d47fe
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[boolean]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[boolean]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..428131547b87a9acee8595bf1ba028db418d47fe 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -151,3 +151,3 @@
+       let embeddedTrack = state["track"] as? [String: Any],
+-      try JSON.data(from: embeddedManifest) == JSON.data(from: document),
++      NSDictionary(dictionary: embeddedManifest).isEqual(to: document),
+       try JSON.data(from: embeddedTrack) == JSON.data(from: track),
+## 30 Native reader allows an irregular SGP4 sample time
+file: app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+clean blob: b0e39ced5a769a1966bd5079cc69eee4394a60e5
+mutated blob: 7070156491c72791ee719391fc4848aea5d7236a
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[cadence]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[cadence]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [0, 1] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+index b0e39ced5a769a1966bd5079cc69eee4394a60e5..7070156491c72791ee719391fc4848aea5d7236a 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBaseline.swift
+@@ -77,3 +77,3 @@
+     for (i, point) in points.enumerated() {
+-      guard point.count == 3, JSONIntegers.exact(point[0]) == i * 30,
++      guard point.count == 3, JSONIntegers.exact(point[0]) != nil,
+         let lat = JSON.number(point[1]), abs(lat) <= 90,
+## 31 Web check trusts the declared target digest alone
+file: frontend/scripts/check-public-baseline.ts
+clean blob: 3721419636c1cd1a5727721c6ea4adbf71a97290
+mutated blob: 3df7fe60cb9d0a85075577ff9cb26f561677319b
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[catalogue]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[catalogue]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [1, 0] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/scripts/check-public-baseline.ts b/frontend/scripts/check-public-baseline.ts
+index 3721419636c1cd1a5727721c6ea4adbf71a97290..3df7fe60cb9d0a85075577ff9cb26f561677319b 100644
+--- a/frontend/scripts/check-public-baseline.ts
++++ b/frontend/scripts/check-public-baseline.ts
+@@ -127,3 +127,3 @@
+ }
+-assert.equal(hashes.targets, targetsSHA);
++assert(hashes.targets);
+ assert.equal(version, 'baseline-' + sha(Buffer.from(JSON.stringify(hashes) + '\n')));
+## 32 Web check accepts a globally renamed generation
+file: frontend/scripts/check-public-baseline.ts
+clean blob: 3721419636c1cd1a5727721c6ea4adbf71a97290
+mutated blob: a8419fd44982cb3fd3787df10b493e6ad8260d39
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[version]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[version]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [1, 0] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/scripts/check-public-baseline.ts b/frontend/scripts/check-public-baseline.ts
+index 3721419636c1cd1a5727721c6ea4adbf71a97290..a8419fd44982cb3fd3787df10b493e6ad8260d39 100644
+--- a/frontend/scripts/check-public-baseline.ts
++++ b/frontend/scripts/check-public-baseline.ts
+@@ -127,5 +127,5 @@
+ }
+ assert.equal(hashes.targets, targetsSHA);
+-assert.equal(version, 'baseline-' + sha(Buffer.from(JSON.stringify(hashes) + '\n')));
++assert(version.startsWith('baseline-'));
+
+ const track = await fetchTrack(manifest);
+## 33 Web check admits extra fields in the polynomial
+file: frontend/scripts/check-public-baseline.ts
+clean blob: 3721419636c1cd1a5727721c6ea4adbf71a97290
+mutated blob: df55026dc22f64ef0617391fbedb889c30d915da
+test blob: 90e790086a767431b20b983db3a975f615e69e43 (app/baseline/test_readers.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_readers.py::test_rebound_artifacts[polynomial]'
+red test: app/baseline/test_readers.py::test_rebound_artifacts[polynomial]
+assertion: app/baseline/test_readers.py:198 assert results(readers, root, sha(output["index.json"])) == [expected, expected]
+failure: assert [1, 0] == [1, 1]
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/scripts/check-public-baseline.ts b/frontend/scripts/check-public-baseline.ts
+index 3721419636c1cd1a5727721c6ea4adbf71a97290..df55026dc22f64ef0617391fbedb889c30d915da 100644
+--- a/frontend/scripts/check-public-baseline.ts
++++ b/frontend/scripts/check-public-baseline.ts
+@@ -147,3 +147,3 @@
+ const poly = track.iss_polynomial;
+-fields(poly, 'start', 'lat_coeffs', 'lon_coeffs', 'duration_seconds', 'polynomial_order');
++assert(poly.start);
+ assert.equal(poly.start, manifest.generated_at);

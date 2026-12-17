@@ -1,0 +1,211 @@
+W-11 unsigned package. Run in the project Python environment from the repository root with frozen frontend dependencies, Bun, Node 22 and Swift 6.2 or later. Apply each patch separately. A patch starts at diff --git and ends before the next ## heading or EOF. All hashes are Git blobs. Tests use the checked-in historical ISS fixture.
+
+## 1 Normalize inventory bytes before hashing
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: bb085728813f15cb327c37639a85d606e3fcc7af
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line app/baseline/test_package.py::test_only_native_catalogue_and_build_constant_travel_with_both_roots
+red test: app/baseline/test_package.py::test_only_native_catalogue_and_build_constant_travel_with_both_roots
+assertion: app/baseline/test_package.py:135 assert (target / GENERATED).read_bytes() == pin_source(sha(b"inventory\n"))
+failure: pin ended e59d189, exact inventory pin ended f28370e
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..bb085728813f15cb327c37639a85d606e3fcc7af 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -103,3 +103,3 @@
+     inventory = (resources / "dist-ios-native/inventory.json").read_bytes()
+-    pin = hashlib.sha256(inventory).hexdigest()
++    pin = hashlib.sha256(inventory.rstrip()).hexdigest()
+     generated = stage / "PublicBuild.swift"
+## 2 Rewrite native route catalogue whitespace
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: d44ee3d7bfa64d057d196729d8d5b4d695f9db18
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line app/baseline/test_package.py::test_only_native_catalogue_and_build_constant_travel_with_both_roots
+red test: app/baseline/test_package.py::test_only_native_catalogue_and_build_constant_travel_with_both_roots
+assertion: app/baseline/test_package.py:136 assert (target / ROUTES).read_bytes() == b"source catalogue\n"
+failure: native catalogue lost its final newline
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..d44ee3d7bfa64d057d196729d8d5b4d695f9db18 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -101,3 +101,3 @@
+         (frontend / name).rename(resources / name)
+-    _copy(frontend / "src/host/routes.json", resources / "routes.json")
++    (resources / "routes.json").write_bytes((frontend / "src/host/routes.json").read_bytes().strip())
+     inventory = (resources / "dist-ios-native/inventory.json").read_bytes()
+## 3 Follow a linked input
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: 697f213b605cd4f6e7533921bc7b9c81f9ac0e20
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line app/baseline/test_package.py::test_catalogue_cannot_be_a_link
+red test: app/baseline/test_package.py::test_catalogue_cannot_be_a_link
+assertion: app/baseline/test_package.py:144 with pytest.raises(ValueError, match="linked-source"):
+failure: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..697f213b605cd4f6e7533921bc7b9c81f9ac0e20 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -37,3 +37,3 @@
+ def _copy(source: Path, dest: Path) -> None:
+-    if source.is_symlink():
++    if source.is_symlink() and not source.is_file():
+         raise ValueError("linked-source")
+## 4 Trust delivered bytes when preparing expected content
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: c33d6c4e9fef5501c31889238d793f17307c47a7
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_every_delivered_byte_must_match[catalogue]'
+red test: app/baseline/test_package.py::test_every_delivered_byte_must_match[catalogue]
+assertion: app/baseline/test_package.py:172 with pytest.raises(ValueError):
+failure: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..c33d6c4e9fef5501c31889238d793f17307c47a7 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -112,3 +112,3 @@
+     expected = {
+-        file.relative_to(stage).as_posix(): file.read_bytes()
++        file.relative_to(stage).as_posix(): (output / file.relative_to(stage)).read_bytes()
+         for file in stage.rglob("*")
+## 5 Accept the delivered pin as authoritative
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: fd202060dbb77d42e41fb560ccca40461403b51b
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_every_delivered_byte_must_match[generated]'
+red test: app/baseline/test_package.py::test_every_delivered_byte_must_match[generated]
+assertion: app/baseline/test_package.py:172 with pytest.raises(ValueError):
+failure: DID NOT RAISE ValueError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..fd202060dbb77d42e41fb560ccca40461403b51b 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -112,3 +112,3 @@
+     expected = {
+-        file.relative_to(stage).as_posix(): file.read_bytes()
++        file.relative_to(stage).as_posix(): ((output / file.name) if file.name == "PublicBuild.swift" else file).read_bytes()
+         for file in stage.rglob("*")
+## 6 Permit an output directory inside the source tree
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: 9ed6c09e0ca170fbd2e1c6cb52f11d96b2c320f2
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[source]'
+red test: app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[source]
+assertion: app/baseline/test_package.py:194 assert not attempts
+failure: unexpected build was attempted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..9ed6c09e0ca170fbd2e1c6cb52f11d96b2c320f2 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -122,3 +122,3 @@
+ ) -> None:
+-    if output.resolve().is_relative_to(ROOT):
++    if output.resolve() == ROOT:
+         raise ValueError("output-in-source")
+## 7 Reuse an existing directory on publish
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: d8a8a132c699817f4a36972d958abb11f2b74aae
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[existing]'
+red test: app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[existing]
+assertion: app/baseline/test_package.py:194 assert not attempts
+failure: unexpected build was attempted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..d8a8a132c699817f4a36972d958abb11f2b74aae 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -124,3 +124,3 @@
+         raise ValueError("output-in-source")
+-    if output.is_symlink() or (output.exists() and not verify_only):
++    if output.is_symlink():
+         raise ValueError("invalid-output")
+## 8 Ignore dangling output links
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: 731877ce08b1181bfe386b3be38e1bc90c223ecc
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[dangling]'
+red test: app/baseline/test_package.py::test_unsafe_output_stops_before_a_build[dangling]
+assertion: app/baseline/test_package.py:194 assert not attempts
+failure: unexpected build was attempted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..731877ce08b1181bfe386b3be38e1bc90c223ecc 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -124,3 +124,3 @@
+         raise ValueError("output-in-source")
+-    if output.is_symlink() or (output.exists() and not verify_only):
++    if output.exists() and not verify_only:
+         raise ValueError("invalid-output")
+## 9 Ignore failed Swift bundle validation before publication
+file: app/baseline/package.py
+clean blob: 93923164e148a1072921936ebcb223746f9ff599
+mutated blob: 5d92e97a15a868254eb7097d2716c2edca3bb2ab
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line app/baseline/test_package.py::test_bad_catalogue_prevents_publication
+red test: app/baseline/test_package.py::test_bad_catalogue_prevents_publication
+assertion: app/baseline/test_package.py:206 with pytest.raises(subprocess.CalledProcessError) as error:
+failure: DID NOT RAISE CalledProcessError
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/package.py b/app/baseline/package.py
+index 93923164e148a1072921936ebcb223746f9ff599..5d92e97a15a868254eb7097d2716c2edca3bb2ab 100644
+--- a/app/baseline/package.py
++++ b/app/baseline/package.py
+@@ -92,3 +92,2 @@
+     )
+-    _run(str(checker), stage / "Resources")
+     return stage
+## 10 Use a resource-derived digest instead of the compiled build constant
+file: app/baseline/check_package.swift
+clean blob: f666013f79821e61fd85f4e8eadbb7c940804f58
+mutated blob: ed77416555115abc2e0445da1442285d6d36fcb2
+test blob: 70af227198c2ed3a151904c0bc5a55c110b401f5 (app/baseline/test_package.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_package.py::test_compiled_constant_and_reader_reject_mixed_resources[inventory]'
+red test: app/baseline/test_package.py::test_compiled_constant_and_reader_reject_mixed_resources[inventory]
+assertion: app/baseline/test_package.py:104 assert subprocess.run([checker, root]).returncode == 1  # noqa: S603
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/baseline/check_package.swift b/app/baseline/check_package.swift
+index f666013f79821e61fd85f4e8eadbb7c940804f58..ed77416555115abc2e0445da1442285d6d36fcb2 100644
+--- a/app/baseline/check_package.swift
++++ b/app/baseline/check_package.swift
+@@ -10,3 +10,3 @@
+         nativeRoot: root.appendingPathComponent("dist-ios-native"),
+-        inventorySHA256: PublicBuild.inventorySHA256,
++        inventorySHA256: SHA256.hex(of: try Data(contentsOf: root.appendingPathComponent("dist-ios-native/inventory.json"))),
+         routes: Data(contentsOf: root.appendingPathComponent("routes.json")))

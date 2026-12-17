@@ -4,6 +4,7 @@
   "src/host/ios-gates.test.ts": 0.3,
   "src/host/ios-r8.test.ts": 0.3,
   "src/host/ios-r9.test.ts": 0.4,
+  "test/ios-asset-index.test.ts": 0.274,
   "test/ios-protocol.test.ts": 0.4,
   "src/map/features/basemap/basemap.test.ts": 0.475,
   "src/map/features/follow-iss/follow-iss.test.ts": 0.572,
