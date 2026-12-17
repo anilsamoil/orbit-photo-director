@@ -70,3 +70,25 @@ python -m app.tiles.lockcheck --lock "$STAGE/pack.lock.json" --pins app/tiles/pa
 ```
 
 The ordinary repository test checks the pinned metadata and requires rejection of an empty stage. Only verification with all six retained files establishes that the assets match. No imagery or rendered labels are stored in Git.
+
+## Stage the reviewed assets for an app build
+
+From the repository root, point `ARCHIVE` at the retained six-file
+`snap-zoom0-5-verify.zip` and `OUTPUT` at a new directory under an existing
+build directory outside the checkout. Use Python 3.11 or later. Staging requires
+an atomic rename that preserves existing destinations, including empty directories.
+On Linux this uses `renameat2` and on macOS it uses `renamex_np`.
+
+```sh
+python -m app.tiles.stage --archive "$ARCHIVE" --output "$OUTPUT"
+python -m app.tiles.stage --verify --output "$OUTPUT"
+```
+
+The first command checks the reviewed ZIP, lock and input digests. It runs
+`app.tiles.lockcheck` on all six files against the separate pins and tile
+catalogue before publishing the two MBTiles files and the label GeoJSON
+together. The second command checks the exact filenames, sizes and SHA-256
+digests after staging or copying. Keep the ZIP and generated assets out of Git.
+
+Run `python -m pytest -q tests/test_baseline_stage.py` for the synthetic
+archive tests. They run offline without the retained ZIP.
