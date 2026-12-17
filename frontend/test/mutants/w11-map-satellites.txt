@@ -1,0 +1,332 @@
+W-11 optional Map Satellites and Help. Apply each patch separately from the repository root. Each patch begins at diff --git and ends before the next ## heading or EOF. Preserve blank context lines. All hashes are Git blobs. These commands use only fixture data.
+
+## 1 Show the Starship Help row unconditionally
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: b43a098d36444a2f1d927005dfbc2bb1f5521956
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:433 expect(help.has('Starship')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..b43a098d36444a2f1d927005dfbc2bb1f5521956 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -311,3 +311,3 @@
+       },
+-      ...(satellites ? [{
++      ...(true ? [{
+         icon: '🚀',
+## 2 Restore a Starship reference in the legend text
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: 6adc58c613b1a6c18682356168485939aa45fa7a
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:434 expect(help.get('Rows')?.includes('Starship')).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..6adc58c613b1a6c18682356168485939aa45fa7a 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -309,3 +309,3 @@
+           'close it. That choice is not remembered. A live IR warning adds a mark ' +
+-          'on Legend while the list is closed.',
++          'on Legend while the list is closed. Starship is not a legend row.',
+       },
+## 3 Keep the optional satellite picker instructions
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: e8622e6babac5010ce9a60edb626b57406c8015c
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:436 expect(help.get('Right edge')).toContain('place labels, and extra ISS orbits. ISS up');
+failure: expected 'Right edge Also on the right edge: th…' to contain 'place labels, and extra ISS orbits. I…'
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..e8622e6babac5010ce9a60edb626b57406c8015c 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -355,3 +355,3 @@
+           'until you turn them on), place labels, ' +
+-          (satellites
++          (true
+             ? 'extra ISS orbits, and other satellites (Tiangong, Hubble, X-37B, or a name you add). '
+## 4 Include other satellites in time slider instructions
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: 3ea59fc4d218d095edfc4e03a29ccfdfd138f2c5
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:437 expect(help.get('Time slider')).toContain('the station, the day-night line, and the pins follow');
+failure: expected 'Time slider Drag the slider, or step …' to contain 'the station, the day-night line, and …'
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..3ea59fc4d218d095edfc4e03a29ccfdfd138f2c5 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -373,3 +373,3 @@
+           'next 36 hours. The track, the station, the day-night line, ' +
+-          (satellites ? 'other satellites, ' : '') +
++          'other satellites, ' +
+           'and the pins follow. The backward steps stop at now. ' +
+## 5 Leave optional satellite guidance in the ISS readout
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: e2e03e6a51f22ab3f69aec62dec5921f86eea299
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:439 expect(help.get('ISS readout')).not.toContain('Tracked satellites');
+failure: expected 'ISS readout The top bar shows ISS, th…' not to contain 'Tracked satellites'
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..e2e03e6a51f22ab3f69aec62dec5921f86eea299 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -441,3 +441,3 @@
+           'Your name opens Profile.' +
+-          (satellites ? ' Tracked satellites you turn on can appear after a vertical bar.' : ''),
++          (true ? ' Tracked satellites you turn on can appear after a vertical bar.' : ''),
+       },
+## 6 Drop satellite instructions from browser Help
+file: frontend/src/help.ts
+clean blob: e8a53c9f12a31e16847a751ac6273eb9763bc587
+mutated blob: f2f04bd4bdf2ac5d03b61a9c30f9e53baa17280b
+test blob: 3de5cae4626777ed054457e7bcee5ec0b32a7c94 (frontend/test/help.test.ts)
+command: cd frontend && bun run test test/help.test.ts -t 'without satellite controls on startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/help.test.ts > optional Map Satellites help > keeps the ISS instructions without satellite controls on startup.v1
+assertion: frontend/test/help.test.ts:446 expect(full.has('Starship')).toBe(true);
+failure: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 36 skipped (37)
+green after restore: exit 0, 1 passed | 36 skipped (37)
+patch:
+diff --git a/frontend/src/help.ts b/frontend/src/help.ts
+index e8a53c9f12a31e16847a751ac6273eb9763bc587..f2f04bd4bdf2ac5d03b61a9c30f9e53baa17280b 100644
+--- a/frontend/src/help.ts
++++ b/frontend/src/help.ts
+@@ -842,3 +842,3 @@
+ 
+-  for (const section of helpSections(hasMapSatellites())) {
++  for (const section of helpSections(false)) {
+     const h = document.createElement('h4');
+## 7 Retain the optional dock button
+file: frontend/src/map-chrome.ts
+clean blob: 77b1dead7f66e524b1488fd8e7c84164bc5ed0bb
+mutated blob: 6792f50aa3a6e9facaa2cafceae994e00b26f3da
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:277 expect(toggle).toBeNull();
+failure: expected <button …(1)></button> to be null
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 77b1dead7f66e524b1488fd8e7c84164bc5ed0bb..6792f50aa3a6e9facaa2cafceae994e00b26f3da 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -7,3 +7,2 @@
+   if (enabled) return;
+-  document.getElementById('toggle-satellite-picker')?.remove();
+   document.getElementById('satellite-picker-panel')?.remove();
+## 8 Retain the optional picker panel
+file: frontend/src/map-chrome.ts
+clean blob: 77b1dead7f66e524b1488fd8e7c84164bc5ed0bb
+mutated blob: 1f1d6309fffdd904b3025b0ac6d72a6952a4df11
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:278 expect(picker).toBeNull();
+failure: expected <div id="satellite-picker-panel"></div> to be null
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index 77b1dead7f66e524b1488fd8e7c84164bc5ed0bb..1f1d6309fffdd904b3025b0ac6d72a6952a4df11 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -8,3 +8,2 @@
+   document.getElementById('toggle-satellite-picker')?.remove();
+-  document.getElementById('satellite-picker-panel')?.remove();
+ }
+## 9 Read the optional tracked artifact on every host
+file: frontend/src/map/index.ts
+clean blob: 747198a51e8e0e8ccfadde2bea78b32431cdc8c0
+mutated blob: c8ae263d72b754325fb3003b02b2ab02ccc6c6e2
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:284 expect(urls.some(url => url.endsWith('/tracked.json'))).toBe(false);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+index 747198a51e8e0e8ccfadde2bea78b32431cdc8c0..c8ae263d72b754325fb3003b02b2ab02ccc6c6e2 100644
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -343,3 +343,3 @@
+   }
+-  const tracked = showSatellites ? loadTrackedRecords(manifest) : null;
++  const tracked = loadTrackedRecords(manifest);
+   setBasemapManifest(manifest);
+## 10 Mount the satellites feature and restore saved selections
+file: frontend/src/map/index.ts
+clean blob: 747198a51e8e0e8ccfadde2bea78b32431cdc8c0
+mutated blob: 84fef2dc5660ca06e169989587642ffd99174676
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:280 expect(reads).not.toHaveBeenCalledWith('opd-selected-satellites');
+failure: expected "getItem" to not be called with arguments: [ 'opd-selected-satellites' ]
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+index 747198a51e8e0e8ccfadde2bea78b32431cdc8c0..84fef2dc5660ca06e169989587642ffd99174676 100644
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -440,3 +440,2 @@
+     for (const feature of FEATURES) {
+-      if (feature === satellites && !showSatellites) continue;
+       feature.mount(core);
+## 11 Choose the feature by platform and ignore the installed capability
+file: frontend/src/map/index.ts
+clean blob: 747198a51e8e0e8ccfadde2bea78b32431cdc8c0
+mutated blob: 3b40b7c72478e0ffa7e5dc0f2a2c2ddb72e1c588
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .tiles' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'tiles.v1'
+assertion: frontend/test/map-render-contract.test.ts:277 expect(toggle).toBeNull();
+failure: expected <button …(1)></button> to be null
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+index 747198a51e8e0e8ccfadde2bea78b32431cdc8c0..3b40b7c72478e0ffa7e5dc0f2a2c2ddb72e1c588 100644
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -325,3 +325,3 @@
+ 
+-  const showSatellites = hasMapSatellites();
++  const showSatellites = hostKind() !== 'ios';
+   syncSatellitePicker(showSatellites);
+## 12 Look up a satellite on a host without the capability
+file: frontend/src/satellites.ts
+clean blob: 1fba28eb5e3ab5b0588bdef2882d2330e53350af
+mutated blob: 2915400bb6ce5f0bbd505968f9ed03fd4310623c
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'declines direct satellite lookup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > declines direct satellite lookup before reading cached or remote elements when disabled
+assertion: frontend/test/map-render-contract.test.ts:305 expect(reads).not.toHaveBeenCalled();
+failure: expected "getItem" to not be called at all, but actually been called 1 times
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/satellites.ts b/frontend/src/satellites.ts
+index 1fba28eb5e3ab5b0588bdef2882d2330e53350af..2915400bb6ce5f0bbd505968f9ed03fd4310623c 100644
+--- a/frontend/src/satellites.ts
++++ b/frontend/src/satellites.ts
+@@ -507,3 +507,2 @@
+ ): Promise<OrbitLookup> {
+-  if (!hasMapSatellites()) return { state: 'failed', cause: 'network' };
+   const row = publishedRow(meta, published);
+## 13 Skip the ISS track along with the optional satellite list
+file: frontend/src/map/index.ts
+clean blob: 747198a51e8e0e8ccfadde2bea78b32431cdc8c0
+mutated blob: 77b83f827723942c9ca211fb299c8101f751eff9
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:283 expect(urls.some(url => url.endsWith('/track.json'))).toBe(true);
+failure: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+index 747198a51e8e0e8ccfadde2bea78b32431cdc8c0..77b83f827723942c9ca211fb299c8101f751eff9 100644
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -374,3 +374,3 @@
+     }
+-    track = await fetchArtifact<Track>(manifest, 'track').catch(() => null);
++    if (showSatellites) track = await fetchArtifact<Track>(manifest, 'track').catch(() => null);
+     if (generation !== mapRender.generation) return;
+## 14 Display optional satellite controls during a pending manifest
+file: frontend/src/main.ts
+clean blob: c87dbed7136eee3c84d9f3c313e00704dd2055b4
+mutated blob: 8ff806d9c538aae0499df0c44f65d1d1be58a275
+test blob: 78457934729ba1601687cdeb852c5372cbeaad13 (frontend/test/main-integration.test.ts)
+command: cd frontend && bun run test test/main-integration.test.ts -t 'applies satellite picker availability before the first manifest on a .limited' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/main-integration.test.ts > main.ts: boot order > applies satellite picker availability before the first manifest on a 'limited' host
+assertion: frontend/test/main-integration.test.ts:255 expect(!!document.getElementById('toggle-satellite-picker')).toBe(enabled);
+failure: expected true to be false // Object.is equality
+red: exit 1, 1 failed | 60 skipped (61)
+green after restore: exit 0, 1 passed | 60 skipped (61)
+patch:
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+index c87dbed7136eee3c84d9f3c313e00704dd2055b4..8ff806d9c538aae0499df0c44f65d1d1be58a275 100644
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -2193,3 +2193,2 @@
+ async function init(): Promise<void> {
+-  syncSatellitePicker(hasMapSatellites());
+   bindMapChrome();
+## 15 Remove browser satellite controls before the first manifest
+file: frontend/src/main.ts
+clean blob: c87dbed7136eee3c84d9f3c313e00704dd2055b4
+mutated blob: 65b1e97200c5559f49ff8a6dcccd8681842f5585
+test blob: 78457934729ba1601687cdeb852c5372cbeaad13 (frontend/test/main-integration.test.ts)
+command: cd frontend && bun run test test/main-integration.test.ts -t 'applies satellite picker availability before the first manifest on a .browser' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/main-integration.test.ts > main.ts: boot order > applies satellite picker availability before the first manifest on a 'browser' host
+assertion: frontend/test/main-integration.test.ts:255 expect(!!document.getElementById('toggle-satellite-picker')).toBe(enabled);
+failure: expected false to be true // Object.is equality
+red: exit 1, 1 failed | 60 skipped (61)
+green after restore: exit 0, 1 passed | 60 skipped (61)
+patch:
+diff --git a/frontend/src/main.ts b/frontend/src/main.ts
+index c87dbed7136eee3c84d9f3c313e00704dd2055b4..65b1e97200c5559f49ff8a6dcccd8681842f5585 100644
+--- a/frontend/src/main.ts
++++ b/frontend/src/main.ts
+@@ -2193,3 +2193,3 @@
+ async function init(): Promise<void> {
+-  syncSatellitePicker(hasMapSatellites());
++  syncSatellitePicker(false);
+   bindMapChrome();
+## 16 Allow direct map rendering to bypass the startup guard
+file: frontend/src/map/index.ts
+clean blob: 747198a51e8e0e8ccfadde2bea78b32431cdc8c0
+mutated blob: 15a1b41e07092a55a0a9011549fea6f3524b8b1a
+test blob: b909426e6db9acaab738b89bd1d299c9086a61e9 (frontend/test/map-render-contract.test.ts)
+command: cd frontend && bun run test test/map-render-contract.test.ts -t 'omits controls, restored selections and lookups on .startup' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/map-render-contract.test.ts > optional Map Satellites capability > omits controls, restored selections and lookups on 'startup.v1'
+assertion: frontend/test/map-render-contract.test.ts:277 expect(toggle).toBeNull();
+failure: expected <button …(1)></button> to be null
+red: exit 1, 1 failed | 14 skipped (15)
+green after restore: exit 0, 1 passed | 14 skipped (15)
+patch:
+diff --git a/frontend/src/map/index.ts b/frontend/src/map/index.ts
+index 747198a51e8e0e8ccfadde2bea78b32431cdc8c0..15a1b41e07092a55a0a9011549fea6f3524b8b1a 100644
+--- a/frontend/src/map/index.ts
++++ b/frontend/src/map/index.ts
+@@ -326,3 +326,2 @@
+   const showSatellites = hasMapSatellites();
+-  syncSatellitePicker(showSatellites);
+ 

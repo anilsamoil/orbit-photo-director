@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserHost } from '../src/host/browser';
+import { installHost } from '../src/host/facade';
+import { dispatchAdapterTransport } from './adapter-transport';
 
 import { bindHelp, openHelpModal, syncHelpButton } from '../src/help';
 
@@ -410,5 +413,41 @@ describe('condition-row → almanac deep-link contract (Unit 9 integration)', ()
       openHelpModal(anchor);
       expect(spy, anchor).toHaveBeenCalledWith({ block: 'start' });
     }
+  });
+});
+
+describe('optional Map Satellites help', () => {
+  function entries() {
+    openHelpModal();
+    const items = document.querySelectorAll('.help-modal .help-item-text');
+    return new Map(Array.from(items, item => [
+      item.querySelector('strong')!.textContent!.trim(), item.textContent!,
+    ]));
+  }
+
+  it.each(['startup.v1', 'identity.v1'])('keeps the ISS instructions without satellite controls on %s', capability => {
+    const browser = createBrowserHost(dispatchAdapterTransport);
+    installHost({ ...browser, kind: 'ios', capabilities: new Set([capability]) });
+    try {
+      const help = entries();
+      expect(help.has('Starship')).toBe(false);
+      expect(help.get('Rows')?.includes('Starship')).toBe(false);
+      expect(help.get('Rows')).toContain('targets, and your white rings are not rows');
+      expect(help.get('Right edge')).toContain('place labels, and extra ISS orbits. ISS up');
+      expect(help.get('Time slider')).toContain('the station, the day-night line, and the pins follow');
+      expect(help.get('ISS readout')).toContain('latitude, longitude, and the region below the station');
+      expect(help.get('ISS readout')).not.toContain('Tracked satellites');
+      expect(document.querySelector('.help-body')!.textContent).not.toMatch(/Starship|CelesTrak|Tiangong|other satellites/);
+    } finally {
+      document.querySelector<HTMLButtonElement>('.help-close')!.click();
+      installHost(browser);
+    }
+    const full = entries();
+    expect(full.has('Starship')).toBe(true);
+    expect(full.get('Starship')).toContain('Checking it again asks CelesTrak directly.');
+    expect(full.get('Rows')).toContain('targets, Starship, and your white rings');
+    expect(full.get('Right edge')).toContain('other satellites (Tiangong, Hubble, X-37B, or a name you add)');
+    expect(full.get('Time slider')).toContain('the day-night line, other satellites, and the pins follow');
+    expect(full.get('ISS readout')).toContain('Tracked satellites you turn on can appear after a vertical bar.');
   });
 });

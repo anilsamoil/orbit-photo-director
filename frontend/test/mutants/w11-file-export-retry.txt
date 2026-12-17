@@ -1,0 +1,23 @@
+W-11 browser Map Retry. Run from the repository root with local frozen Bun dependencies and a local Chromium. Apply the single patch from diff --git to EOF. All hashes are Git blobs. This check used local browser fixtures with off-machine connections blocked.
+
+## 1 Split file export into a separate dependency of lazy Profile hydration
+file: frontend/vite.config.ts
+clean blob: c904fbacb9d39e8c96aeb26bbe13648e3e23b0e9
+mutated blob: 1568a87c7e542672ea2a21badde43449e5515aef
+test blob: 37ea355bcaeb2f614ab4395343ac2bb98ed76dc3 (frontend/test/map-retry-production.test.ts)
+command: cd frontend && bun run test test/map-retry-production.test.ts --maxWorkers=1 --minWorkers=1 --reporter=verbose
+red test: test/map-retry-production.test.ts > production map Retry > loads the built map through Retry and requests the emitted catalogs
+assertion: frontend/test/map-retry-production.test.ts:473 expect(runtime.map((row) => row.url).sort()).toEqual(failed ? preloadUrls.sort() : []);
+failure: expected [ …(2) ] to deeply equal []
+red: exit 1, 1 failed | 1 passed (2)
+green after restore: exit 0, 2 passed (2)
+patch:
+diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
+index c904fbacb9d39e8c96aeb26bbe13648e3e23b0e9..1568a87c7e542672ea2a21badde43449e5515aef 100644
+--- a/frontend/vite.config.ts
++++ b/frontend/vite.config.ts
+@@ -149,4 +149,2 @@ const webConfig = defineConfig({
+           if (id.includes('node_modules/maplibre-gl/')) return 'maplibre-vendor';
+-          // Keep profile hydration a single lazy import on a Map retry.
+-          if (id.endsWith('/index.html') || id.endsWith('/src/host/file-export.ts')) return 'index';
+           return undefined;

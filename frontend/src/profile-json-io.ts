@@ -116,6 +116,10 @@ export function exportProfileJson(
   if (!profile) {
     throw new Error(`no profile in localStorage for "${profileName}"`);
   }
+  return serializeProfileJson(profile, appVersion, now);
+}
+
+export function serializeProfileJson(profile: Readonly<Profile>, appVersion: string, now = new Date()): string {
   const envelope: ProfileExportEnvelope = {
     format: PROFILE_EXPORT_FORMAT,
     schemaVersion: profile.version,

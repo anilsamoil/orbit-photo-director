@@ -61,6 +61,7 @@
   "test/inset-gate.test.ts": 0.339,
   "test/inset-host.test.ts": 0.768,
   "test/ios-asset-index.test.ts": 0.274,
+  "test/ios-file-export.test.ts": 0.108,
   "test/ios-plan-panes.test.ts": 1,
   "test/ios-protocol.test.ts": 0.4,
   "test/iss-aim-keys.test.ts": 0.429,

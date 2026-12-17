@@ -24,7 +24,8 @@ import exifr from 'exifr';
 import type { Track } from './types';
 import { issLookupCandidates, propagateBestIssTle } from './iss-tle';
 import { CURATED_SATELLITES, resolveOrbit } from './satellites';
-import { downloadKml, googleEarthWebUrl, type LookupResult } from './kml';
+import { buildKml, downloadKml, googleEarthWebUrl, kmlFilename, type LookupResult } from './kml';
+import { bindFileExport } from './host/file-export';
 
 // Re-export so callers can import the type from a single module.
 export type { LookupResult } from './kml';
@@ -269,7 +270,6 @@ export function renderLookupTab(
     kmlBtn.type = 'button';
     kmlBtn.className = 'lookup-btn';
     kmlBtn.textContent = 'Download .kml';
-    kmlBtn.addEventListener('click', () => downloadKml(result));
 
     const geBtn = document.createElement('button');
     geBtn.type = 'button';
@@ -280,6 +280,9 @@ export function renderLookupTab(
     });
 
     actions.append(mapBtn, kmlBtn, geBtn);
+    bindFileExport(kmlBtn, () => downloadKml(result), () => ({
+      kind: 'photo-lookup-kml', suggestedBasename: kmlFilename(result), contents: buildKml(result),
+    }));
     resultEl.append(conf, pos, actions);
 
     // Auto-drop the pin on the map immediately (saves a click for the

@@ -147,6 +147,8 @@ const webConfig = defineConfig({
         // (~5 KB gzipped) instead of the full 220 KB.
         manualChunks: (id) => {
           if (id.includes('node_modules/maplibre-gl/')) return 'maplibre-vendor';
+          // Keep profile hydration a single lazy import on a Map retry.
+          if (id.endsWith('/index.html') || id.endsWith('/src/host/file-export.ts')) return 'index';
           return undefined;
         },
       },

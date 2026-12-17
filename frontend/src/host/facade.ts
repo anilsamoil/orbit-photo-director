@@ -7,6 +7,7 @@ export type StringFetch = (input: string, init?: HostRequestInit) => Promise<Res
 
 /** The only surface shared callers use. The browser and iOS adapters are installed at startup. */
 export interface HostPort {
+  readonly fileExport?: Host['fileExport'];
   startup?(): Promise<HostStartup>;
   readonly capabilities: ReadonlySet<string>;
   request(path: string, init?: HostRequestInit): Promise<Response>;
@@ -35,7 +36,7 @@ export function installHost(next: Host): void {
   (globalThis as GlobalHost)[HOST_FACTORY] = () => next;
 }
 
-const PORT_FIELDS = new Set<string>(['capabilities', 'startup', 'request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
+const PORT_FIELDS = new Set<string>(['capabilities', 'fileExport', 'startup', 'request', 'online', 'probe', 'snapshot', 'outbox', 'tileUrl', 'on']);
 
 function seamHost(host: Host | HostPort): HostPort {
   return new Proxy(host, {
@@ -55,6 +56,10 @@ export function installedHost(): HostPort {
   if (fromFactory) port = fromFactory;
   if (!port) throw new Error('host is not installed');
   return seamHost(port);
+}
+
+export function hasMapSatellites(): boolean {
+  return installedHost().capabilities.has('map-satellites.v1');
 }
 
 export function hostRequest(path: string, init?: HostRequestInit): Promise<Response> {

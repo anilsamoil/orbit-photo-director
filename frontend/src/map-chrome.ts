@@ -3,6 +3,12 @@ import { needsZoomRow, solveChromeSlots, TIME_LINE_WIDTH, type Box, type ChromeM
 const STORAGE_KEY = 'opd-map-chrome';
 const timeLinePx = 44;
 
+export function syncSatellitePicker(enabled: boolean): void {
+  if (enabled) return;
+  document.getElementById('toggle-satellite-picker')?.remove();
+  document.getElementById('satellite-picker-panel')?.remove();
+}
+
 export function readMapChromeShown(): boolean {
   try {
     return localStorage.getItem(STORAGE_KEY) === 'shown';

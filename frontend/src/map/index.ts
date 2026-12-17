@@ -1,6 +1,7 @@
 import type { InsetHandle } from '../insets/host';
 import { hostKind, ingestPasses, layerById, selectIosPool, shownAttribution } from '../host/catalogue';
-import { hostTileUrl } from '../host/facade';
+import { hasMapSatellites, hostTileUrl } from '../host/facade';
+import { syncSatellitePicker } from '../map-chrome';
 import { tileLayer, tileTemplate } from '../host/tiles';
 import type { TileLayerId } from '../host/types';
 import type { Manifest, PassEntry, Track } from '../types';
@@ -55,7 +56,7 @@ import {
 } from './features/iss-marker';
 import { groundTrackFeatures } from './features/ground-track/geometry';
 import { refreshLabels, resetLabelsForTest } from './features/labels';
-import { applyPublishedOrbits } from './features/satellites';
+import { applyPublishedOrbits, satellites } from './features/satellites';
 import {
   ascentPadLayer,
   ascentTrajectoryLayer,
@@ -322,6 +323,9 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   const container = document.getElementById('map');
   if (!container) return;
 
+  const showSatellites = hasMapSatellites();
+  syncSatellitePicker(showSatellites);
+
   const profileName = parseProfileFromURL(window.location.href);
   const ios = hostKind() === 'ios';
   const generation = ++mapRender.generation;
@@ -337,7 +341,7 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
     track = await fetchArtifact<Track>(manifest, 'track');
     if (generation !== mapRender.generation) return;
   }
-  const tracked = loadTrackedRecords(manifest);
+  const tracked = showSatellites ? loadTrackedRecords(manifest) : null;
   setBasemapManifest(manifest);
 
   if (!core) {
@@ -410,7 +414,9 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   syncMapLaunchMode();
   bindLaunchStore();
   syncIssMarker(core);
-  applyPublishedOrbits(trackedRecords);
+  if (trackedRecords) {
+    applyPublishedOrbits(trackedRecords);
+  }
 
   if (isFirstInit) {
     clock.every(1000, (nowMs) => {
@@ -430,7 +436,12 @@ export async function renderMap(manifest: Manifest, restoredPool?: PassEntry[] |
   bindTimeSlider();
   bindBearingToggle();
   bindFollowToggle();
-  if (isFirstInit) for (const feature of FEATURES) feature.mount(core);
+  if (isFirstInit) {
+    for (const feature of FEATURES) {
+      if (feature === satellites && !showSatellites) continue;
+      feature.mount(core);
+    }
+  }
   bindProfileChangedListener();
   refreshBasemap();
   refreshTerminator(core);

@@ -10,12 +10,12 @@ import './host/install-browser';
 import { bundledMapRecovery, devSourcePath } from './map-retry-mode';
 
 export { bundledMapRecovery, devSourcePath };
-import { hostRequest, installedHost } from './host/facade';
+import { hasMapSatellites, hostRequest, installedHost } from './host/facade';
 import { renderCards, type CardAction } from './card';
 import { hostKind, ingestPasses, iosQueuePasses, presentStatus, selectIosPool, showLaunchRows } from './host/catalogue';
 import { renderPassThumbnail } from './pass-thumbnail';
 import { bindHelp, syncHelpButton } from './help';
-import { bindMapChrome, syncMapChrome, updateShotlistBarHeight } from './map-chrome';
+import { bindMapChrome, syncMapChrome, syncSatellitePicker, updateShotlistBarHeight } from './map-chrome';
 import { bindInsets, type InsetHost } from './insets/host';
 import { bindLegendDisclosure } from './map-legend';
 import { bindLiveReadout } from './live-readout';
@@ -2191,6 +2191,7 @@ export function getCurrentManifest(): Manifest | null {
 }
 
 async function init(): Promise<void> {
+  syncSatellitePicker(hasMapSatellites());
   bindMapChrome();
   bindLegendDisclosure();
   bindTopbarPan(document.querySelector('.topbar'));
