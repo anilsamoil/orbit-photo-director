@@ -177,6 +177,7 @@
   "test/pin-drop.test.ts": 0.619,
   "test/pin-inspector-sessions.test.ts": 0.402,
   "test/pin-pass-reach.test.ts": 1.033,
+  "test/plan-display.test.ts": 0.044,
   "test/plan-extend.test.ts": 0.391,
   "test/plan-labels.test.ts": 0.457,
   "test/plan-ranking.test.ts": 0.016,

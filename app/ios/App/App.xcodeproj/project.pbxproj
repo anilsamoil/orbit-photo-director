@@ -22,6 +22,10 @@
 		F20000000000000000000008 /* HostProofTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* HostProofTests.swift */; };
 		F2000000000000000000000A /* RenderedScreenshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* RenderedScreenshot.swift */; };
 		F20000000000000000000011 /* HostProofGround.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* HostProofGround.swift */; };
+		F30000000000000000000002 /* OfflinePlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* OfflinePlanner.swift */; };
+		F30000000000000000000004 /* PublicBuild.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000003 /* PublicBuild.swift */; };
+		F30000000000000000000006 /* OfflinePlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000005 /* OfflinePlannerTests.swift */; };
+		F30000000000000000000009 /* OPDKit in Frameworks */ = {isa = PBXBuildFile; productRef = F30000000000000000000008 /* OPDKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -52,6 +56,9 @@
 		F20000000000000000000007 /* HostProofTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProofTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000009 /* RenderedScreenshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderedScreenshot.swift; sourceTree = "<group>"; };
 		F20000000000000000000010 /* HostProofGround.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostProofGround.swift; sourceTree = "<group>"; };
+		F30000000000000000000001 /* OfflinePlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflinePlanner.swift"; sourceTree = "<group>"; };
+		F30000000000000000000003 /* PublicBuild.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "public-offline/PublicBuild.swift"; sourceTree = "<group>"; };
+		F30000000000000000000005 /* OfflinePlannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OfflinePlannerTests.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -59,6 +66,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F30000000000000000000009 /* OPDKit in Frameworks */,
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -89,6 +97,8 @@
 		504EC3061FED79650016851F /* App */ = {
 			isa = PBXGroup;
 			children = (
+				F30000000000000000000001 /* OfflinePlanner.swift */,
+				F30000000000000000000003 /* PublicBuild.swift */,
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				F20000000000000000000010 /* HostProofGround.swift */,
 				F20000000000000000000005 /* HostProofViewController.swift */,
@@ -106,7 +116,7 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		F10000000000000000000006 /* AppUITests */ = {isa = PBXGroup; children = (F10000000000000000000003 /* LaunchTests.swift */, F20000000000000000000007 /* HostProofTests.swift */, F20000000000000000000009 /* RenderedScreenshot.swift */,); path = AppUITests; sourceTree = "<group>"; };
+		F10000000000000000000006 /* AppUITests */ = {isa = PBXGroup; children = (F30000000000000000000005 /* OfflinePlannerTests.swift */, F10000000000000000000003 /* LaunchTests.swift */, F20000000000000000000007 /* HostProofTests.swift */, F20000000000000000000009 /* RenderedScreenshot.swift */,); path = AppUITests; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -125,6 +135,7 @@
 			);
 			name = App;
 			packageProductDependencies = (
+				F30000000000000000000008 /* OPDKit */,
 				4D22ABE82AF431CB00220026 /* CapApp-SPM */,
 			);
 			productName = App;
@@ -169,6 +180,7 @@
 			);
 			mainGroup = 504EC2FB1FED79650016851F;
 			packageReferences = (
+				F30000000000000000000007 /* XCLocalSwiftPackageReference "OPDKit" */,
 				D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */,
 			);
 			productRefGroup = 504EC3051FED79650016851F /* Products */;
@@ -208,7 +220,10 @@
 				"$(SRCROOT)/App/$(SNAP_WEB_RESOURCE_INPUT)",
 			);
 			name = "Copy web resources";
-			outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/public",);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/public",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/SNAPOffline",
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "exec /bin/sh \"$SCRIPT_INPUT_FILE_0\"\n";
@@ -222,6 +237,8 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				F20000000000000000000011 /* HostProofGround.swift in Sources */,
+				F30000000000000000000002 /* OfflinePlanner.swift in Sources */,
+				F30000000000000000000004 /* PublicBuild.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				F20000000000000000000006 /* HostProofViewController.swift in Sources */,
 				F20000000000000000000004 /* HostProofNavigation.swift in Sources */,
@@ -229,7 +246,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		F10000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F10000000000000000000002 /* LaunchTests.swift in Sources */, F20000000000000000000008 /* HostProofTests.swift in Sources */, F2000000000000000000000A /* RenderedScreenshot.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
+		F10000000000000000000008 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F30000000000000000000006 /* OfflinePlannerTests.swift in Sources */, F10000000000000000000002 /* LaunchTests.swift in Sources */, F20000000000000000000008 /* HostProofTests.swift in Sources */, F2000000000000000000000A /* RenderedScreenshot.swift in Sources */,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXVariantGroup section */
@@ -304,6 +321,14 @@
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
+				SNAP_OFFLINE = NO;
+				SNAP_INFO_NO = Info.plist;
+				SNAP_INFO_YES = "public-offline/Info.plist";
+				SNAP_INPUT_NO = public;
+				SNAP_INPUT_YES = "public-offline/Resources";
+				SNAP_CONDITION_YES = SNAP_OFFLINE;
+				SNAP_UNUSED_PIN_NO = PublicBuild.swift;
+				SNAP_UNUSED_UI_YES = LaunchTests.swift;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -354,6 +379,14 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
+				SNAP_OFFLINE = NO;
+				SNAP_INFO_NO = Info.plist;
+				SNAP_INFO_YES = "public-offline/Info.plist";
+				SNAP_INPUT_NO = public;
+				SNAP_INPUT_YES = "public-offline/Resources";
+				SNAP_CONDITION_YES = SNAP_OFFLINE;
+				SNAP_UNUSED_PIN_NO = PublicBuild.swift;
+				SNAP_UNUSED_UI_YES = LaunchTests.swift;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -368,8 +401,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				EXCLUDED_SOURCE_FILE_NAMES = "HostProof*.swift";
-				INFOPLIST_FILE = App/Info.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = "HostProof*.swift $(SNAP_UNUSED_PIN_$(SNAP_OFFLINE))";
+				INFOPLIST_FILE = "App/$(SNAP_INFO_$(SNAP_OFFLINE))";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -378,8 +411,8 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.astroanil.snap;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SNAP_WEB_RESOURCE_INPUT = public;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SNAP_WEB_RESOURCE_INPUT = "$(SNAP_INPUT_$(SNAP_OFFLINE))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(SNAP_CONDITION_$(SNAP_OFFLINE))";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -391,8 +424,8 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				EXCLUDED_SOURCE_FILE_NAMES = "HostProof*.swift";
-				INFOPLIST_FILE = App/Info.plist;
+				EXCLUDED_SOURCE_FILE_NAMES = "HostProof*.swift $(SNAP_UNUSED_PIN_$(SNAP_OFFLINE))";
+				INFOPLIST_FILE = "App/$(SNAP_INFO_$(SNAP_OFFLINE))";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -401,8 +434,8 @@
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.astroanil.snap;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SNAP_WEB_RESOURCE_INPUT = public;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SNAP_WEB_RESOURCE_INPUT = "$(SNAP_INPUT_$(SNAP_OFFLINE))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(SNAP_CONDITION_$(SNAP_OFFLINE))";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -412,7 +445,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				EXCLUDED_SOURCE_FILE_NAMES = HostProofTests.swift;
+				EXCLUDED_SOURCE_FILE_NAMES = "HostProofTests.swift $(SNAP_UNUSED_UI_$(SNAP_OFFLINE))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SNAP_CONDITION_$(SNAP_OFFLINE))";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
@@ -428,7 +462,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				EXCLUDED_SOURCE_FILE_NAMES = HostProofTests.swift;
+				EXCLUDED_SOURCE_FILE_NAMES = "HostProofTests.swift $(SNAP_UNUSED_UI_$(SNAP_OFFLINE))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(SNAP_CONDITION_$(SNAP_OFFLINE))";
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@loader_path/Frameworks",);
@@ -497,6 +532,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				EXCLUDED_SOURCE_FILE_NAMES = PublicBuild.swift;
 				INFOPLIST_FILE = "App/HostProof-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -560,6 +596,7 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "CapApp-SPM";
 		};
+		F30000000000000000000007 /* XCLocalSwiftPackageReference "OPDKit" */ = {isa = XCLocalSwiftPackageReference; relativePath = "../../OPDKit"; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -568,6 +605,7 @@
 			package = D4C12C0A2AAA248700AAC8A2 /* XCLocalSwiftPackageReference "CapApp-SPM" */;
 			productName = "CapApp-SPM";
 		};
+		F30000000000000000000008 /* OPDKit */ = {isa = XCSwiftPackageProductDependency; package = F30000000000000000000007 /* XCLocalSwiftPackageReference "OPDKit" */; productName = OPDKit; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 504EC2FC1FED79650016851F /* Project object */;

@@ -26,7 +26,14 @@ function publicShell(html: string): string {
     get('link[rel=icon]'), get('link[rel=stylesheet]'));
   const script = get('script[src="/src/main.ts"]');
   script.setAttribute('src', '/src/ios.ts');
-  doc.body.replaceChildren(get('.topbar'), get('#view'), get('#status-banner'), script);
+  const settings = doc.createElement('details');
+  settings.className = 'ios-settings';
+  settings.innerHTML = `
+    <summary>Settings</summary>
+    <a href="https://privacy.expedition75.com/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
+    <p>Opens online. No sign-in required.</p>
+  `;
+  doc.body.replaceChildren(get('.topbar'), get('#view'), get('#status-banner'), settings, script);
   doc.body.className = '';
   get('.topbar-identity').replaceChildren(get('.brand'), get('#live-readout'), get('#live-readout-toggle'));
   get('#live-readout').replaceChildren(get('#iss-now'));

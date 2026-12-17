@@ -10,6 +10,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = UIWindow(windowScene: windowScene)
         #if HOST_PROOF
         window?.rootViewController = HostProofViewController()
+        #elseif SNAP_OFFLINE
+        window?.rootViewController = OfflinePlanner.root()
         #else
         window?.rootViewController = CAPBridgeViewController()
         #endif
