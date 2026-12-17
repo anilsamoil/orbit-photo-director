@@ -1,0 +1,25 @@
+## Reject the loss of both the selected map and its checksum list
+file: app/scripts/copy-ios-web-resources.sh
+clean blob: 71bd9f88301b92faf25a54805ff3bee85f01e6ed
+mutated blob: 1d0711402c92db62dd811928f2745fcbcded44ef
+test blob: ea806d7a0718aa3923aebe85d698f91db5ec1bf3 (app/baseline/test_map_archive.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_map_archive.py::test_copy_requires_selected_plist_to_match_maps[removed]'
+red test: app/baseline/test_map_archive.py::test_copy_requires_selected_plist_to_match_maps[removed]
+assertion: app/baseline/test_map_archive.py:135 assert files(bundle) == previous
+failure: Right contains 3 more items. All three installed map files were deleted before the build failed.
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/scripts/copy-ios-web-resources.sh b/app/scripts/copy-ios-web-resources.sh
+index 71bd9f88..1d071140 100644
+--- a/app/scripts/copy-ios-web-resources.sh
++++ b/app/scripts/copy-ios-web-resources.sh
+@@ -61,7 +61,7 @@ if [ "${SNAP_OFFLINE:-NO}" = YES ]; then
+         exit 1
+     fi
+     expected_maps=$(selected_map_pins)
+-    if [ -n "$expected_maps" ] || [ -e "$source_dir/maps" ] || [ -e "$map_pins" ]; then
++    if [ -e "$source_dir/maps" ] || [ -e "$map_pins" ]; then
+         if [ ! -f "$map_pins" ] || ! verify_maps "$source_dir/maps"; then
+             echo 'error: Invalid prepared baseline map.' >&2
+             exit 1

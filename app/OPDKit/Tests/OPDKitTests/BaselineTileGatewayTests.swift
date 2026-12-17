@@ -172,3 +172,60 @@ private final class Fixture {
     return try BaselineTileGateway(directory: url, daySHA256: expected[0], nightSHA256: expected[1])
   }
 }
+
+extension BaselineTileGatewayTests {
+  @Test("The optional map returns exact base64 PNG and original UTF-8 labels through canonical paths only")
+  func mapAssets() async throws {
+    let pack = try Fixture()
+    let day = try png(0.2), night = try png(0.7)
+    _ = try pack.make(day: [(5, 12, 30, day), (0, 0, 0, day)], night: [(5, 12, 30, night)])
+    let labels = #"{"name":"Åland"}"#
+    let pins = try pack.addLabels(Data(labels.utf8))
+    let map = try #require(BundledMap(directory: pack.url, pins: pins))
+    #expect(await map.asset(path: "natural-earth-lines-labels.geojson") == labels)
+    #expect(await map.asset(path: "blue-marble-baseline/5/12/1.png") == day.base64EncodedString())
+    #expect(await map.asset(path: "black-marble-2016-baseline/5/12/1.png") == night.base64EncodedString())
+    #expect(await map.asset(path: "blue-marble-baseline/0/0/0.png") == day.base64EncodedString())
+    for path in ["", "maps/natural-earth-lines-labels.geojson", "/natural-earth-lines-labels.geojson",
+                 "natural-earth-lines-labels.geojson?x", "blue-marble-baseline.mbtiles",
+                 "/blue-marble-baseline/5/12/1.png", "blue-marble-baseline//5/12/1.png",
+                 "blue-marble-baseline/5/12/1.png/", "other/5/12/1.png"] {
+      #expect(await map.asset(path: path) == nil)
+    }
+    for suffix in ["1/0/0.png", "05/12/1.png", "5/012/1.png", "5/12/01.png", "5/12/+1.png",
+                   "5/12/1.jpg", "5/12/1.png?x", "5/12/1.png#x", "5/12/1.PNG", "5/12/1",
+                   "6/12/1.png", "5/32/1.png", "5/12/-1.png", "5/12/32.png", "../0/0.png"] {
+      #expect(await map.asset(path: "blue-marble-baseline/" + suffix) == nil)
+    }
+  }
+
+  @Test("Missing pins, unexpected files or an unverified layer disable the entire map")
+  func mapPins() throws {
+    let pack = try Fixture()
+    _ = try pack.make(day: [], night: [])
+    let pins = try pack.addLabels(Data("{}".utf8))
+    #expect(BundledMap(directory: pack.url, pins: nil) == nil)
+    #expect(BundledMap(directory: pack.url, pins: pins) != nil)
+    for key in pins.keys {
+      var changed = pins
+      changed[key] = String(repeating: "f", count: 64)
+      #expect(BundledMap(directory: pack.url, pins: changed) == nil)
+      changed[key] = nil
+      #expect(BundledMap(directory: pack.url, pins: changed) == nil)
+    }
+    let invalid = try pack.addLabels(Data([0xff, 0x80]))
+    #expect(BundledMap(directory: pack.url, pins: invalid) == nil)
+    _ = try pack.addLabels(Data("{}".utf8))
+    try Data().write(to: pack.url.appendingPathComponent("source.png"))
+    #expect(BundledMap(directory: pack.url, pins: pins) == nil)
+  }
+}
+
+private extension Fixture {
+  func addLabels(_ bytes: Data) throws -> [String: String] {
+    let name = "natural-earth-lines-labels.geojson"
+    try bytes.write(to: url.appendingPathComponent(name))
+    return [names[0] + ".mbtiles": expected[0], names[1] + ".mbtiles": expected[1],
+            name: SHA256.hex(of: bytes)]
+  }
+}

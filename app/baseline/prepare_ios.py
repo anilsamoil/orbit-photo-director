@@ -1,23 +1,39 @@
 """Build the signed-out web and native inputs for the App target."""
 
 import argparse
+import json
 import plistlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 from app.baseline.package import ROOT, package, verify_package
+from app.tiles import stage as map_stage
+from app.tiles.errors import PackError
 
 
-def stage(elements: Path, digest: str, generated_at: str, *, verify: bool) -> None:
+def stage(
+    elements: Path, digest: str, generated_at: str, *, verify: bool, map_archive: Path | None = None
+) -> None:
     project = ROOT / "app/ios/App/App"
     output = project / "public-offline"
     with tempfile.TemporaryDirectory() as tmp:
         fresh = Path(tmp) / "offline"
         package(elements, digest, generated_at, fresh, verify_only=False)
         info = plistlib.loads((project / "Info.plist").read_bytes())
+        info.pop("SNAPMapSHA256", None)
+        if map_archive is not None:
+            resources = fresh / "Resources"
+            map_stage.stage(map_archive, resources / "maps")
+            lock = json.loads(map_stage._reviewed(map_stage.LOCK, map_stage.LOCK_SHA256))
+            pins = {asset["path"]: asset["sha256"] for asset in lock["assets"]}
+            info["SNAPMapSHA256"] = pins
+            (resources / "maps.sha256").write_text(
+                "".join(f"{pins[name]}  {name}\n" for name in sorted(pins)), encoding="ascii"
+            )
         info.pop("UIMainStoryboardFile", None)
         scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
         for scene in scenes["UIWindowSceneSessionRoleApplication"]:
@@ -53,11 +69,18 @@ def main() -> int:
     parser.add_argument("--elements", type=Path, required=True)
     parser.add_argument("--elements-sha256", required=True)
     parser.add_argument("--generated-at", required=True)
+    parser.add_argument("--map-archive", type=Path, help="Reviewed six-file baseline ZIP")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
     try:
-        stage(args.elements, args.elements_sha256, args.generated_at, verify=args.verify)
-    except (OSError, ValueError, subprocess.CalledProcessError):
+        stage(
+            args.elements,
+            args.elements_sha256,
+            args.generated_at,
+            verify=args.verify,
+            map_archive=args.map_archive,
+        )
+    except (OSError, ValueError, PackError, zipfile.BadZipFile, subprocess.CalledProcessError):
         print("Offline app preparation failed", file=sys.stderr)
         return 1
     return 0

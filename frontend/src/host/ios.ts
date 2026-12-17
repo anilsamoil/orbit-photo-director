@@ -1,5 +1,6 @@
 import { nearCatalogUrl, townCatalogUrl } from '../iss-view/catalog-urls';
 import { installHost } from './facade';
+import { baselineUrl, readMap } from './ios-map';
 import type { Host, HostStartup } from './types';
 
 interface Pin {
@@ -18,6 +19,7 @@ interface PublicBridge {
   startup(): Promise<HostStartup>;
   snapshot(): Promise<string>;
   read(path: string): Promise<string>;
+  mapAsset?(path: string): Promise<string>;
 }
 
 function unavailable(): never {
@@ -45,14 +47,18 @@ export async function installPublicHost(): Promise<void> {
   const allowed = new Map(Object.entries(index.routes));
   allowed.set(nearCatalogUrl, index.labels[0]);
   allowed.set(townCatalogUrl, index.labels[1]);
+  const mapAsset = typeof bridge.mapAsset === 'function' ? bridge.mapAsset.bind(bridge) : undefined;
+  const capabilities = new Set(['startup.v1']);
+  if (mapAsset) capabilities.add('baseline-map.v1');
   const host: Host = {
-    kind: 'ios', capabilities: new Set(['startup.v1']),
+    kind: 'ios', capabilities,
     startup: async () => ({ ...index.startup }),
     online: () => false, probe: async () => false,
     async request(path, init = {}) {
       const pin = allowed.get(path);
-      if (!pin || (init.method ?? 'GET') !== 'GET' ||
+      if ((init.method ?? 'GET') !== 'GET' ||
           Object.keys(init).some(key => key !== 'method' && key !== 'cache')) unavailable();
+      if (!pin) return mapAsset ? readMap(path, mapAsset) : unavailable();
       const body = await verified(await bridge.read(path), pin);
       return new Response(body, { headers: { 'Content-Type': 'application/json' } });
     },
@@ -61,7 +67,7 @@ export async function installPublicHost(): Promise<void> {
       readIosPool: unavailable, writeIosPool: unavailable,
     },
     outbox: { enqueue: unavailable, submit: unavailable, count: unavailable, list: unavailable, drain: unavailable },
-    tileUrl: unavailable, on: unavailable,
+    tileUrl: mapAsset ? baselineUrl : unavailable, on: unavailable,
   };
   installHost(host);
 }

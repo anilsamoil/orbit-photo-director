@@ -18,6 +18,7 @@ def run_phase(source, output, mode="offline"):
         env={
             "PATH": os.environ["PATH"],
             "SCRIPT_INPUT_FILE_1": str(source),
+            "SCRIPT_INPUT_FILE_2": str(source.parent / "Info.plist"),
             "SCRIPT_OUTPUT_FILE_0": str(output / "public"),
             "SCRIPT_OUTPUT_FILE_1": str(output / "SNAPOffline"),
             "CONFIGURATION": "HostProof" if mode == "proof" else "Debug",
@@ -37,6 +38,7 @@ def files(directory):
 
 @pytest.fixture
 def resources(tmp_path):
+    (tmp_path / "Info.plist").write_bytes(plistlib.dumps({}))
     root = tmp_path / "Resources"
     for name in ("dist-ios/index.html", "dist-ios-native/inventory.json", "routes.json"):
         target = root / name
