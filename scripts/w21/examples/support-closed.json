@@ -1,0 +1,31 @@
+{
+  "scope": {
+    "bucket_ref": "ref-00000001",
+    "prefixes": [
+      "log/",
+      "profiles/"
+    ],
+    "sources": [
+      "log",
+      "target-1",
+      "target-2",
+      "direct"
+    ],
+    "cutoff": "2020-01-03T12:00:00Z"
+  },
+  "evidence_ref": "ref-00000003",
+  "pause_started": "2020-01-03T11:00:00Z",
+  "closed_at": "2020-01-03T11:05:00Z",
+  "last_possible_dispatch": "2020-01-03T11:04:00Z",
+  "all_ingress_paused": true,
+  "direct_writers_disabled": true,
+  "closure_ref": "ref-00000005",
+  "confirmation_ref": "ref-00000006",
+  "confirmed_at": "2020-01-03T13:00:00Z",
+  "evidence": {
+    "written_cloudflare_confirmation": true,
+    "covers_untracked": true,
+    "all_committed_or_permanently_rejected": true,
+    "none_can_still_commit": true
+  }
+}

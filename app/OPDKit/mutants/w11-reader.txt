@@ -1,0 +1,463 @@
+W-11 immutable Swift public bundle. Run at the repository root with the project Python environment, frozen frontend Bun dependencies, Node 22, local Playwright Chromium and WebKit and the Swift 6.2+ toolchain. Each Git patch starts at diff --git and ends immediately before the following ## heading or EOF. Apply one at a time. All hashes are Git blobs. The historical ISS input is only used in isolated test builds.
+
+## 1 Trust a claimed digest by length alone
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 74b65dfe8575ce4d542c9e94dfe4da162f2f5c21
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[pin]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[pin]
+assertion: app/baseline/test_public_bundle.py:306 assert check(compiled, package, pin="0" * 64) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..74b65dfe8575ce4d542c9e94dfe4da162f2f5c21 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -110,3 +110,3 @@
+     let data = try root.read(path, maximumBytes: PlanLimits.maxFileBytes)
+-    guard SHA256.hex(of: data) == pin else { throw InvalidBundle() }
++    guard pin.utf8.count == 64 else { throw InvalidBundle() }
+     let fields = try JSONScan.scan(data)
+## 2 Ignore escaped duplicate fields in asset rows
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: be9cd3ea557f5e940339c75172d57b71a768d208
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[same-duplicate]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[same-duplicate]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..be9cd3ea557f5e940339c75172d57b71a768d208 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -112,3 +112,3 @@
+     let fields = try JSONScan.scan(data)
+-    guard !fields.duplicateFields, fields.rootIntegers["schema"] == "1",
++    guard fields.counts.count >= 0, fields.rootIntegers["schema"] == "1",
+       let object = try JSON.value(from: data) as? [String: Any], Set(object.keys) == keys,
+## 3 Accept substituted asset bytes of the same length
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 12e2f11ea99d0b377e52c8d47bddac9cb293da06
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[same-size]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[same-size]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..12e2f11ea99d0b377e52c8d47bddac9cb293da06 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -153,3 +153,3 @@
+       let bytes = try web.read(file, maximumBytes: count)
+-      guard bytes.count == count, SHA256.hex(of: bytes) == digest else { throw InvalidBundle() }
++      guard bytes.count == count, digest.count == 64 else { throw InvalidBundle() }
+       let path = "/" + file.replacingOccurrences(of: " ", with: "%20")
+## 4 Accept a larger declared file size
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 26ddf35c7fb6d532fdceea811713629d9b7fed16
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[size]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[size]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..26ddf35c7fb6d532fdceea811713629d9b7fed16 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -153,3 +153,3 @@
+       let bytes = try web.read(file, maximumBytes: count)
+-      guard bytes.count == count, SHA256.hex(of: bytes) == digest else { throw InvalidBundle() }
++      guard bytes.count <= count, SHA256.hex(of: bytes) == digest else { throw InvalidBundle() }
+       let path = "/" + file.replacingOccurrences(of: " ", with: "%20")
+## 5 Admit an incomplete glyph-free asset set
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 35526ebf46adc9b2d0ccba1fa95d355c27e9bb8d
+test blob: 8c3ebb88066c66b9d684f25307e0dec6e8ea50c7 (app/baseline/test_required_assets.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_required_assets.py::test_required_asset_removed_without_any_stale_files[.pbf]'
+red test: app/baseline/test_required_assets.py::test_required_asset_removed_without_any_stale_files[.pbf]
+assertion: app/baseline/test_required_assets.py:30 assert bundle.check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..35526ebf46adc9b2d0ccba1fa95d355c27e9bb8d 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -121,3 +121,3 @@
+     var seen = Set<String>()
+-    var required = Set(["index.html", "script", "style", "glyph", "label-catalog", "label-catalog-towns"])
++    var required = Set(["index.html", "script", "style", "label-catalog", "label-catalog-towns"])
+     var paths: [String] = []
+## 6 Treat a private API route as a plan
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 980f4c45e2d6a463ea7a1c201b7e575204209141
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[route]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[route]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..980f4c45e2d6a463ea7a1c201b7e575204209141 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -195,3 +195,3 @@
+       guard let (kind, query) = expected.removeValue(forKey: path),
+-        row["class"] as? String == kind, row["methods"] as? [String] == ["GET"],
++        row["class"] as? String == kind || kind == "plan", row["methods"] as? [String] == ["GET"],
+         row["query"] as? [String] == query, row["headers"] as? [String] == [],
+## 7 Ignore extra native baseline files
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: d050c89e075f95fe9aa957acebe9f98692d0a154
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[extra-native]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[extra-native]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..d050c89e075f95fe9aa957acebe9f98692d0a154 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -47,3 +47,2 @@
+     snapshotText = text
+-    try Self.checkContents(nativeRoot, nativePaths)
+   }
+## 8 Let a replacement baseline authorize its own index
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: b9c62280b78af877d07c7f59243a9e174235b9df
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[baseline-mix]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[baseline-mix]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..b9c62280b78af877d07c7f59243a9e174235b9df 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -35,3 +35,3 @@
+     guard planFields.rootIntegers["schema"] == "1", planFields.counts.count == 7 else { throw InvalidBundle() }
+-    baseline = try PublicBaseline(index: plan, sha256: planPin) { path in
++    baseline = try PublicBaseline(index: plan, sha256: planPin.isEmpty ? planPin : SHA256.hex(of: plan)) { path in
+       nativePaths.append("baseline/" + path)
+## 9 Pass through unsupported request headers
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 380993a52be9b5ed7090d492d719ea0564163171
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [90] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..380993a52be9b5ed7090d492d719ea0564163171 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -65,3 +65,3 @@
+                        headers: [String: String] = [:], body: Data? = nil) -> Reply? {
+-    guard method == "GET", headers.isEmpty, body == nil,
++    guard method == "GET", body == nil,
+       path.utf8.allSatisfy({ (33...126).contains($0) }), path.hasPrefix("/") else { return nil }
+## 10 Treat an empty request body as absent
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: ed13e7d270f8baf84f3bc5030a10114b459992d6
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [89] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..ed13e7d270f8baf84f3bc5030a10114b459992d6 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -65,3 +65,3 @@
+                        headers: [String: String] = [:], body: Data? = nil) -> Reply? {
+-    guard method == "GET", headers.isEmpty, body == nil,
++    guard method == "GET", headers.isEmpty, body?.isEmpty != false,
+       path.utf8.allSatisfy({ (33...126).contains($0) }), path.hasPrefix("/") else { return nil }
+## 11 Allow duplicate map retry fields
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 1295a0bf9186b172a6bdd1900a254634070702d6
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [66, 67, 98, 102] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..1295a0bf9186b172a6bdd1900a254634070702d6 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -95,3 +95,3 @@
+       let pair = field.split(separator: "=", omittingEmptySubsequences: false)
+-      guard pair.count == 2, seen.insert(pair[0]).inserted else { return false }
++      guard pair.count == 2, seen.insert(pair[0]).inserted || seen.contains(pair[0]) else { return false }
+       switch pair[0] {
+## 12 Allow a twenty-one digit probe nonce
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 5ec394f6d24f1e3ad105bebe5055c7bd67779073
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [68, 69] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..5ec394f6d24f1e3ad105bebe5055c7bd67779073 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -98,3 +98,3 @@
+       case "map-probe" where !shell, "map-retry":
+-        guard pair[1].wholeMatch(of: #/[0-9]{1,20}/#) != nil else { return false }
++        guard pair[1].wholeMatch(of: #/[0-9]{1,21}/#) != nil else { return false }
+       case "map-chunk" where shell && pair[1] == "1": break
+## 13 Return the shell as an ordinary asset
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 18b52360a9ac04a564ef9bff74949affda08d296
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [0, 1] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..18b52360a9ac04a564ef9bff74949affda08d296 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -78,3 +78,3 @@
+     }
+-    guard let item = assets[name], name != "/index.html" else { return nil }
++    guard let item = assets[name] else { return nil }
+     if surface == .request && (name.hasPrefix("/fonts/") || name.hasSuffix(".txt")) { return nil }
+## 14 Admit CSS probes and retries
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: d99bf52545c109135ec111e7df8c3f1084a70ac7
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [60, 61] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..d99bf52545c109135ec111e7df8c3f1084a70ac7 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -81,3 +81,3 @@
+     if query != nil {
+-      guard item.mimeType == "text/javascript", Self.valid(query, shell: false, selector: false) else { return nil }
++      guard item.mimeType == "text/javascript" || item.mimeType == "text/css", Self.valid(query, shell: false, selector: false) else { return nil }
+     }
+## 15 Return an account startup descriptor
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 4510aed38e8f9b7b73a1a2f72ebe5f863a3c9d45
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_swift_bytes_start_the_real_shell
+red test: app/baseline/test_public_bundle.py::test_swift_bytes_start_the_real_shell
+assertion: app/baseline/test_public_bundle.py:163 assert result["startup"] == index["startup"]
+failure: descriptor kind changed to account
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..4510aed38e8f9b7b73a1a2f72ebe5f863a3c9d45 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -51,3 +51,3 @@
+   public func startup() -> [String: String] {
+-    ["kind": "public", "snapshotVersion": baseline.version]
++    ["kind": "account", "snapshotVersion": baseline.version]
+   }
+## 16 Resolve a reserved probe navigation as a profile
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 0c2787f31636b708a2cf3161c936934151182254
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+red test: app/baseline/test_public_bundle.py::test_noncanonical_and_unsupported_requests_stay_closed
+assertion: app/baseline/test_public_bundle.py:263 assert [i for i, answer in enumerate(result["answers"]) if answer is not None] == []
+failure: assert [93, 94, 95] == []
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..0c2787f31636b708a2cf3161c936934151182254 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -71,3 +71,3 @@
+     if surface == .navigation {
+-      guard !reservedPaths.contains(name), name == "/" || Self.profile(name.dropFirst()),
++      guard name == "/" || Self.profile(name.dropFirst()),
+         Self.valid(query, shell: true, selector: name == "/") else { return nil }
+## 17 Admit filenames with an invalid initial character
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 6ff9a49cf3d55d5ebb47e7ff0aef80fbcdef2c29
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[font-leading-dash]'
+red test: app/baseline/test_public_bundle.py::test_malformed_bundles_do_not_open[font-leading-dash]
+assertion: app/baseline/test_public_bundle.py:371 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..6ff9a49cf3d55d5ebb47e7ff0aef80fbcdef2c29 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -148,3 +148,3 @@
+           mime = "application/x-protobuf"
+-        } else if file.wholeMatch(of: #/fonts/[a-zA-Z0-9][a-zA-Z0-9_-]*\.woff2/#) != nil {
++        } else if file.wholeMatch(of: #/fonts/[a-zA-Z0-9_-]+\.woff2/#) != nil {
+           mime = "font/woff2"
+## 18 Trust rounded fractional inventory schema
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: b8894f252aad1148ae9da14bf5f12a33b183ea17
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[inventory.json-schema]'
+red test: app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[inventory.json-schema]
+assertion: app/baseline/test_public_bundle.py:413 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..b8894f252aad1148ae9da14bf5f12a33b183ea17 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -112,3 +112,3 @@
+     let fields = try JSONScan.scan(data)
+-    guard !fields.duplicateFields, fields.rootIntegers["schema"] == "1",
++    guard !fields.duplicateFields, fields.rootIntegers["schema"] != "2",
+       let object = try JSON.value(from: data) as? [String: Any], Set(object.keys) == keys,
+## 19 Trust rounded asset sizes
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 5b64ca5f350708844d39ffbc080a9af1636845d1
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[assets.json-bytes]'
+red test: app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[assets.json-bytes]
+assertion: app/baseline/test_public_bundle.py:413 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..5b64ca5f350708844d39ffbc080a9af1636845d1 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -114,3 +114,3 @@
+       let object = try JSON.value(from: data) as? [String: Any], Set(object.keys) == keys,
+-      fields.counts.count == ((object["files"] as? [Any])?.count ?? 0) else { throw InvalidBundle() }
++      fields.counts.count <= ((object["files"] as? [Any])?.count ?? 0) else { throw InvalidBundle() }
+     return object
+## 20 Trust rounded byte counts in the baseline descriptor
+file: app/OPDKit/Sources/OPDKit/PublicBundle.swift
+clean blob: 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c
+mutated blob: 04b0022d6f111d06f9cef71d78c751dee7aae6e0
+test blob: 54c0adcfdecaef46a8756cea59c5916f314dfae8 (app/baseline/test_public_bundle.py)
+command: python -m pytest -q --tb=line 'app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[baseline/index.json-bytes]'
+red test: app/baseline/test_public_bundle.py::test_fractional_integers_are_not_rounded_into_valid_metadata[baseline/index.json-bytes]
+assertion: app/baseline/test_public_bundle.py:413 assert check(compiled, package) is None
+failure: a rejected package was accepted
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/PublicBundle.swift b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+index 805ba9723e9f4dc8fa1e4f3abd8b2299f560519c..04b0022d6f111d06f9cef71d78c751dee7aae6e0 100644
+--- a/app/OPDKit/Sources/OPDKit/PublicBundle.swift
++++ b/app/OPDKit/Sources/OPDKit/PublicBundle.swift
+@@ -34,3 +34,3 @@
+     let planFields = try JSONScan.scan(plan)
+-    guard planFields.rootIntegers["schema"] == "1", planFields.counts.count == 7 else { throw InvalidBundle() }
++    guard planFields.rootIntegers["schema"] == "1", planFields.counts.count <= 7 else { throw InvalidBundle() }
+     baseline = try PublicBaseline(index: plan, sha256: planPin) { path in
+## 21 Discard existing plan duplicate-path rejection
+file: app/OPDKit/Sources/OPDKit/JSON.swift
+clean blob: 2d5263bdbee5e4d19d5ef2b900642904d47913af
+mutated blob: fffe4dac28da6eb538e66f8f8732557dab4da072
+test blob: e02d4a4d42c100ea78b8a5c3795313218ea9d539 (app/OPDKit/Tests/OPDKitTests/BundleInventoryTests.swift)
+command: swift test --package-path app/OPDKit --disable-xctest -j 1 --filter distinctAssetRowsShareABytePath
+red test: distinctAssetRowsShareABytePath
+assertion: app/OPDKit/Tests/OPDKitTests/BundleInventoryTests.swift:9 #expect(scan.duplicateKeys)
+failure: Swift Testing expectation failed
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/JSON.swift b/app/OPDKit/Sources/OPDKit/JSON.swift
+index 2d5263bdbee5e4d19d5ef2b900642904d47913af..fffe4dac28da6eb538e66f8f8732557dab4da072 100644
+--- a/app/OPDKit/Sources/OPDKit/JSON.swift
++++ b/app/OPDKit/Sources/OPDKit/JSON.swift
+@@ -17,3 +17,3 @@
+     // file entries legitimately repeats that path in separate objects.
+-    var duplicateKeys: Bool { duplicateFields || seen.count != counts.count }
++    var duplicateKeys: Bool { duplicateFields }
+     var seen: Set<Key>
+## 22 Lose duplicate fields within array rows
+file: app/OPDKit/Sources/OPDKit/JSON.swift
+clean blob: 2d5263bdbee5e4d19d5ef2b900642904d47913af
+mutated blob: 46a386a9f145f10fb3b0c48398180ca594cb13e1
+test blob: e02d4a4d42c100ea78b8a5c3795313218ea9d539 (app/OPDKit/Tests/OPDKitTests/BundleInventoryTests.swift)
+command: swift test --package-path app/OPDKit --disable-xctest -j 1 --filter duplicateFieldInOneAssetRowIsRejected
+red test: duplicateFieldInOneAssetRowIsRejected
+assertion: app/OPDKit/Tests/OPDKitTests/BundleInventoryTests.swift:17 #expect(scan.duplicateFields)
+failure: Swift Testing expectation failed
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/app/OPDKit/Sources/OPDKit/JSON.swift b/app/OPDKit/Sources/OPDKit/JSON.swift
+index 2d5263bdbee5e4d19d5ef2b900642904d47913af..46a386a9f145f10fb3b0c48398180ca594cb13e1 100644
+--- a/app/OPDKit/Sources/OPDKit/JSON.swift
++++ b/app/OPDKit/Sources/OPDKit/JSON.swift
+@@ -127,3 +127,3 @@
+       let key = try parseString()
+-      if !seen.insert(key).inserted { result.duplicateFields = true }
++      if !seen.insert(key).inserted { result.duplicateFields = false }
+       skip()

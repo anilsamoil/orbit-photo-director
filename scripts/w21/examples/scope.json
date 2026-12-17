@@ -1,0 +1,14 @@
+{
+  "bucket_ref": "ref-00000001",
+  "prefixes": [
+    "log/",
+    "profiles/"
+  ],
+  "sources": [
+    "log",
+    "target-1",
+    "target-2",
+    "direct"
+  ],
+  "cutoff": "2020-01-03T12:00:00Z"
+}

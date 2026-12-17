@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { defineConfig } from 'vite';
+import { defineConfig, type ConfigEnv } from 'vite';
 import { runtimeCaching } from './src/sw-runtime-caching';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -14,7 +14,7 @@ const APP_VERSION = readFileSync(resolve(__dirname, '../VERSION'), 'utf-8').trim
 const noWebStorage = '--no-experimental-webstorage';
 const testExecArgv = process.allowedNodeEnvironmentFlags?.has(noWebStorage) ? [noWebStorage] : [];
 
-export default defineConfig({
+const webConfig = defineConfig({
   cacheDir: '.vite-cache',
   define: {
     // Substituted as a string literal everywhere `__APP_VERSION__` appears
@@ -172,3 +172,12 @@ export default defineConfig({
     },
   },
 });
+
+async function config({ command, mode }: ConfigEnv) {
+  if (mode !== 'ios') return webConfig;
+  if (command !== 'build') throw new Error('The iOS shell requires a build');
+  const { iosBuild } = await import('./scripts/ios-build');
+  return iosBuild(__dirname);
+}
+
+export default Object.assign(config, { test: webConfig.test });

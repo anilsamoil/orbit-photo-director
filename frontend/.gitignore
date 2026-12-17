@@ -1,2 +1,4 @@
 /.vite-cache/
 /output/
+/dist-ios/
+/dist-ios-native/
