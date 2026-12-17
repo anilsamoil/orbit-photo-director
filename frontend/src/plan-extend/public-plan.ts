@@ -35,16 +35,17 @@ function prediction(pick: GroundPick): DevicePass {
   return pick.pass;
 }
 
-function showDays(container: HTMLElement, passes: DevicePass[], render: (pass: DevicePass) => HTMLElement) {
+function showDays(container: HTMLElement, passes: DevicePass[], render: (pass: DevicePass) => HTMLElement,
+  previous: ReadonlyMap<string, boolean>) {
   const days = new Map<string, DevicePass[]>();
   for (const pass of passes) {
-    const day = pass.closest_approach.slice(0, 10);
+    const day = new Date(pass.closest_approach).toISOString().slice(0, 10);
     const group = days.get(day) ?? [];
     group.push(pass);
     days.set(day, group);
   }
-  const previous = new Set([...container.querySelectorAll('details[open]')].map(node => node.id));
-  const initial = !container.childElementCount;
+  const rendered = new Map<string, HTMLDetailsElement>();
+  const initial = ![...days.keys()].some(day => previous.has(day));
   container.dataset.passCount = String(passes.length);
   container.replaceChildren(...[...days].map(([day, rows], i) => {
     const section = element('details', 'prediction-day');
@@ -54,14 +55,17 @@ function showDays(container: HTMLElement, passes: DevicePass[], render: (pass: D
     section.ontoggle = () => {
       if (section.open && !list.childElementCount) list.append(...rows.map(render));
     };
-    section.open = initial ? i === 0 : previous.has(section.id);
+    section.open = initial ? i === 0 : previous.get(day) === true;
+    rendered.set(day, section);
     if (section.open) list.append(...rows.map(render));
     return section;
   }));
+  return rendered;
 }
 
 /** Use the shell's wall clock. A result belongs only to the worker that started it. */
-export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarget[]) {
+export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarget[],
+  restored: ReadonlyMap<string, boolean> = new Map()) {
   const queue = document.getElementById('cards')!;
   const upcoming = document.getElementById('upcoming-cards')!;
   const empty = document.getElementById('empty')!;
@@ -75,7 +79,18 @@ export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarg
   let last = -Infinity;
   let next = Infinity;
 
+  let saved = new Map(restored);
+  let rendered = new Map<string, HTMLDetailsElement>();
+  let detached = false;
+
+  function rememberDays() {
+    if (!rendered.size) return;
+    saved = new Map([...rendered].map(([day, section]) => [day, section.open]));
+    rendered.clear();
+  }
+
   function reset(state: 'loading' | 'unavailable') {
+    rememberDays();
     worker?.terminate();
     worker = undefined;
     device = undefined;
@@ -130,7 +145,8 @@ export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarg
     const later = rankUpcoming({ ...input, published: [] }).map(prediction);
     queue.replaceChildren(...soon.map(render));
     if (!firstLater || firstLater !== later[0]) {
-      showDays(upcoming, later, render);
+      rememberDays();
+      rendered = showDays(upcoming, later, render, saved);
       firstLater = later[0];
     }
     empty.textContent = 'No passes in the next 90 minutes.';
@@ -145,6 +161,7 @@ export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarg
   }
 
   function tick(now: number) {
+    if (detached) return;
     try {
       if (started === undefined || now < last || now - started >= 3_600_000) start(now);
       last = now;
@@ -158,5 +175,14 @@ export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarg
       reset('unavailable');
     }
   }
-  return tick;
+
+  function detach() {
+    if (!detached) {
+      detached = true;
+      reset('loading');
+    }
+    return new Map(saved);
+  }
+
+  return { tick, detach };
 }

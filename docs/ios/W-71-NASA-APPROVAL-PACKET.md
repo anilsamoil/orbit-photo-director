@@ -38,7 +38,7 @@ This inventory uses the release design and current website source. **TODO** Reco
 | RealEarth, `https://realearth.ssec.wisc.edu` | The website has enhanced Meteosat infrared imagery. iOS keeps the layer off unless W-41 records display and cache rights for `Met11-SEVIRI-FD-BAND09-enh` and both required credits. |
 | Apple system services | Native Sign in with Apple, Apple credential-state checks, and App Attest enrollment, including fresh attestation for recovery after restore. App Attest assertions are generated on the device. **TODO** Capture the Apple destinations for these flows. |
 | Cloudflare Access and Google | The system sign-in sheet opens SNAP's `/api/device/enroll` through a separate Access application and Google. Native enrollment completes at SNAP. **TODO** Record the Access and Google origins and redirects on the candidate. |
-| Public privacy policy | **TODO** Add the public URL and origin after the policy is published. The owner recorded the step 7a retention defaults on 2026-12-01. |
+| Public privacy policy | [SNAP Privacy Policy](https://privacy.expedition75.com/) at `https://privacy.expedition75.com`. Verified the policy and support link without sign-in on 2026-12-16. **TODO** Confirm both Settings states on the installed candidate and match the App Store Connect field. The owner recorded the step 7a retention defaults on 2026-12-01. |
 
 The current website loads a Sun image from `https://sdo.gsfc.nasa.gov`. **TODO** Record how the iOS build handles that request and capture the result. External links open in Safari by design. [Route design](ARCHITECTURE.md#request-routes-on-the-ios-host) · [Tile design](ARCHITECTURE.md#tiles) · [Sun widget source](../../frontend/src/sun.ts)
 

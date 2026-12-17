@@ -1,0 +1,317 @@
+W-11 Upcoming day preferences. Apply at the repository root, each patch separately, starting with diff --git and ending before the next ## or EOF. The browser checks require the project Python environment, frozen Bun dependencies and local Playwright browser binaries. Hashes are Git blobs.
+
+## 1 Drop saved disclosure choices on return
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 5c188cdd603f9211896ae2830ee42948e613825c
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'isolates two display mirrors' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > isolates two display mirrors and a signed-out baseline with the same public data
+assertion: frontend/test/plan-display.test.ts:71 expect(expanded()).toEqual([false, false, true]);
+failure: expected [ true, false, false ] to deeply equal [ false, false, true ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..5c188cdd603f9211896ae2830ee42948e613825c 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -81,3 +81,3 @@
+ 
+-  let saved = new Map(restored);
++  let saved = new Map<string, boolean>();
+   let rendered = new Map<string, HTMLDetailsElement>();
+## 2 Restore every known day as open
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: a6a33c3e2e08fca09f17aebeac2bef7b2adfa3a2
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'isolates two display mirrors' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > isolates two display mirrors and a signed-out baseline with the same public data
+assertion: frontend/test/plan-display.test.ts:71 expect(expanded()).toEqual([false, false, true]);
+failure: expected [ true, true, true ] to deeply equal [ false, false, true ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..a6a33c3e2e08fca09f17aebeac2bef7b2adfa3a2 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -57,3 +57,3 @@
+     };
+-    section.open = initial ? i === 0 : previous.get(day) === true;
++    section.open = initial ? i === 0 : previous.has(day);
+     rendered.set(day, section);
+## 3 Treat a wholly aged display snapshot as current
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 119325404e161f58881e5100eb3b13de25c1f245
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'opens the first day again' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > opens the first day again when the restored dates all aged out
+assertion: frontend/test/plan-display.test.ts:92 expect(expanded()).toEqual([true, false, false]);
+failure: expected [ false, false, false ] to deeply equal [ true, false, false ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..119325404e161f58881e5100eb3b13de25c1f245 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -47,3 +47,3 @@
+   const rendered = new Map<string, HTMLDetailsElement>();
+-  const initial = ![...days.keys()].some(day => previous.has(day));
++  const initial = !previous.size;
+   container.dataset.passCount = String(passes.length);
+## 4 Lose changes when a day moves into Queue
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 11c1f437ab8a13bbb5498e74e5631844da78179e
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'preserves the chosen UTC' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > preserves the chosen UTC day when the first row moves to Queue
+assertion: frontend/test/plan-display.test.ts:85 expect(expanded()).toEqual([false, true]);
+failure: expected [ true, false ] to deeply equal [ false, true ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..11c1f437ab8a13bbb5498e74e5631844da78179e 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -147,3 +147,3 @@
+     if (!firstLater || firstLater !== later[0]) {
+-      rememberDays();
++      rendered.clear();
+       rendered = showDays(upcoming, later, render, saved);
+## 5 Lose all changes during a worker restart
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: e86fda17311995f92a46b70ae2dbd20b70d76312
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'copies both sides' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > copies both sides of the display handoff even when a refresh is pending
+assertion: frontend/test/plan-display.test.ts:120 expect([...saved.values()]).toEqual([false, true, true]);
+failure: expected [ false, true ] to deeply equal [ false, true, true ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..e86fda17311995f92a46b70ae2dbd20b70d76312 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -92,3 +92,3 @@
+   function reset(state: 'loading' | 'unavailable') {
+-    rememberDays();
++    rendered.clear();
+     worker?.terminate();
+## 6 Keep the caller’s display map by reference
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 34633def88566e180c17261f107d804d6e6d6dbc
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'copies both sides' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > copies both sides of the display handoff even when a refresh is pending
+assertion: frontend/test/plan-display.test.ts:116 expect(expanded()).toEqual([false, true, false]);
+failure: expected [ true, false, false ] to deeply equal [ false, true, false ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..34633def88566e180c17261f107d804d6e6d6dbc 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -81,3 +81,3 @@
+ 
+-  let saved = new Map(restored);
++  let saved = restored;
+   let rendered = new Map<string, HTMLDetailsElement>();
+## 7 Return the mutable display map directly
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 78af558c2e0dbd845bbed405978755288328598d
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'copies both sides' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > copies both sides of the display handoff even when a refresh is pending
+assertion: frontend/test/plan-display.test.ts:122 expect(plan.detach().size).toBe(3);
+failure: expected +0 to be 3 // Object.is equality
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..78af558c2e0dbd845bbed405978755288328598d 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -183,3 +183,3 @@
+     }
+-    return new Map(saved);
++    return saved;
+   }
+## 8 Let a stale timer start another worker
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: aa79f0ceab9f9927aaad049203316392509e5188
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'detaches a pending calculation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > detaches a pending calculation and ignores late replies, ticks and repeated detach calls
+assertion: frontend/test/plan-display.test.ts:106 expect(jobs).toHaveLength(2);
+failure: expected [ TestWorker{ …(4) }, …(2) ] to have a length of 2 but got 3
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..aa79f0ceab9f9927aaad049203316392509e5188 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -163,3 +163,3 @@
+   function tick(now: number) {
+-    if (detached) return;
++    if (detached && !started) return;
+     try {
+## 9 Retain a pending calculation on detach
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 74fd620f8bcbd683d35ca2cf62da98d75379a10d
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'detaches a pending calculation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > detaches a pending calculation and ignores late replies, ticks and repeated detach calls
+assertion: frontend/test/plan-display.test.ts:99 expect(worker.terminate).toHaveBeenCalledTimes(1);
+failure: expected "spy" to be called 1 times, but got 0 times
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..74fd620f8bcbd683d35ca2cf62da98d75379a10d 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -93,3 +93,3 @@
+     rememberDays();
+-    worker?.terminate();
++    if (!detached) worker?.terminate();
+     worker = undefined;
+## 10 Accept the outgoing worker after a new view is mounted
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 58539beaa981b3e12b6e052bcd5474f68d442020
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'detaches a pending calculation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > detaches a pending calculation and ignores late replies, ticks and repeated detach calls
+assertion: frontend/test/plan-display.test.ts:104 expect(expanded()).toEqual([true, false, false]);
+failure: expected [] to deeply equal [ true, false, false ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..58539beaa981b3e12b6e052bcd5474f68d442020 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -119,3 +119,3 @@
+     current.onmessage = ({ data }: MessageEvent<DevicePass[] | null>) => {
+-      if (worker !== current) return;
++      if (worker && worker !== current) return;
+       current.terminate();
+## 11 Allow repeated detach to clear the next document
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: 411c4156507830df505e43332f39db6dbc21bfdf
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'detaches a pending calculation' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > detaches a pending calculation and ignores late replies, ticks and repeated detach calls
+assertion: frontend/test/plan-display.test.ts:108 expect(expanded()).toEqual([true, false, false]);
+failure: expected [] to deeply equal [ true, false, false ]
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..411c4156507830df505e43332f39db6dbc21bfdf 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -179,3 +179,3 @@
+   function detach() {
+-    if (!detached) {
++    {
+       detached = true;
+## 12 Retain the outgoing Queue on detach
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: dbe1e03e8d184b5985cb65376b41047796df19ce
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'isolates two display mirrors' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > isolates two display mirrors and a signed-out baseline with the same public data
+assertion: frontend/test/plan-display.test.ts:61 expect(document.querySelectorAll('.card, details')).toHaveLength(0);
+failure: expected …(1) to have a length of +0 but got 1
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..dbe1e03e8d184b5985cb65376b41047796df19ce 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -97,3 +97,3 @@
+     firstLater = undefined;
+-    queue.replaceChildren();
++    if (!detached) queue.replaceChildren();
+     upcoming.replaceChildren();
+## 13 Retain the outgoing Upcoming on detach
+file: frontend/src/plan-extend/public-plan.ts
+clean blob: ab572796ef1526b376ab942b6bb92e43f1880e3f
+mutated blob: bcad13d59a5db1a80493ec659730cd6bb71ebbce
+test blob: 620226a79f7e63564d048c611f3970a8c6f07bde (frontend/test/plan-display.test.ts)
+command: cd frontend && bun run test test/plan-display.test.ts -t 'isolates two display mirrors' --reporter=verbose --maxWorkers=1 --minWorkers=1
+red test: test/plan-display.test.ts > isolates two display mirrors and a signed-out baseline with the same public data
+assertion: frontend/test/plan-display.test.ts:61 expect(document.querySelectorAll('.card, details')).toHaveLength(0);
+failure: expected <details …(2)>…(2)</details>
+red: exit 1, 1 failed | 4 skipped (5)
+green after restore: exit 0, 1 passed | 4 skipped (5)
+patch:
+diff --git a/frontend/src/plan-extend/public-plan.ts b/frontend/src/plan-extend/public-plan.ts
+index ab572796ef1526b376ab942b6bb92e43f1880e3f..bcad13d59a5db1a80493ec659730cd6bb71ebbce 100644
+--- a/frontend/src/plan-extend/public-plan.ts
++++ b/frontend/src/plan-extend/public-plan.ts
+@@ -98,3 +98,3 @@
+     queue.replaceChildren();
+-    upcoming.replaceChildren();
++    if (!detached) upcoming.replaceChildren();
+     delete upcoming.dataset.passCount;
+## 14 Erase the current display on a back-forward cache pause
+file: frontend/src/ios.ts
+clean blob: d9e0651fc37d57f9970a4a598ae0b9445e22b349
+mutated blob: 968a8742d8812405758cf56be5c1dbfc10845aa3
+test blob: 81a286a9f7572334fc7c4b660f60d5ce4c492b39 (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^Upcoming keeps expanded and collapsed days through refresh and clock rewind$' frontend/scripts/ios-build.test.mjs
+red test: Upcoming keeps expanded and collapsed days through refresh and clock rewind
+assertion: frontend/scripts/ios-build.test.mjs:387 assert.ok(await sections.count() > 0);
+failure: ERR_ASSERTION expected true, actual false
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+index d9e0651fc37d57f9970a4a598ae0b9445e22b349..968a8742d8812405758cf56be5c1dbfc10845aa3 100644
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -64,3 +64,3 @@
+   window.addEventListener('pagehide', event => {
+-    if (event.persisted) return;
++    if (false) return;
+     window.clearInterval(timer);
+## 15 Retain old cards after final document dismissal
+file: frontend/src/ios.ts
+clean blob: d9e0651fc37d57f9970a4a598ae0b9445e22b349
+mutated blob: 63d851c760e373ad9b207cf841bee6363094c1d3
+test blob: 81a286a9f7572334fc7c4b660f60d5ce4c492b39 (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^Upcoming keeps expanded and collapsed days through refresh and clock rewind$' frontend/scripts/ios-build.test.mjs
+red test: Upcoming keeps expanded and collapsed days through refresh and clock rewind
+assertion: frontend/scripts/ios-build.test.mjs:389 assert.equal(await sections.count(), 0);
+failure: ERR_ASSERTION expected 0, actual 8
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+patch:
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+index d9e0651fc37d57f9970a4a598ae0b9445e22b349..63d851c760e373ad9b207cf841bee6363094c1d3 100644
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -66,3 +66,3 @@
+     window.clearInterval(timer);
+-    plan.detach();
++    void plan;
+   });

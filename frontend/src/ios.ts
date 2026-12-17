@@ -31,10 +31,10 @@ async function boot() {
       !readCatalog(near).length || !readCatalog(towns).length) throw new Error();
   const epoch = Date.parse(manifest.tle_epoch);
   const readout = document.getElementById('iss-now')!;
-  const updatePlan = publicPlan(view, track, targets);
+  const plan = publicPlan(view, track, targets);
   const tick = () => {
     const now = Date.now();
-    updatePlan(now);
+    plan.tick(now);
     const position = liveIssNow(snapshot.track, now);
     readout.innerHTML = position ? issReadout(position) : 'ISS track unavailable';
     readout.classList.add('ready');
@@ -60,7 +60,12 @@ async function boot() {
   selectShellTab(view, tabs, 'view-queue', document.getElementById('tab-queue')!);
   for (const button of document.querySelectorAll<HTMLButtonElement>('.topbar button')) button.disabled = false;
   view.hidden = false;
-  window.setInterval(tick, 1000);
+  const timer = window.setInterval(tick, 1000);
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return;
+    window.clearInterval(timer);
+    plan.detach();
+  });
 }
 
 void boot().catch(() => {

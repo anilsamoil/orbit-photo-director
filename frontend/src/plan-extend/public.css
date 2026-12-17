@@ -33,3 +33,21 @@
     grid-template-areas: "name" "countdown" "meta";
   }
 }
+
+#view[hidden] + #status-banner { margin-top: auto; }
+.ios-settings {
+  flex: none;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  text-align: center;
+}
+.ios-settings summary, .ios-settings a {
+  min-height: 44px;
+  padding: 0 1rem;
+  line-height: 44px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.ios-settings a { display: inline-block; }
+.ios-settings p { margin: 0 1rem 1rem; color: var(--text-dim); }

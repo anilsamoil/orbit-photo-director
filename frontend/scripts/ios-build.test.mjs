@@ -163,6 +163,43 @@ async function drive(browser, fault, check) {
 }
 
 for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' Settings offers the public privacy policy without a session or a plan', async () => {
+    const browser = await engine.launch();
+    try {
+      for (const fault of ['', 'absent', 'account', 'manifest']) {
+        await drive(browser, fault, async page => {
+          const calls = await page.evaluate(() => window.calls);
+          const toggle = page.locator('details > summary').filter({ hasText: /^Settings$/ });
+          const link = page.getByRole('link', { name: 'Privacy Policy', exact: true });
+          for (const [width, height] of [[320, 568], [820, 1180], [844, 390]]) {
+            await page.setViewportSize({ width, height });
+            assert.equal(await toggle.count(), 1, 'Settings is always available');
+            assert.ok(await toggle.isVisible());
+            assert.ok(await link.isHidden());
+            await toggle.click();
+            assert.ok(await link.isVisible());
+            assert.equal(await link.getAttribute('href'), 'https://privacy.expedition75.com/');
+            assert.equal(await link.getAttribute('target'), '_blank');
+            assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+            assert.equal(await link.evaluate(node => {
+              const box = node.getBoundingClientRect();
+              return box.height >= 44 && box.left >= 0 && box.right <= innerWidth &&
+                box.bottom <= innerHeight && node.contains(document.elementFromPoint(
+                  box.left + box.width / 2, box.top + box.height / 2));
+            }), true);
+            await toggle.click();
+            assert.ok(await link.isHidden());
+          }
+          assert.deepEqual(await page.evaluate(() => window.calls), calls);
+        });
+      }
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+for (const engine of [chromium, webkit]) {
   test(engine.name() + ' uses the signed-out SNAP shell offline', async () => {
     const browser = await engine.launch();
     try {
@@ -312,6 +349,45 @@ test('superseded worker replies stay detached and a malformed refresh clears old
       assert.equal(await state(), 'unavailable');
       assert.equal(await page.locator('#view .card').count(), 0);
       assert.match(await page.locator('#empty').innerText(), /predictions unavailable/);
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('Upcoming keeps expanded and collapsed days through refresh and clock rewind', async () => {
+  const browser = await chromium.launch();
+  try {
+    await drive(browser, '', async (page, _paths, release, workers) => {
+      release();
+      const upcoming = page.locator('#upcoming-cards');
+      const sections = upcoming.locator('details');
+      const openDays = () => upcoming.locator('details[open]').evaluateAll(rows => rows.map(row => row.id));
+      const restart = async (time, count) => {
+        await Promise.all([page.waitForEvent('worker'), page.clock.setFixedTime(new Date(time))]);
+        await page.locator('#view[data-prediction-state="ready"]').waitFor();
+        assert.equal(workers.length, count);
+      };
+      await page.locator('#tab-upcoming').click();
+      await page.locator('#view[data-prediction-state="ready"]').waitFor();
+      await sections.first().locator('summary').click();
+      await sections.nth(1).locator('summary').click();
+      const selected = await openDays();
+      assert.equal(selected.length, 1);
+      await restart('2026-11-14T16:00:00Z', 2);
+      assert.deepEqual(await openDays(), selected);
+      await sections.nth(1).locator('.card').first().waitFor();
+      await sections.nth(1).locator('summary').click();
+      await restart('2026-11-14T15:00:00Z', 3);
+      assert.deepEqual(await openDays(), []);
+      const hide = persisted => page.evaluate(persisted => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted }));
+      }, persisted);
+      await hide(true);
+      assert.ok(await sections.count() > 0);
+      await hide(false);
+      assert.equal(await sections.count(), 0);
+      assert.equal(await page.locator('#cards > .card').count(), 0);
     });
   } finally {
     await browser.close();

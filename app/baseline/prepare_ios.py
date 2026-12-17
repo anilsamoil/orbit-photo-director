@@ -1,0 +1,67 @@
+"""Build the signed-out web and native inputs for the App target."""
+
+import argparse
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from app.baseline.package import ROOT, package, verify_package
+
+
+def stage(elements: Path, digest: str, generated_at: str, *, verify: bool) -> None:
+    project = ROOT / "app/ios/App/App"
+    output = project / "public-offline"
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh = Path(tmp) / "offline"
+        package(elements, digest, generated_at, fresh, verify_only=False)
+        info = plistlib.loads((project / "Info.plist").read_bytes())
+        info.pop("UIMainStoryboardFile", None)
+        scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
+        for scene in scenes["UIWindowSceneSessionRoleApplication"]:
+            scene.pop("UISceneStoryboardFile", None)
+        (fresh / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
+        if verify:
+            verify_package(fresh, output)
+            return
+        subprocess.run(  # noqa: S603
+            [sys.executable, ROOT / "app/scripts/prepare-ios.py"],
+            check=True,
+            capture_output=True,
+        )
+        if output.is_symlink() or (output.exists() and not output.is_dir()):
+            raise ValueError("unexpected offline output")
+        with tempfile.TemporaryDirectory(dir=project) as local:
+            staged = Path(local) / "new"
+            old = Path(local) / "old"
+            shutil.copytree(fresh, staged)
+            verify_package(fresh, staged)
+            if output.exists():
+                output.rename(old)
+            try:
+                staged.rename(output)
+            except OSError:
+                if old.exists():
+                    old.rename(output)
+                raise
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--elements", type=Path, required=True)
+    parser.add_argument("--elements-sha256", required=True)
+    parser.add_argument("--generated-at", required=True)
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    try:
+        stage(args.elements, args.elements_sha256, args.generated_at, verify=args.verify)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        print("Offline app preparation failed", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
