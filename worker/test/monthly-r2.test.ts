@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as esbuild from 'esbuild';
 import { Miniflare } from 'miniflare';
@@ -119,14 +122,18 @@ describe('monthly R2 transport', () => {
   });
 });
 
-it('recovers lost replies on SQLite and requires a terminal upload before deleting the object', async () => {
+async function r2Fixture(durableObjectsPersist?: string) {
   const bundle = await esbuild.build({
     entryPoints: ['test/monthly-r2-entry.ts'], bundle: true, format: 'esm', platform: 'neutral', write: false,
   });
-  const local = new Miniflare({
-    modules: true, script: bundle.outputFiles[0]!.text,
+  return new Miniflare({
+    modules: true, script: bundle.outputFiles[0]!.text, durableObjectsPersist,
     durableObjects: { LOGS: { className: 'R2Fixture', useSQLite: true } },
   });
+}
+
+it('recovers lost replies on SQLite and requires a terminal upload before deleting the object', async () => {
+  const local = await r2Fixture();
   try {
     const result = await local.dispatchFetch('https://example.invalid/', { method: 'POST' });
     expect(result.status).toBe(200);
@@ -137,5 +144,39 @@ it('recovers lost replies on SQLite and requires a terminal upload before deleti
     });
   } finally {
     await local.dispose();
+  }
+});
+
+it('replays a lost completion across Worker restarts and erases a contributor only after terminal proof', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'monthly-recovery-'));
+  async function run(stage: string) {
+    const local = await r2Fixture(dir);
+    try {
+      const result = await local.dispatchFetch('https://example.invalid/' + stage, { method: 'POST' });
+      expect(result.status).toBe(200);
+      return await result.json();
+    } finally {
+      await local.dispose();
+    }
+  }
+  try {
+    expect(await run('submit')).toEqual({
+      issued: true, result: 'pending', starts: 1, parts: 1, completions: 1, objects: 1, reads: 1, deletes: 0, receipts: 0,
+    });
+    expect(await run('replay')).toEqual({
+      restored: true, result: 'committed', target: 'private-Île', accepted: true, advanced: true,
+      starts: 0, parts: 0, completions: 0, objects: 1, reads: 2, deletes: 0, receipts: 0,
+    });
+    expect(await run('ambiguous')).toEqual({
+      pending: ['a'], visible: false, stale: 'closed', sources: 0,
+      starts: 0, parts: 0, completions: 0, objects: 1, reads: 0, deletes: 0, receipts: 0,
+    });
+    expect(await run('recover')).toEqual({
+      pending: [], stale: 'closed', sources: 0, records: 0, indexes: 0, receipts: 0, retained: false,
+      survivors: [{ id: expect.any(String), action: 'shoot', receivedAt: '2026-01-31T23:59:59Z' }],
+      starts: 0, parts: 0, completions: 0, objects: 0, reads: 2, deletes: 1,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
