@@ -2,10 +2,10 @@
 file: frontend/src/ios.ts
 clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
 mutated blob: 8fbf452722a18d90575c013eb9bbc6f56bcf0d0e
-test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+test blob: 34d562b12ef8a773b7b9fc4a82a7f128adb7ea2f (frontend/scripts/ios-build.test.mjs)
 command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
 red test: chromium opens a predicted pass on the local map and returns to the same card
-assertion: frontend/scripts/ios-build.test.mjs:606 assert.equal(await page.locator('#cards .show-target').count(), 5);
+assertion: frontend/scripts/ios-build.test.mjs:578 assert.equal(await page.locator('#cards .show-target').count(), 5);
 failure: 0 !== 5
 red: exit 1, 1 failed
 green after restore: exit 0, 1 passed
@@ -27,10 +27,10 @@ diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
 file: frontend/src/ios.ts
 clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
 mutated blob: 70df54d502f409021445061751f0c69a778a887c
-test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+test blob: 34d562b12ef8a773b7b9fc4a82a7f128adb7ea2f (frontend/scripts/ios-build.test.mjs)
 command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
 red test: chromium opens a predicted pass on the local map and returns to the same card
-assertion: frontend/scripts/ios-build.test.mjs:646 assert.ok(await next.evaluate(node => document.activeElement === node), 'focus the replacement card');
+assertion: frontend/scripts/ios-build.test.mjs:618 assert.ok(await next.evaluate(node => document.activeElement === node), 'focus the replacement card');
 failure: focus the replacement card
 red: exit 1, 1 failed
 green after restore: exit 0, 1 passed
@@ -52,10 +52,10 @@ diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
 file: frontend/src/ios.ts
 clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
 mutated blob: c959f4f97252518d562ae6169854558ced39fdb2
-test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+test blob: 34d562b12ef8a773b7b9fc4a82a7f128adb7ea2f (frontend/scripts/ios-build.test.mjs)
 command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
 red test: chromium opens a predicted pass on the local map and returns to the same card
-assertion: frontend/scripts/ios-build.test.mjs:638 assert.equal(await pin.count(), 0);
+assertion: frontend/scripts/ios-build.test.mjs:610 assert.equal(await pin.count(), 0);
 failure: 1 !== 0
 red: exit 1, 1 failed
 green after restore: exit 0, 1 passed
@@ -77,10 +77,10 @@ diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
 file: frontend/src/map/adapters/maplibre/offline.ts
 clean blob: 87000a9df484510827bbe7e9871bfc01e8e0073a
 mutated blob: a91ca5c347258443a3ff2fd6f6b1ef70a930068e
-test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+test blob: 34d562b12ef8a773b7b9fc4a82a7f128adb7ea2f (frontend/scripts/ios-build.test.mjs)
 command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
 red test: chromium opens a predicted pass on the local map and returns to the same card
-assertion: frontend/scripts/ios-build.test.mjs:626 assert.equal(await pin.getAttribute('aria-label'), name);
+assertion: frontend/scripts/ios-build.test.mjs:598 assert.equal(await pin.getAttribute('aria-label'), name);
 failure: Other
 red: exit 1, 1 failed
 green after restore: exit 0, 1 passed

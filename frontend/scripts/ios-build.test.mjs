@@ -568,34 +568,6 @@ test('a missing label pack leaves Queue and the signed-out status intact', async
   }
 });
 
-test('an undeclared dependency cannot join the public build', () => {
-  const entry = join(cwd, 'src/ios.ts');
-  const original = readFileSync(entry, 'utf8');
-  writeFileSync(join(cwd, 'src/extra.ts'), 'console.log("unexpected")');
-  writeFileSync(entry, "import './extra';\n" + original);
-  try {
-    const build = run();
-    assert.equal(build.status, 1);
-    assert.match(build.stderr, /Unexpected public shell dependency/);
-  } finally {
-    writeFileSync(entry, original);
-  }
-});
-
-test('an undeclared worker dependency fails the build', () => {
-  const entry = join(cwd, 'src/plan-extend/public-worker.ts');
-  const original = readFileSync(entry, 'utf8');
-  writeFileSync(join(cwd, 'src/worker-extra.ts'), 'console.log("unexpected")');
-  writeFileSync(entry, "import '../worker-extra';\n" + original);
-  try {
-    const build = run();
-    assert.equal(build.status, 1);
-    assert.match(build.stderr, /Unexpected public worker dependency/);
-  } finally {
-    writeFileSync(entry, original);
-  }
-});
-
 for (const engine of [chromium, webkit]) {
   test(engine.name() + ' opens a predicted pass on the local map and returns to the same card', async () => {
     const browser = await engine.launch();
@@ -665,3 +637,32 @@ for (const engine of [chromium, webkit]) {
     }
   });
 }
+
+// Keep these destructive build checks after all tests using the built assets.
+test('an undeclared dependency cannot join the public build', () => {
+  const entry = join(cwd, 'src/ios.ts');
+  const original = readFileSync(entry, 'utf8');
+  writeFileSync(join(cwd, 'src/extra.ts'), 'console.log("unexpected")');
+  writeFileSync(entry, "import './extra';\n" + original);
+  try {
+    const build = run();
+    assert.equal(build.status, 1);
+    assert.match(build.stderr, /Unexpected public shell dependency/);
+  } finally {
+    writeFileSync(entry, original);
+  }
+});
+
+test('an undeclared worker dependency fails the build', () => {
+  const entry = join(cwd, 'src/plan-extend/public-worker.ts');
+  const original = readFileSync(entry, 'utf8');
+  writeFileSync(join(cwd, 'src/worker-extra.ts'), 'console.log("unexpected")');
+  writeFileSync(entry, "import '../worker-extra';\n" + original);
+  try {
+    const build = run();
+    assert.equal(build.status, 1);
+    assert.match(build.stderr, /Unexpected public worker dependency/);
+  } finally {
+    writeFileSync(entry, original);
+  }
+});
