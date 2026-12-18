@@ -337,3 +337,31 @@ def test_exported_app_is_rechecked_independently(trial, candidate, change):
         info["UIMainStoryboardFile"] = "Main"
         path.write_bytes(plistlib.dumps(info))
     assert archive.main(args) == 1
+
+
+@pytest.mark.parametrize("product", ["app", "archive"])
+@pytest.mark.parametrize("wrong", ["storyboard", "color", "override", "empty"])
+def test_reject_drift_from_the_prepared_launch_screen(trial, candidate, product, wrong):
+    from app.baseline import archive
+
+    if product == "app":
+        trial = [*trial[:-2], "--app", str(candidate)]
+    stage = Path(trial[1]) / "public-offline/Info.plist"
+    plist = candidate / "Info.plist"
+    for path in (stage, plist):
+        info = plistlib.loads(path.read_bytes())
+        info.pop("UILaunchStoryboardName", None)
+        info["UILaunchScreen"] = {"UIColorName": "PlannerBackground"}
+        path.write_bytes(plistlib.dumps(info))
+    assert archive.main(trial) == 0
+    if wrong == "storyboard":
+        info.pop("UILaunchScreen")
+        info["UILaunchStoryboardName"] = "LaunchScreen"
+    elif wrong == "color":
+        info["UILaunchScreen"]["UIColorName"] = "OtherBackground"
+    elif wrong == "override":
+        info["UILaunchStoryboards"] = {"UIDefaultLaunchStoryboard": "LaunchScreen"}
+    else:
+        info.pop("UILaunchScreen")
+    plist.write_bytes(plistlib.dumps(info))
+    assert archive.main(trial) == 1

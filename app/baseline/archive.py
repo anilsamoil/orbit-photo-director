@@ -83,6 +83,8 @@ def verify_app(stage: Path, app: Path) -> dict:
     )
 
     expected = _info(stage)
+    for key in ("UILaunchStoryboardName", "UILaunchStoryboards", "UILaunchScreen"):
+        _require(info.get(key) == expected.get(key), "wrong-planner-launch")
     scenes = expected["UIApplicationSceneManifest"]
     entries = scenes["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
     delegate = entries[0]["UISceneDelegateClassName"]
