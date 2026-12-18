@@ -5,6 +5,8 @@ import type { FeatureCollection } from 'geojson';
 import type { HostPort } from '../../../host/facade';
 import { baselineMap, mapProtocol, type BaselineLayer } from '../../../host/ios-map';
 
+export { createOfflineIss } from './offline-iss';
+
 type Position = { lat: number; lon: number };
 export interface OfflineMap {
   position(point: Position | null): void;
@@ -130,6 +132,7 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap 
     labels.setAttribute('aria-pressed', String(show));
   });
   labels.disabled = true;
+  labels.setAttribute('aria-pressed', 'false');
   const dot = document.createElement('span');
   dot.className = 'atlas-iss';
   dot.textContent = 'ISS';

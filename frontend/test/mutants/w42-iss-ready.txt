@@ -1,0 +1,213 @@
+W-42 local ISS renderer. Use Node 22.23.2, the project Python environment,
+the frozen frontend dependencies and the local Playwright Chromium and WebKit binaries.
+Run from the repository root. Each focused command uses only fixture data.
+Apply one diff at a time with git apply, ending before the next ## heading
+or EOF. Reverse the diff with git apply -R before the green run.
+Driver blob: d4b615903bba11f5f301062917c05ba0ebb586c6 (frontend/scripts/ios-build.test.mjs)
+
+## 1 Place every full parent at the top-left of the child tile
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 301ee3b0b07af1f4e1dc3b9d19a1986bab56ba4b
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^chromium draws the moving ISS Earth view through the signed-out map gateway$' frontend/scripts/ios-build.test.mjs
+red test: chromium draws the moving ISS Earth view through the signed-out map gateway
+assertion: frontend/scripts/ios-iss-proof.mjs:38:20 assert.ok(pixels.day > 10_000 && pixels.night === 0, JSON.stringify(pixels));
+failure: ERR_ASSERTION expected true, actual false, {"day":0,"night":0,"label":0}
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..301ee3b0b07af1f4e1dc3b9d19a1986bab56ba4b 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -45,3 +45,3 @@
+       const ctx = surface();
+-      ctx.drawImage(image, -(x % scale) * size, -(y % scale) * size, size * scale, size * scale);
++      ctx.drawImage(image, 0, 0, size * scale, size * scale);
+       return { ok: true, bytes: await (await ctx.canvas.convertToBlob()).arrayBuffer() };
+
+## 2 Leave place names visible when the operator turns off labels
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 4ccdb2e8224fe506ca6b20d2f1d062e13ac7b293
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^chromium draws the moving ISS Earth view through the signed-out map gateway$' frontend/scripts/ios-build.test.mjs
+red test: chromium draws the moving ISS Earth view through the signed-out map gateway
+assertion: frontend/scripts/ios-iss-proof.mjs:53:18 assert.equal(await pane.locator('.iss-place').count(), 0);
+failure: ERR_ASSERTION expected 0, actual 2
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..4ccdb2e8224fe506ca6b20d2f1d062e13ac7b293 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -181,3 +181,3 @@
+     if (visible.getAttribute('aria-pressed') === 'true') showNames(map, names, pose, fov, tight ? closeUp : labels.near);
+-    else names.replaceChildren();
++    else return;
+   }
+
+## 3 Use the opposite time of day when lighting the Earth
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: d8b1147134eda10ae20fc8a8e5fd744ab64de07e
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^chromium draws the moving ISS Earth view through the signed-out map gateway$' frontend/scripts/ios-build.test.mjs
+red test: chromium draws the moving ISS Earth view through the signed-out map gateway
+assertion: frontend/scripts/ios-iss-proof.mjs:38:20 assert.ok(pixels.day > 10_000 && pixels.night === 0, JSON.stringify(pixels));
+failure: ERR_ASSERTION expected true, actual false, {"day":0,"night":0,"label":0}
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..d8b1147134eda10ae20fc8a8e5fd744ab64de07e 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -168,3 +168,3 @@
+     map.jumpTo({ ...camera, bearing: pose.bearingDeg, roll: EARTH_VIEW_ROLL_DEG });
+-    const next = bucketFor(time);
++    const next = bucketFor(time + 12 * 60 * 60 * 1000);
+     if (next !== bucket) {
+
+## 4 Freeze the camera and place labels at the initial orbit position
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 27855c5d1414ba00c67130e79b2c45fa0598b6aa
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^chromium draws the moving ISS Earth view through the signed-out map gateway$' frontend/scripts/ios-build.test.mjs
+red test: chromium draws the moving ISS Earth view through the signed-out map gateway
+assertion: frontend/scripts/ios-iss-proof.mjs:48:22 await page.waitForFunction(y => {
+  const node = [...document.querySelectorAll('.iss-place-town')].find(el => el.textContent === 'Tumakuru');
+  return node && Math.abs(node.getBoundingClientRect().y - y) > 1;
+}, before.y);
+failure: page.waitForFunction: Timeout 30000ms exceeded.
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..27855c5d1414ba00c67130e79b2c45fa0598b6aa 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -147,3 +147,3 @@
+   function tick(at: number) {
+-    time = at;
++    time = now;
+     if (!ready || pane.dataset.state === 'error') return;
+
+## 5 Keep stale error state when reopening the ISS camera
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 3e40425fc54d904000b526c49398cd2872e09a7d
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^reselecting ISS discards a failed renderer and opens a fresh scene$' frontend/scripts/ios-build.test.mjs
+red test: reselecting ISS discards a failed renderer and opens a fresh scene
+assertion: frontend/scripts/ios-iss-proof.mjs:89:64 await page.locator('#offline-iss[data-state="ready"]').waitFor();
+failure: locator.waitFor: Timeout 30000ms exceeded.
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..3e40425fc54d904000b526c49398cd2872e09a7d 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -132,3 +132,3 @@
+   stage.append(warning);
+-  pane.dataset.state = 'loading';
++  pane.dataset.state ??= 'loading';
+   let ready = false;
+
+## 6 Leave zoom active after the ISS camera fails
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 89efe931fd985d9fc89d95e0e898184c9c96735f
+test blob: 8222354727b5a4b17e0a675aedaf7bb380d92e68 (frontend/scripts/ios-iss-proof.mjs)
+command: node --test '--test-name-pattern=^reselecting ISS discards a failed renderer and opens a fresh scene$' frontend/scripts/ios-build.test.mjs
+red test: reselecting ISS discards a failed renderer and opens a fresh scene
+assertion: frontend/scripts/ios-iss-proof.mjs:85:16 assert.equal(await page.locator('#offline-iss button:disabled').count(), 3);
+failure: ERR_ASSERTION expected 3, actual 2
+red: exit 1, 1 failed, 0 passed, 0 skipped
+green after restore: exit 0, 1 passed, 0 failed, 0 skipped
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..89efe931fd985d9fc89d95e0e898184c9c96735f 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -142,3 +142,3 @@
+     pane.dataset.state = 'error';
+-    wide.disabled = zoom.disabled = visible.disabled = true;
++    wide.disabled = visible.disabled = true;
+     warning.textContent = 'Earth unavailable. Select ISS to retry.';
+## 7 Drop the initial pressed state of the disabled Labels switch
+file: frontend/src/map/adapters/maplibre/offline.ts
+clean blob: b6b4fb33330d0a5c7f8179ef41bad9c2af67e718
+mutated blob: 2a564cc63edf062a658e01579f128ad3c5a053fc
+test blob: d4b615903bba11f5f301062917c05ba0ebb586c6 (frontend/scripts/ios-build.test.mjs)
+command: cd frontend && node --test --test-name-pattern='a missing label pack' scripts/ios-build.test.mjs
+red test: a missing label pack leaves Queue and the signed-out status intact
+assertion: frontend/scripts/ios-build.test.mjs:577:14 assert.equal(await page.getByRole('button', { name: 'Labels', exact: true }).getAttribute('aria-pressed'), 'false');
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline.ts b/frontend/src/map/adapters/maplibre/offline.ts
+index b6b4fb33330d0a5c7f8179ef41bad9c2af67e718..2a564cc63edf062a658e01579f128ad3c5a053fc 100644
+--- a/frontend/src/map/adapters/maplibre/offline.ts
++++ b/frontend/src/map/adapters/maplibre/offline.ts
+@@ -132,7 +132,6 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap
+     labels.setAttribute('aria-pressed', String(show));
+   });
+   labels.disabled = true;
+-  labels.setAttribute('aria-pressed', 'false');
+   const dot = document.createElement('span');
+   dot.className = 'atlas-iss';
+   dot.textContent = 'ISS';
+## 8 Clamp enlarged tiles to the source rectangle
+file: frontend/src/map/adapters/maplibre/offline-iss.ts
+clean blob: 807a9898898f9695361a4174fcb5203143533cb8
+mutated blob: 8aa14b41fab234a4a989b44481390022b5e6abe3
+test blob: d4b615903bba11f5f301062917c05ba0ebb586c6 (frontend/scripts/ios-build.test.mjs)
+command: cd frontend && node --test --test-name-pattern='WebKit preserves interpolation' scripts/ios-build.test.mjs
+red test: WebKit preserves interpolation across adjacent enlarged ISS tiles
+assertion: frontend/scripts/ios-build.test.mjs:717:14 assert.ok(edges.every(value => value > 0 && value < 255), JSON.stringify(edges));
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-iss.ts b/frontend/src/map/adapters/maplibre/offline-iss.ts
+index 807a9898898f9695361a4174fcb5203143533cb8..8aa14b41fab234a4a989b44481390022b5e6abe3 100644
+--- a/frontend/src/map/adapters/maplibre/offline-iss.ts
++++ b/frontend/src/map/adapters/maplibre/offline-iss.ts
+@@ -43,7 +43,8 @@ function baselineReader(host: HostPort): FetchBytes {
+     const image = await bitmap(bytes);
+     try {
+       const ctx = surface();
+-      ctx.drawImage(image, -(x % scale) * size, -(y % scale) * size, size * scale, size * scale);
++      const span = size / scale;
++      ctx.drawImage(image, (x % scale) * span, (y % scale) * span, span, span, 0, 0, size, size);
+       return { ok: true, bytes: await (await ctx.canvas.convertToBlob()).arrayBuffer() };
+     } finally {
+       image.close();
+## 9 Leave a stale ready state after switching away from ISS
+file: frontend/src/ios.ts
+clean blob: d6c8717908db74c0487520a36924ceaad26cb0fa
+mutated blob: 1856add5f110c5ff33c08ea006cd8c0f8757f70e
+test blob: d4b615903bba11f5f301062917c05ba0ebb586c6 (frontend/scripts/ios-build.test.mjs)
+command: cd frontend && node --test --test-name-pattern='leaving ISS retires' scripts/ios-build.test.mjs
+red test: leaving ISS retires the camera and its ready state before reopening
+assertion: frontend/scripts/ios-build.test.mjs:670:14 assert.equal(await pane.getAttribute('data-state'), null);
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+index d6c8717908db74c0487520a36924ceaad26cb0fa..1856add5f110c5ff33c08ea006cd8c0f8757f70e 100644
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -169,8 +169,6 @@ async function boot() {
+     else {
+       iss?.remove();
+       iss = undefined;
+-      delete earth.dataset.state;
+-      earth.removeAttribute('aria-busy');
+     }
+     if (showMap) void openMap();
+     else if (selected) {

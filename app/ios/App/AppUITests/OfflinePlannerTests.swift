@@ -40,6 +40,57 @@ final class OfflinePlannerTests: XCTestCase {
 #if SNAP_OFFLINE && !HOST_PROOF && SNAP_MAP_TESTS
 final class OfflineAtlasProbe: XCTestCase {
     @MainActor
+    func testEarthFromStation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        func text(_ value: String) -> XCUIElement {
+            page.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS[c] %@", value)).firstMatch
+        }
+        func tap(_ name: String) {
+            let button = page.buttons[name]
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), name)
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 30), name)
+            button.tap()
+        }
+        func checkEarth(_ angle: Int, _ name: String) {
+            XCTAssertTrue(text("\(angle)° FOV").waitForExistence(timeout: 30))
+            XCTAssertTrue(text("Loading Earth").waitForNonExistence(timeout: 30))
+            XCTAssertFalse(text("Earth unavailable").exists)
+            XCTAssertTrue(text("NASA").waitForExistence(timeout: 30))
+            XCTAssertTrue(text("Orbit epoch").waitForExistence(timeout: 30))
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = "SNAP-earth-" + name
+            frame.lifetime = .keepAlways
+            add(frame)
+        }
+        XCTAssertTrue(text("Signed out").waitForExistence(timeout: 30))
+        tap("ISS")
+        checkEarth(81, "wide")
+        tap("Narrow ISS view")
+        checkEarth(40, "medium")
+        tap("Narrow ISS view")
+        checkEarth(18, "close")
+        XCTAssertFalse(page.buttons["Narrow ISS view"].isEnabled)
+        tap("Widen ISS view")
+        checkEarth(40, "wider")
+        tap("MAP")
+        XCTAssertTrue(text("Natural Earth").waitForExistence(timeout: 30))
+        XCTAssertTrue(text("Loading offline map").waitForNonExistence(timeout: 30))
+        XCTAssertFalse(text("Some map data is unavailable").exists)
+        tap("ISS")
+        checkEarth(81, "reopened")
+        tap("QUEUE")
+        XCTAssertTrue(text("Next 90 minutes").waitForExistence(timeout: 30))
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    @MainActor
     func testLocalAtlas() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -53,7 +104,7 @@ final class OfflineAtlasProbe: XCTestCase {
                 .matching(NSPredicate(format: "label CONTAINS[c] %@", phrase)).firstMatch
         }
         func hit(_ label: String) {
-            let button = (label == "Day" || label == "Night") ? page.switches[label] : page.buttons[label]
+            let button = ["Day", "Night", "Labels"].contains(label) ? page.switches[label] : page.buttons[label]
             XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 30), label)
             XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 30), label)
             button.tap()
@@ -66,7 +117,9 @@ final class OfflineAtlasProbe: XCTestCase {
         }
         XCTAssertTrue(marker("Next 90 minutes").waitForExistence(timeout: 30))
         hit("MAP")
-        XCTAssertTrue(page.buttons["Labels"].wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        let labels = page.switches["Labels"]
+        XCTAssertTrue(labels.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        XCTAssertEqual(labels.value as? String, "1")
         XCTAssertTrue(marker("Loading offline map").waitForNonExistence(timeout: 30))
         XCTAssertFalse(marker("Some map data is unavailable").exists)
         XCTAssertTrue(marker("Natural Earth").waitForExistence(timeout: 30))
@@ -79,6 +132,7 @@ final class OfflineAtlasProbe: XCTestCase {
         XCTAssertFalse(marker("Some map data is unavailable").exists)
         frame("night")
         hit("Labels")
+        XCTAssertEqual(labels.value as? String, "0")
         hit("Zoom in")
         hit("Zoom in")
         frame("zoom")
@@ -86,6 +140,7 @@ final class OfflineAtlasProbe: XCTestCase {
         XCTAssertEqual(page.switches["Day"].value as? String, "1")
         XCTAssertEqual(page.switches["Night"].value as? String, "0")
         hit("Labels")
+        XCTAssertEqual(labels.value as? String, "1")
         hit("QUEUE")
         XCTAssertTrue(marker("Next 90 minutes").waitForExistence(timeout: 30))
         hit("MAP")

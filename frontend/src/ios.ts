@@ -2,7 +2,7 @@ import { bannerWithTleOverlay, isTleStale } from './banner';
 import { installedHost } from './host/facade';
 import { installPublicHost } from './host/ios';
 import { liveIssNow } from './iss';
-import type { OfflineMap } from 'virtual:opd-basemap';
+import type { OfflineMap, createOfflineIss } from 'virtual:opd-basemap';
 import './ios-map.css';
 import { fetchCatalog } from './iss-view/catalog-load';
 import { readCatalog } from './iss-view/catalog-read';
@@ -29,8 +29,9 @@ async function boot() {
     fetchCuratedTargets(manifest), fetchTrack(manifest), fetchArtifact<unknown[]>(manifest, 'passes'),
     fetchTop5(manifest), fetchTop24h(manifest), fetchCatalog(nearCatalogUrl), fetchCatalog(townCatalogUrl),
   ]);
+  const labels = { near: readCatalog(near), towns: readCatalog(towns) };
   if (passes.length || top5.length || upcoming.length || track.tle_epoch !== snapshot.track.tle_epoch ||
-      !readCatalog(near).length || !readCatalog(towns).length) throw new Error();
+      !labels.near.length || !labels.towns.length) throw new Error();
   const epoch = Date.parse(manifest.tle_epoch);
   const orbit = snapshot.track;
   const readout = document.getElementById('iss-now')!;
@@ -105,14 +106,35 @@ async function boot() {
       opening = false;
     }
   }
+  const earth = document.createElement('section');
+  earth.id = 'offline-iss';
+  earth.setAttribute('aria-label', 'Earth from the ISS');
+  let iss: ReturnType<typeof createOfflineIss> | undefined;
+  async function openIss() {
+    if (earth.dataset.state === 'error') {
+      iss?.remove();
+      iss = undefined;
+    }
+    try {
+      const renderer = await import('virtual:opd-basemap');
+      if (disposed || !view.classList.contains('view-iss') || iss) return;
+      iss = renderer.createOfflineIss(earth, host, orbit, labels, Date.now());
+    } catch {
+      earth.dataset.state = 'error';
+      earth.textContent = 'Earth view unavailable. Select ISS to retry.';
+    }
+  }
   if (hasMap) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.id = 'tab-map';
     tab.className = 'tab';
     tab.textContent = 'Map';
-    document.querySelector('.tabs')!.append(tab);
-    view.append(preview, pane);
+    const station = tab.cloneNode(false) as HTMLButtonElement;
+    station.id = 'tab-iss';
+    station.textContent = 'ISS';
+    document.querySelector('.tabs')!.append(tab, station);
+    view.append(preview, pane, earth);
   }
   const tick = () => {
     const now = Date.now();
@@ -123,6 +145,7 @@ async function boot() {
     }
     const position = liveIssNow(orbit, now);
     if (view.classList.contains('view-basemap')) map?.position(position);
+    iss?.tick(now);
     readout.innerHTML = position ? issReadout(position) : 'ISS track unavailable';
     readout.classList.add('ready');
     const age = (now - epoch) / 3_600_000;
@@ -142,6 +165,13 @@ async function boot() {
     pendingReturn = undefined;
     const showMap = tab.id === 'tab-map';
     selectShellTab(view, tabs, showMap ? 'view-basemap' : tab.id.replace('tab-', 'view-'), tab);
+    if (tab.id === 'tab-iss') void openIss();
+    else {
+      iss?.remove();
+      iss = undefined;
+      delete earth.dataset.state;
+      earth.removeAttribute('aria-busy');
+    }
     if (showMap) void openMap();
     else if (selected) {
       selected = null;
@@ -161,6 +191,7 @@ async function boot() {
     window.clearInterval(timer);
     plan.detach();
     disposed = true;
+    iss?.remove();
     map?.remove();
   });
 }
