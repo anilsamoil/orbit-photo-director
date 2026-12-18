@@ -24,6 +24,7 @@ type Result = { status: 400 | 403 | 404 | 409 | 412 | 428 | 503 }
 export interface TargetAccess {
   admitted(scope: Scope, mode: 'read' | 'seed' | 'replace'): boolean;
   approved(scope: Scope, binding: Binding): boolean;
+  recordCommit?(scope: Scope, binding: Binding): void;
 }
 
 const current = 'targets:current:';
@@ -59,6 +60,12 @@ export class TargetSettlement {
 
   private pointer(scope: Scope) {
     return this.store.get<Pair>(current + scope.profileGeneration);
+  }
+
+  matchesBase(scope: Scope, revision: number) {
+    const pair = this.pointer(scope);
+    return !!pair && pair.scope.profile === scope.profile && pair.scope.currentRevision === scope.currentRevision
+      && pair.revision === revision;
   }
 
   private async load(pair: Pair, allowed: () => boolean): Promise<Documents | undefined> {
@@ -170,6 +177,7 @@ export class TargetSettlement {
           if (!active()) return;
           if (base) this.store.put(retired + base.id, base);
           // The pointer is also the durable committed outcome of this operation.
+          this.access.recordCommit?.(scope, binding);
           this.store.put(current + profile, pair);
           this.store.delete(slot);
         });
