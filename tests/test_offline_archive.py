@@ -340,7 +340,7 @@ def test_exported_app_is_rechecked_independently(trial, candidate, change):
 
 
 @pytest.mark.parametrize("product", ["app", "archive"])
-@pytest.mark.parametrize("wrong", ["storyboard", "color", "override", "empty"])
+@pytest.mark.parametrize("wrong", ["storyboard", "color", "override", "ipad", "device", "empty"])
 def test_reject_drift_from_the_prepared_launch_screen(trial, candidate, product, wrong):
     from app.baseline import archive
 
@@ -359,6 +359,10 @@ def test_reject_drift_from_the_prepared_launch_screen(trial, candidate, product,
         info["UILaunchStoryboardName"] = "LaunchScreen"
     elif wrong == "color":
         info["UILaunchScreen"]["UIColorName"] = "OtherBackground"
+    elif wrong == "ipad":
+        info["UILaunchScreen~ipad"] = {"UIColorName": "OtherBackground"}
+    elif wrong == "device":
+        info["UILaunchStoryboardName-iphoneos~iphone"] = "LaunchScreen"
     elif wrong == "override":
         info["UILaunchStoryboards"] = {"UIDefaultLaunchStoryboard": "LaunchScreen"}
     else:
