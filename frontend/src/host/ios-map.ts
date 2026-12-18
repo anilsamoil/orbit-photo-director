@@ -21,6 +21,10 @@ export function baselineMap() {
   return __IOS_BASEMAP__;
 }
 
+export function tileTemplate(layer: 'gibs-blue-marble' | 'gibs-black-marble') {
+  return baselineMap().templates[layer];
+}
+
 /** Only reviewed, off-line templates become routes. MapLibre supplies XYZ. */
 export function baselineUrl(layer: TileLayerId, upstream: string) {
   if (!Object.hasOwn(products, layer) || baselineMap().templates[layer as BaselineLayer] !== upstream) {

@@ -1,3 +1,4 @@
+import { testOfflineIss } from './ios-iss-proof.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -151,13 +152,17 @@ async function drive(browser, fault, check) {
         async read(path) { calls.push(path); return reads[path]; },
       };
       if (fault.startsWith('offline-map')) {
-        function solid(width, height, color) {
+        function solid(width, height, color, spot) {
           const canvas = document.createElement('canvas');
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          ctx.fillStyle = color;
+          ctx.fillStyle = spot ? '#042305' : color;
           ctx.fillRect(0, 0, width, height);
+          if (spot) {
+            ctx.fillStyle = color;
+            ctx.fillRect(spot[0] - 8, spot[1] - 8, 16, 16);
+          }
           return canvas.toDataURL('image/png').split(',')[1];
         }
         const day = solid(256, 256, '#1f83c4');
@@ -170,8 +175,18 @@ async function drive(browser, fault, check) {
               geometry: { type: 'Point', coordinates: [40, 26] } },
           ],
         });
+        // Independent z5 XYZ pixel coordinates of the two fixture nadirs.
+        const daylight = solid(256, 256, '#1f83c4', [218, 208]);
+        const darkness = solid(256, 256, '#371345', [143, 70]);
         window.__opdIOS.mapAsset = async path => {
           calls.push('map:' + path);
+          if (fault === 'offline-map-stripes') return window.parentTile;
+          if (fault === 'offline-map-iss') {
+            if (path === 'blue-marble-baseline/5/22/14.png') return daylight;
+            if (path === 'black-marble-2016-baseline/5/7/13.png') return darkness;
+            return solid(256, 256, '#042305');
+          }
+          if (fault === 'offline-map-failure' && !window.restoreMap) throw new Error('unavailable');
           if (path === 'natural-earth-lines-labels.geojson') {
             if (fault === 'offline-map-missing') throw new Error('missing');
             return atlas;
@@ -425,8 +440,8 @@ test('Upcoming keeps expanded and collapsed days through refresh and clock rewin
 
 // WebKit's screenshot helper tries to inject a stylesheet. Keep the strict
 // policy on both engines and sample the synthetic raster and label in Chromium.
-async function mapPixels(page) {
-  const clip = await page.locator('.atlas-surface').boundingBox();
+async function mapPixels(page, selector = '.atlas-surface') {
+  const clip = await page.locator(selector).boundingBox();
   const png = await page.screenshot({ clip, caret: 'initial' });
   return page.evaluate(async body => {
     const bytes = Uint8Array.from(atob(body), c => c.charCodeAt(0));
@@ -559,6 +574,7 @@ test('a missing label pack leaves Queue and the signed-out status intact', async
       await page.locator('#offline-map[data-state="error"]').waitFor();
       assert.match(await page.locator('.atlas-message').innerText(), /unavailable/);
       assert.ok(await page.getByRole('button', { name: 'Labels', exact: true }).isDisabled());
+      assert.equal(await page.getByRole('button', { name: 'Labels', exact: true }).getAttribute('aria-pressed'), 'false');
       await page.locator('#tab-queue').click();
       await page.locator('#cards .card').first().waitFor();
       assert.match(await page.locator('#status-banner').innerText(), /Signed out/);
@@ -637,6 +653,73 @@ for (const engine of [chromium, webkit]) {
     }
   });
 }
+
+testOfflineIss(drive, mapPixels);
+
+test('leaving ISS retires the camera and its ready state before reopening', async () => {
+  const browser = await chromium.launch();
+  try {
+    await drive(browser, 'offline-map-iss', async page => {
+      const pane = page.locator('#offline-iss');
+      const ready = page.locator('#offline-iss[data-state="ready"][aria-busy="false"] canvas');
+      await page.locator('#tab-iss').click();
+      await ready.waitFor();
+      await page.locator('#tab-upcoming').click();
+      assert.ok(await pane.isHidden());
+      assert.equal(await pane.locator('canvas').count(), 0);
+      assert.equal(await pane.getAttribute('data-state'), null);
+      assert.equal(await pane.getAttribute('aria-busy'), null);
+      await page.locator('#tab-iss').click();
+      await ready.waitFor();
+      assert.equal(await pane.locator('canvas').count(), 1);
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+test('WebKit preserves interpolation across adjacent enlarged ISS tiles', async () => {
+  const browser = await webkit.launch();
+  try {
+    await drive(browser, 'offline-map-stripes', async page => {
+      await page.evaluate(() => {
+        // Green encodes the parent column. Alternating red exposes any clamped edge.
+        const image = document.createElement('canvas');
+        image.width = image.height = 256;
+        const context = image.getContext('2d');
+        for (let x = 0; x < 256; x++) {
+          context.fillStyle = 'rgb(' + (x % 2 ? 255 : 0) + ',' + x + ',0)';
+          context.fillRect(x, 0, 1, 256);
+        }
+        window.parentTile = image.toDataURL().split(',')[1];
+        window.edges = [];
+        const encode = OffscreenCanvas.prototype.convertToBlob;
+        OffscreenCanvas.prototype.convertToBlob = function (...args) {
+          if (this.width === 256 && this.height === 256) {
+            const row = this.getContext('2d')?.getImageData(0, 128, 256, 1).data;
+            if (row) {
+              const last = 255 * 4;
+              const span = row[last + 1] - row[1] + 1;
+              if ([32, 64, 128].includes(span)) {
+                if (row[1] > 0) window.edges.push(row[0]);
+                if (row[last + 1] < 255) window.edges.push(255 - row[last]);
+              }
+            }
+          }
+          return encode.apply(this, args);
+        };
+      });
+      await page.locator('#tab-iss').click();
+      await page.locator('#offline-iss[data-state="ready"][aria-busy="false"]').waitFor();
+      const edges = await page.evaluate(() => window.edges);
+      assert.ok(edges.length > 0);
+      // Each interior sample must contain color from the neighboring stripe.
+      assert.ok(edges.every(value => value > 0 && value < 255), JSON.stringify(edges));
+    });
+  } finally {
+    await browser.close();
+  }
+});
 
 // Keep these destructive build checks after all tests using the built assets.
 test('an undeclared dependency cannot join the public build', () => {

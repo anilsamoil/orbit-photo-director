@@ -123,6 +123,9 @@ export function iosBuild(root: string): UserConfig {
     const mapModules = new Set([shared, join(vendor, 'maplibre-gl.mjs'), join(vendor, 'maplibre-gl.css'),
       mapWorker + '?worker&url']);
     const modules = new Set([
+      'src/map/adapters/maplibre/offline-iss.ts', 'src/iss-g1/model.ts', 'src/iss-g1/lighting.ts',
+      'src/iss-view/model.ts', 'src/iss-view/compose.ts', 'src/iss-view/fov.ts', 'src/iss-view/label-layout.ts',
+      'src/iss-view/place-labels.ts', 'src/iss-view/place-shapes.ts', 'src/terminator.ts',
       'src/host/ios-map.ts', 'src/map/adapters/maplibre/offline.ts', 'src/ios-map.css', 'src/map/adapters/maplibre/worker-url.ts',
       'index.html', 'src/style.css', 'src/plan-extend/public.css', 'src/host/tile-layers.json',
       ...['ios', 'banner', 'countdown', 'geo', 'iss', 'iss-sgp4', 'live-readout', 'manifest', 'network-probe',
@@ -167,6 +170,12 @@ export function iosBuild(root: string): UserConfig {
       }] } },
       build: { outDir, target: 'es2022', cssCodeSplit: false, assetsInlineLimit: 0, modulePreload: false, sourcemap: false },
       plugins: [{
+        name: 'opd-ios-lighting', enforce: 'pre',
+        resolveId(id, importer) {
+          // The shared lighting code needs two reviewed templates, never the online tile catalogue.
+          if (importer === join(src, 'iss-g1/lighting.ts') && id === '../host/tiles') return join(src, 'host/ios-map.ts');
+        },
+      }, {
         name: 'opd-ios-shell',
         configResolved(config) {
           if (resolve(config.root, config.build.outDir) !== outDir || config.publicDir !== publicDir ||
