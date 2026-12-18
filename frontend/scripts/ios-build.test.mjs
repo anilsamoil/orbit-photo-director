@@ -31,7 +31,8 @@ let assets;
 let index;
 before(() => {
   mkdirSync(cwd);
-  for (const name of ['VERSION', 'targets.json', 'app/baseline/__init__.py', 'app/baseline/build.py',
+  for (const name of ['VERSION', 'targets.json', 'app/CAPACITOR-LICENSE', 'app/licenses', 'frontend/test/fixtures/fonts/OFL-1.1.txt',
+    'app/baseline/__init__.py', 'app/baseline/build.py',
     'generator/__init__.py', 'generator/manifest.py', 'generator/orbit.py', 'frontend/src', 'frontend/index.html',
     'frontend/public/fonts', 'frontend/public/glyphs', 'frontend/public/ne_110m_coastline.geojson',
     'frontend/vite.config.ts', 'frontend/package.json', 'frontend/scripts/ios-build.ts',
@@ -207,6 +208,53 @@ async function drive(browser, fault, check) {
 }
 
 for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' Settings shows the bundled software licenses offline', async () => {
+    const browser = await engine.launch();
+    try {
+      await drive(browser, 'absent', async page => {
+        const sources = [
+          ['MapLibre GL JS', 'frontend/node_modules/maplibre-gl/LICENSE.txt'],
+          ['MapLibre dependencies', 'app/licenses/maplibre-6.11.2.txt'],
+          ['satellite.js', 'frontend/node_modules/satellite.js/LICENSE.md'],
+          ['Vite', 'frontend/node_modules/vite/LICENSE.md'],
+          ['Capacitor', 'app/CAPACITOR-LICENSE'],
+          ['Capacitor Swift Package', 'app/licenses/capacitor-spm.txt'],
+          ['Apache Cordova', 'app/licenses/cordova.txt'],
+          ['D-DIN', 'frontend/public/fonts/COPYING.txt'],
+          ['Open Sans', 'frontend/public/glyphs/SOURCE.txt'],
+          ['JetBrains Mono', 'frontend/test/fixtures/fonts/OFL-1.1.txt'],
+        ];
+        const panel = page.locator('#licenses');
+        const open = page.getByRole('button', { name: 'Software licenses' });
+        const done = panel.getByRole('button', { name: 'Done' });
+        await page.getByText('Settings', { exact: true }).click();
+        assert.equal(await open.count(), 1);
+        for (const [width, height] of [[320, 568], [820, 1180], [844, 390]]) {
+          await page.setViewportSize({ width, height });
+          await open.click();
+          assert.ok(await panel.isVisible());
+          assert.equal(await panel.locator('a, iframe, script, img').count(), 0);
+          for (const [label, path] of sources) {
+            const summary = panel.getByText(label, { exact: true });
+            await summary.click();
+            const notice = summary.locator('..').locator('pre');
+            assert.ok(await notice.isVisible());
+            const expected = file(root, path).replaceAll('\r\n', '\n').trim();
+            const core = label === 'Vite' ? expected.slice(0, expected.indexOf('\n# Licenses of')).trim() : expected;
+            assert.equal(await notice.textContent(), core);
+            assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+            await summary.click();
+          }
+          await done.click();
+          assert.ok(await panel.isHidden());
+          assert.ok(await page.getByRole('link', { name: 'Privacy Policy' }).isVisible());
+        }
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+
   test(engine.name() + ' Settings offers the public privacy policy without a session or a plan', async () => {
     const browser = await engine.launch();
     try {
