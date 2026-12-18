@@ -29,14 +29,18 @@ function check(condition: boolean): asserts condition {
   if (!condition) throw new Error('Invalid monthly storage operation or response');
 }
 
-function destination(Key: string) {
+function logKey(Key: string) {
   check(typeof Key === 'string' && Key.startsWith('log/') && uuid.test(Key.slice(4)));
   return { Key };
 }
 
-function upload(Key: string, UploadId: string) {
-  check(identifier(UploadId));
-  return { ...destination(Key), UploadId };
+function pairKey(Key: string, operation?: string) {
+  check(typeof Key === 'string');
+  const parts = Key.split('/');
+  check(parts.length === 4 && parts[0] === 'profiles' && uuid.test(parts[1]!) && uuid.test(parts[2]!)
+    && (operation === undefined || operation === parts[2])
+    && (parts[3] === 'targets.json' || parts[3] === 'removed-curated.json'));
+  return { Key };
 }
 
 async function request<T>(dispatch: () => Promise<T>): Promise<T> {
@@ -53,10 +57,23 @@ function decode(bytes: Uint8Array) {
 
 // MonthlySettlement owns admission, readback, retries and the durable upload ID.
 export function monthlyR2(client: MonthlyS3): MonthlyUploads {
+  return multipart(client, logKey);
+}
+
+export function targetR2(client: MonthlyS3): MonthlyUploads {
+  return multipart(client, pairKey);
+}
+
+function multipart(client: MonthlyS3, destination: typeof pairKey): MonthlyUploads {
+  function upload(Key: string, UploadId: string) {
+    check(identifier(UploadId));
+    return { ...destination(Key), UploadId };
+  }
+
   return {
     async create(key, operation) {
       check(typeof operation === 'string' && uuid.test(operation));
-      const input = { ...destination(key), Metadata: { operation } };
+      const input = { ...destination(key, operation), Metadata: { operation } };
       const result = await request(() => client.createMultipartUpload(input));
       check(result.ok === true && result.status === 200 && result.Key === key && identifier(result.UploadId));
       return result.UploadId;

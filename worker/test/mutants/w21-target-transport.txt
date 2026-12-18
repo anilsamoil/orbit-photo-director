@@ -1,0 +1,25 @@
+## 1 Treat NoSuchKey as a terminal upload
+file: worker/src/monthly-r2.ts
+clean blob: 29f92b58ee8bd62779f4d78f6ba7ebfd9da6df1a
+mutated blob: 17179cdc794b19372d22195f7d9a1fffcaf4fef2
+test blob: 942497a6c95141636e4b477f74e49b8a673d3b66 (worker/test/monthly-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/monthly-r2.test.ts -t 'across Worker'
+red test: replays a lost completion across Worker restarts and erases a contributor only after terminal proof
+assertion: worker/test/monthly-r2.test.ts:170 expect(await run('ambiguous')).toEqual({
+AssertionError: expected { pending: [], stale: 'closed', …(9) } to deeply equal { pending: [ 'a' ], …(10) }
+red: exit 1, 1 failed, 6 unselected
+green after restore: exit 0, 1 passed, 6 unselected
+
+diff --git a/worker/src/monthly-r2.ts b/worker/src/monthly-r2.ts
+index 29f92b58..17179cdc 100644
+--- a/worker/src/monthly-r2.ts
++++ b/worker/src/monthly-r2.ts
+@@ -98,7 +98,7 @@ function multipart(client: MonthlyS3, destination: typeof pairKey): MonthlyUploa
+       const input = upload(key, id);
+       const result = await request(() => client.listParts(input));
+       check(result.Key === key && result.UploadId === id);
+-      if (result.ok === false && result.status === 404 && result.code === 'NoSuchUpload') return 'NoSuchUpload';
++      if (result.ok === false && result.status === 404) return 'NoSuchUpload';
+       check(result.ok === true && result.status === 200);
+       return 'open';
+     },

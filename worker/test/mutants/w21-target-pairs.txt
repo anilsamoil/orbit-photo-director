@@ -1,0 +1,259 @@
+## 1 Accept weak and stale replacements
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: bbaf7f5e48b791a0c78547022b04e79bd6034188
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'rejects missing'
+red test: rejects missing, stale, weak and multiple preconditions before I/O and never reseeds
+assertion: worker/test/target-settlement.test.ts:88 expect(await writer.replace(scope, tag, second, update)).toEqual({ status: 412 });
+AssertionError: expected { status: 200, revision: 2, …(3) } to deeply equal { status: 412 }
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..bbaf7f5e 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -123,7 +123,7 @@ export class TargetSettlement {
+       if (!base) return { status: 404 };
+       if (base.scope.currentRevision !== scope.currentRevision || base.scope.profile !== scope.profile) return denied;
+       if (ifMatch == null) return { status: 428 };
+-      if (typeof ifMatch !== 'string' || ifMatch.replace(/^[ \t]+|[ \t]+$/g, '') !== '"' + base.revision + '"') return { status: 412 };
++      if (false) return { status: 412 };
+       const pinned = await this.read(scope);
+       if (pinned.status !== 200) return pinned;
+       docs = { targets: pinned.targets, removed: pinned.removed, ...docs };
+
+## 2 Skip the second hash on readback
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 03717d3967fc136f17e9d688fb7c274b95a98222
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'verifies both documents'
+red test: retains immutable opaque destinations and verifies both documents on every read
+assertion: worker/test/target-settlement.test.ts:75 expect(await writer.read(scope)).toEqual({ status: 503 });
+AssertionError: expected { status: 200, revision: 1, …(3) } to deeply equal { status: 503 }
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..03717d39 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -66,7 +66,7 @@ export class TargetSettlement {
+     const targets = await this.data.read(pair.targets.key);
+     if (targets === null || await sha256(targets) !== pair.binding.targetsSHA256 || !allowed()) return;
+     const removed = await this.data.read(pair.removed.key);
+-    if (removed === null || await sha256(removed) !== pair.binding.removedSHA256 || !allowed()) return;
++    if (removed === null || false || !allowed()) return;
+     const docs = { targets: JSON.parse(targets), removed: JSON.parse(removed) };
+     if (documents(docs, pair.scope.profile)) return docs;
+   }
+
+## 3 Admit an edit prepared against the preceding pair
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 7966bcecccee3c313a3946facffa7fcd25a5590e
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'after obtaining the writer slot'
+red test: rechecks the base after obtaining the writer slot
+assertion: worker/test/target-settlement.test.ts:146 expect(await stale).toEqual({ status: 412 });
+AssertionError: expected { status: 503 } to deeply equal { status: 412 }
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..7966bcec 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -149,7 +149,7 @@ export class TargetSettlement {
+     const error = this.store.transactionSync(() => {
+       if (this.store.get(slot)) return 409;
+       const live = this.pointer(scope);
+-      if ((live?.id ?? null) !== job.base || (live?.revision ?? 0) !== binding.baseRevision) {
++      if (false) {
+         return mode === 'seed' ? 409 : 412;
+       }
+       if (!allowed()) return 403;
+
+## 4 Prune while a reader still holds the old pair
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 1260374fd183931e71fa0951751842fef34633b9
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'pins the superseded'
+red test: pins the superseded pair until the last admitted read ends
+assertion: worker/test/target-settlement.test.ts:191 expect(bucket.files.size).toBe(4);
+AssertionError: expected 2 to be 4 // Object.is equality
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..1260374f 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -246,7 +246,7 @@ export class TargetSettlement {
+ 
+   private async prune(pair: Pair) {
+     const key = retired + pair.id;
+-    if (this.readers.has(pair.id) || !this.store.get(key)) return;
++    if (!this.store.get(key)) return;
+     if (await this.purge(pair).catch(() => false)) this.store.delete(key);
+   }
+ 
+
+## 5 Release the writer before terminal upload evidence
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 40a0aa1a533d149de63dd83e92b32f1f59c3b8f0
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'holds the slot'
+red test: holds the slot until both tracked uploads settle and staged cleanup is verified
+assertion: worker/test/target-settlement.test.ts:231 expect(bucket.files.size).toBe(3);
+AssertionError: expected 2 to be 3 // Object.is equality
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..40a0aa1a 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -217,7 +217,7 @@ export class TargetSettlement {
+       const terminal = async () => await this.data.listParts(key, upload) === 'NoSuchUpload';
+       if (await terminal()) continue;
+       await this.data.abort(key, upload).catch(() => {});
+-      if (!await terminal()) return false;
++      if (false) return false;
+     }
+     for (const { key } of parts) {
+       // A failed write may have left undecodable bytes. Verify absence after deletion.
+
+## 6 Decode corrupt staged bytes before deleting the object
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 6c2e9a3c15dfd10aecac17e545fcbd2a09cfca3e
+test blob: 29332eb734b607a3c4523ee4e9d047bdb3652e03 (worker/test/target-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-r2.test.ts -t 'interrupted second'
+red test: settles an interrupted second upload and recovers a lost pointer reply across SQLite restarts
+assertion: worker/test/target-r2.test.ts:56 expect(await run('malformed')).toEqual({ ...old, outcome: 503 });
+AssertionError: expected { settled: true, outcome: 503, …(6) } to deeply equal { settled: true, revision: 1, …(6) }
+red: exit 1, 1 failed, 1 unselected
+green after restore: exit 0, 1 passed, 1 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..6c2e9a3c 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -220,7 +220,7 @@ export class TargetSettlement {
+       if (!await terminal()) return false;
+     }
+     for (const { key } of parts) {
+-      // A failed write may have left undecodable bytes. Verify absence after deletion.
++      if (await this.data.read(key) === null) continue;
+       await this.data.remove(key).catch(() => {});
+       if (await this.data.read(key) !== null) return false;
+     }
+
+## 7 Acknowledge a write after approval closes
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 0cf311fb2621fe66bed7ed1aeecb43f130789c5b
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'at dispatch, pointer commit'
+red test: rechecks admission at dispatch, pointer commit and acknowledgement
+assertion: worker/test/target-settlement.test.ts:276 expect((await replace()).status).not.toBe(200);
+AssertionError: expected 200 not to be 200 // Object.is equality
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..0cf311fb 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -183,7 +183,7 @@ export class TargetSettlement {
+       return failed;
+     }
+     if (base) await this.prune(base);
+-    if (!allowed()) return denied;
++    if (false) return denied;
+     return this.pointer(scope)?.id === id ? result(pair, docs) : failed;
+   }
+ 
+
+## 8 Ignore duplicate hide entries
+file: worker/src/target-documents.ts
+clean blob: b3aad5bae0744b6a8a79b10a8ffc7dabf28845a2
+mutated blob: da685d34de872d5b5d2cadf961bb60324a286ca6
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'rejects malformed'
+red test: rejects malformed, duplicate and cross-profile rows before dispatch
+assertion: worker/test/target-settlement.test.ts:128 ]) expect(await writer.replace(scope, '"1"', docs, update)).toEqual({ status: 400 });
+AssertionError: expected { status: 200, revision: 2, …(3) } to deeply equal { status: 400 }
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-documents.ts b/worker/src/target-documents.ts
+index b3aad5ba..da685d34 100644
+--- a/worker/src/target-documents.ts
++++ b/worker/src/target-documents.ts
+@@ -30,7 +30,7 @@ export function documents(value: unknown, profile: string): value is Documents {
+   if (!Array.isArray(targets) || targets.length > MAX_TARGETS_PER_PROFILE
+     || !fields(removed, 2) || !Array.isArray(removed.ids)) return false;
+   const parsed = parseRemovedCurated(removed.ids, removed.updatedAt);
+-  if ('error' in parsed || parsed.ids.length !== removed.ids.length || !exactDate(parsed.updatedAt)) return false;
++  if ('error' in parsed || !exactDate(parsed.updatedAt)) return false;
+   const ids = new Set<string>();
+   for (const target of targets) {
+     if (validateTarget(target, profile) !== null || Object.keys(target).length !== 6
+
+## 9 Skip the creation operation binding
+file: worker/src/monthly-r2.ts
+clean blob: 29f92b58ee8bd62779f4d78f6ba7ebfd9da6df1a
+mutated blob: aa133c5acdf43f55ebf0a197fd95bb42762c82ed
+test blob: 29332eb734b607a3c4523ee4e9d047bdb3652e03 (worker/test/target-r2.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-r2.test.ts -t 'keeps monthly and target'
+red test: keeps monthly and target destinations separate and binds both filenames to the same operation
+assertion: worker/test/target-r2.test.ts:30 expect(calls).toBe(0);
+AssertionError: expected 2 to be +0 // Object.is equality
+red: exit 1, 1 failed, 1 unselected
+green after restore: exit 0, 1 passed, 1 unselected
+
+diff --git a/worker/src/monthly-r2.ts b/worker/src/monthly-r2.ts
+index 29f92b58..aa133c5a 100644
+--- a/worker/src/monthly-r2.ts
++++ b/worker/src/monthly-r2.ts
+@@ -38,7 +38,7 @@ function pairKey(Key: string, operation?: string) {
+   check(typeof Key === 'string');
+   const parts = Key.split('/');
+   check(parts.length === 4 && parts[0] === 'profiles' && uuid.test(parts[1]!) && uuid.test(parts[2]!)
+-    && (operation === undefined || operation === parts[2])
++    && true
+     && (parts[3] === 'targets.json' || parts[3] === 'removed-curated.json'));
+   return { Key };
+ }
+
+## 10 Ignore a reviewed source at admission and commit
+file: worker/src/target-settlement.ts
+clean blob: 7f36135b9dad98892baa6dae408505324af9217e
+mutated blob: 404e3458dd77ad212788df38c1870b3c4b03eeaa
+test blob: 76cff7e419e12bf34b7c764a34d90412921ba47d (worker/test/target-settlement.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-settlement.test.ts -t 'additional source approval'
+red test: requires both profile authority and any additional source approval through commit
+assertion: worker/test/target-settlement.test.ts:296 expect(await writer.replace(scope, '"1"', second, update, () => false)).toEqual({ status: 403 });
+AssertionError: expected { status: 200, revision: 2, …(3) } to deeply equal { status: 403 }
+red: exit 1, 1 failed, 16 unselected
+green after restore: exit 0, 1 passed, 16 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 7f36135b..404e3458 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -144,7 +144,7 @@ export class TargetSettlement {
+     const job: Job = { pair, base: base?.id ?? null, closing: false };
+     const allowed = () => this.access.admitted(scope, mode) === true
+       && this.access.approved(scope, binding) === true
+-      && (sourceApproved === undefined || sourceApproved(scope, binding) === true);
++      && (true);
+     const slot = pending + profile;
+     const error = this.store.transactionSync(() => {
+       if (this.store.get(slot)) return 409;

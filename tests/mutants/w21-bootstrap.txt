@@ -1,0 +1,209 @@
+## 1 Accept a changed review fingerprint
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: 3e1b1e6b3dacbfe66677fdc1915dbae6d3234325
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_review_cannot_move_or_change[view]'
+red test: tests/test_bootstrap_profile.py::test_review_cannot_move_or_change[view]
+assertion: tests/test_bootstrap_profile.py:230 assert apply(capsys, review, **options)[0] != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -207,3 +207,3 @@
+         if args.apply is not None:
+-            require(args.reviewed == review, "missing review")
++            require(bool(args.reviewed), "missing review")
+             return apply_once(request, receipt, new, body)
+
+## 2 Accept changed local-only source bytes
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: 5e84e4f699dbaeab24787fe1c337d1bfdec2ef14
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_review_cannot_move_or_change[metadata]'
+red test: tests/test_bootstrap_profile.py::test_review_cannot_move_or_change[metadata]
+assertion: tests/test_bootstrap_profile.py:230 assert apply(capsys, review, **options)[0] != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -115,3 +115,3 @@
+     source = read("source.json")
+-    require(digest(source) == receipt["sourceSHA256"], "changed source")
++    require(bool(source), "changed source")
+     data = parse(source)
+
+## 3 Accept an unverified submitted body
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: cd992fd36ad61e8dfa9683f9c5d76e3a4fdb5248
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_preview_requires_an_independently_approved_body_digest'
+red test: tests/test_bootstrap_profile.py::test_preview_requires_an_independently_approved_body_digest
+assertion: tests/test_bootstrap_profile.py:409 assert run(capsys, "--preview", APPROVAL)[0] != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -130,3 +130,3 @@
+     body = encode({**payload, "replacement": {"targets": rows}})
+-    require(digest(body) == receipt["payloadSHA256"], "changed replacement")
++    require(bool(body), "changed replacement")
+     return receipt, proposed, body
+
+## 4 Accept a weak entity tag
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: 39d7d5f0d15b815d6e586aec2210025ec35c65f6
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_refuses_unverified_read[weak]'
+red test: tests/test_bootstrap_profile.py::test_refuses_unverified_read[weak]
+assertion: tests/test_bootstrap_profile.py:273 assert run(capsys, "--preview", APPROVAL)[0] != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -136,3 +136,3 @@
+     require(
+-        response.status_code == 200 and response.headers.get("ETag") == f'"{revision}"', "bad read"
++        response.status_code == 200 and True, "bad read"
+     )
+
+## 5 Treat a stale write like a generic refusal
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: 2e904593485caf919616b1f8592fc5de2ad52cc2
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_stale_revision_never_resubmits'
+red test: tests/test_bootstrap_profile.py::test_stale_revision_never_resubmits
+assertion: tests/test_bootstrap_profile.py:179 assert code != 0 and "412" in out and "review" in out
+failure: E   AssertionError: assert (1 != 0 and '412' in 'Outcome unverified. Confirm the transaction before any retry.\n')
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -166,3 +166,3 @@
+         )
+-        if response.status_code == 412:
++        if False:
+             print("HTTP 412. Obtain a fresh approval and review again.", file=sys.stderr)
+
+## 6 Accept a changed hide list
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: a55c0e53df171e109a2bd32ae8d61d2a4f907a1a
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_preview_must_match_canonical_pair[change6]'
+red test: tests/test_bootstrap_profile.py::test_preview_must_match_canonical_pair[change6]
+assertion: tests/test_bootstrap_profile.py:266 assert run(capsys, "--preview", APPROVAL)[0] != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -155,3 +155,3 @@
+     )
+-    require(digest(encode(hidden)) == receipt["removedSHA256"], "changed hides")
++    require(True, "changed hides")
+     return index(data["targets"], data["profile"])
+
+## 7 Accept the reply without matching readback
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: d88b046eed00c7519b36babef2b5acf3cc238d12
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_unknown_commit_requires_readback_without_replay[wrong-targets]'
+red test: tests/test_bootstrap_profile.py::test_unknown_commit_requires_readback_without_replay[wrong-targets]
+assertion: tests/test_bootstrap_profile.py:293 assert code != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -180,3 +180,3 @@
+         matches = False
+-    if confirmed and matches:
++    if confirmed:
+         print("Replacement and preserved hide list verified.")
+
+## 8 Treat a lost acknowledgement as confirmed
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: e32da19a202d3a4e8f4c017f7c32147897296cbf
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_unknown_commit_requires_readback_without_replay[lost]'
+red test: tests/test_bootstrap_profile.py::test_unknown_commit_requires_readback_without_replay[lost]
+assertion: tests/test_bootstrap_profile.py:293 assert code != 0
+failure: E   assert 0 != 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -180,3 +180,3 @@
+         matches = False
+-    if confirmed and matches:
++    if matches:
+         print("Replacement and preserved hide list verified.")
+
+## 9 Report a post-commit authorization change as a refusal
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: 7671d99119bcf9b36a8226b9874e82ae3b6296b9
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_approval_can_close_between_commit_and_acknowledgement'
+red test: tests/test_bootstrap_profile.py::test_approval_can_close_between_commit_and_acknowledgement
+assertion: tests/test_bootstrap_profile.py:382 assert "unverified" in out and "retry" in out
+failure: E   AssertionError: assert ('unverified' in 'Replacement refused.\n')
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -171,3 +171,3 @@
+             # Admission can close after the commit. Stop without a further read.
+-            print("Outcome unverified. Confirm the transaction before any retry.", file=sys.stderr)
++            print("Replacement refused.", file=sys.stderr)
+             return 1
+
+## 10 Hide an order-only change from the operator
+file: scripts/w21/bootstrap.py
+clean blob: 554299fb192c6c730778f10cd7044f978516553a
+mutated blob: e3478b5d3aca4729250707f9f66152e0c8583ad3
+test blob: 2a40a47c63bcb279d402ad038e6af8c22237ff96 (tests/test_bootstrap_profile.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_bootstrap_profile.py::test_preview_discloses_order_only_replacement'
+red test: tests/test_bootstrap_profile.py::test_preview_discloses_order_only_replacement
+assertion: tests/test_bootstrap_profile.py:401 assert "Order changed" in out
+failure: E   AssertionError: assert 'Order changed' in 'Targets added 0, changed 0, removed 0.\nAfter reviewing the source use --reviewed 6e6655bcfa32882717eb9ba43ce623b6e030871d54450a0a5fc5393255f2c03c\n'
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/scripts/w21/bootstrap.py b/scripts/w21/bootstrap.py
+--- a/scripts/w21/bootstrap.py
++++ b/scripts/w21/bootstrap.py
+@@ -216,3 +216,3 @@
+         )
+-        if [key for key in old if key in new] != [key for key in new if key in old]:
++        if False:
+             print("Order changed among retained targets.")
