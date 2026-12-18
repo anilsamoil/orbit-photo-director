@@ -10,14 +10,23 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from app.baseline.archive import verify_archive
 from app.baseline.package import ROOT, package, verify_package
 from app.tiles import stage as map_stage
 from app.tiles.errors import PackError
 
 
 def stage(
-    elements: Path, digest: str, generated_at: str, *, verify: bool, map_archive: Path | None = None
+    elements: Path,
+    digest: str,
+    generated_at: str,
+    *,
+    verify: bool,
+    map_archive: Path | None = None,
+    archive: Path | None = None,
 ) -> None:
+    if archive is not None and (not verify or map_archive is None):
+        raise ValueError("archive-requires-verified-map")
     project = ROOT / "app/ios/App/App"
     output = project / "public-offline"
     with tempfile.TemporaryDirectory() as tmp:
@@ -41,6 +50,8 @@ def stage(
         (fresh / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
         if verify:
             verify_package(fresh, output)
+            if archive is not None:
+                verify_archive(fresh, archive)
             return
         subprocess.run(  # noqa: S603
             [sys.executable, ROOT / "app/scripts/prepare-ios.py"],
@@ -71,6 +82,7 @@ def main() -> int:
     parser.add_argument("--generated-at", required=True)
     parser.add_argument("--map-archive", type=Path, help="Reviewed six-file baseline ZIP")
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--archive", type=Path, help="Check a device App archive with the map")
     args = parser.parse_args()
     try:
         stage(
@@ -79,9 +91,11 @@ def main() -> int:
             args.generated_at,
             verify=args.verify,
             map_archive=args.map_archive,
+            archive=args.archive,
         )
     except (OSError, ValueError, PackError, zipfile.BadZipFile, subprocess.CalledProcessError):
-        print("Offline app preparation failed", file=sys.stderr)
+        operation = "archive verification" if args.archive else "preparation"
+        print(f"Offline app {operation} failed", file=sys.stderr)
         return 1
     return 0
 
