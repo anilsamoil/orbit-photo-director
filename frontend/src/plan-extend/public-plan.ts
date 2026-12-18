@@ -12,7 +12,9 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return node;
 }
 
-function card(pass: DevicePass, name: string) {
+export type LocatePass = (pass: DevicePass, target: CuratedTarget, button: HTMLButtonElement) => void;
+
+function card(pass: DevicePass, target: CuratedTarget, locate?: LocatePass) {
   const row = element('article', 'card');
   row.dataset.provenance = pass.provenance;
   row.dataset.closestApproach = pass.closest_approach;
@@ -26,7 +28,14 @@ function card(pass: DevicePass, name: string) {
       Math.round(pass.angle_off_nadir_deg) + '° off nadir'),
   );
   if (pass.approximate) meta.prepend(element('span', 'tag approximate', 'approximate'));
-  row.append(element('div', 'card-name', name), time, meta);
+  if (locate) {
+    const button = element('button', 'show-target', 'Show on map');
+    button.type = 'button';
+    button.dataset.targetId = target.id;
+    button.onclick = () => locate(pass, target, button);
+    meta.append(button);
+  }
+  row.append(element('div', 'card-name', target.name), time, meta);
   return row;
 }
 
@@ -65,13 +74,13 @@ function showDays(container: HTMLElement, passes: DevicePass[], render: (pass: D
 
 /** Use the shell's wall clock. A result belongs only to the worker that started it. */
 export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarget[],
-  restored: ReadonlyMap<string, boolean> = new Map()) {
+  restored: ReadonlyMap<string, boolean> = new Map(), locate?: LocatePass) {
   const queue = document.getElementById('cards')!;
   const upcoming = document.getElementById('upcoming-cards')!;
   const empty = document.getElementById('empty')!;
   const laterEmpty = document.getElementById('upcoming-empty')!;
-  const names = new Map(targets.map(target => [target.id, target.name]));
-  const render = (pass: DevicePass) => card(pass, names.get(pass.target_id)!);
+  const byId = new Map(targets.map(target => [target.id, target]));
+  const render = (pass: DevicePass) => card(pass, byId.get(pass.target_id)!, locate);
   let worker: Worker | undefined;
   let device: DevicePass[] | undefined;
   let firstLater: DevicePass | undefined;
@@ -121,7 +130,7 @@ export function publicPlan(view: HTMLElement, track: Track, targets: CuratedTarg
       current.terminate();
       worker = undefined;
       if (!Array.isArray(data) || data.some(row => !row || row.provenance !== 'device'
-        || !names.has(row.target_id) || row.approximate !== true
+        || !byId.has(row.target_id) || row.approximate !== true
         || !Number.isFinite(Date.parse(row.closest_approach)) || !Number.isFinite(row.nadir_distance_km)
         || !Number.isFinite(row.angle_off_nadir_deg) || !['day', 'night', 'terminator'].includes(row.pass_regime))) {
         reset('unavailable');

@@ -8,6 +8,7 @@ import { baselineMap, mapProtocol, type BaselineLayer } from '../../../host/ios-
 type Position = { lat: number; lon: number };
 export interface OfflineMap {
   position(point: Position | null): void;
+  target(point: Position & { name: string } | null): void;
   resize(): void;
   remove(): void;
 }
@@ -133,6 +134,10 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap 
   dot.className = 'atlas-iss';
   dot.textContent = 'ISS';
   const marker = new Marker({ element: dot });
+  const pin = document.createElement('span');
+  pin.className = 'atlas-target';
+  pin.setAttribute('role', 'img');
+  const target = new Marker({ element: pin });
   const iss = control('ISS', 'Center on ISS', () => map.jumpTo({ center: marker.getLngLat(), zoom: Math.max(2, map.getZoom()) }));
   iss.disabled = true;
   const minus = control('−', 'Zoom out', () => map.zoomOut({ duration: 200 }));
@@ -191,9 +196,17 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap 
       if (iss.disabled) marker.addTo(map);
       iss.disabled = false;
     },
+    target(point) {
+      target.remove();
+      if (!point || signal.aborted) return;
+      pin.setAttribute('aria-label', point.name);
+      target.setLngLat([point.lon, point.lat]).addTo(map);
+      map.jumpTo({ center: target.getLngLat(), zoom: Math.max(4, map.getZoom()) });
+    },
     resize() { map.resize(); },
     remove() {
       lifetime.abort();
+      target.remove();
       marker.remove();
       map.remove();
       removeProtocol(mapProtocol);

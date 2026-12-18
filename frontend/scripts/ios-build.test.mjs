@@ -568,6 +568,77 @@ test('a missing label pack leaves Queue and the signed-out status intact', async
   }
 });
 
+for (const engine of [chromium, webkit]) {
+  test(engine.name() + ' opens a predicted pass on the local map and returns to the same card', async () => {
+    const browser = await engine.launch();
+    try {
+      await drive(browser, 'offline-map', async page => {
+        const view = page.locator('#view');
+        await page.locator('#view[data-prediction-state="ready"]').waitFor();
+        assert.equal(await page.locator('#cards .show-target').count(), 5);
+        assert.equal(await page.evaluate(() => window.calls.some(c => c.startsWith('map:'))), false);
+        for (const [source, width, height, index] of [['Queue', 320, 568, 0], ['Upcoming', 820, 1180, 16]]) {
+          await page.setViewportSize({ width, height });
+          await page.locator('#tab-' + source.toLowerCase()).click();
+          const row = page.locator(source === 'Queue' ? '#cards .card' : '#upcoming-cards .card').nth(index);
+          const name = await row.locator('.card-name').textContent();
+          const utc = await row.locator('time').getAttribute('datetime');
+          const locate = row.getByRole('button', { name: 'Show on map', exact: true });
+          await locate.scrollIntoViewIfNeeded();
+          const before = await row.evaluate(node => node.getBoundingClientRect().top);
+          await locate.click();
+          await page.locator('#offline-map[data-state="ready"][aria-busy="false"]').waitFor();
+          const selection = page.locator('.atlas-preview');
+          assert.equal(await selection.locator('strong').textContent(), name);
+          assert.equal(await selection.locator('time').getAttribute('datetime'), utc);
+          assert.match(await selection.innerText(), /UTC/);
+          assert.ok(await selection.evaluate(node => node.scrollWidth <= node.clientWidth));
+          const pin = page.locator('.atlas-target');
+          assert.equal(await pin.count(), 1);
+          assert.equal(await pin.getAttribute('aria-label'), name);
+          assert.ok(await pin.evaluate(node => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            const map = node.closest('.atlas-surface').getBoundingClientRect();
+            return x + width / 2 >= map.left && x + width / 2 <= map.right &&
+              y + height / 2 >= map.top && y + height / 2 <= map.bottom;
+          }));
+          assert.equal(await page.locator('.atlas-iss').textContent(), 'ISS');
+          await selection.getByRole('button', { name: 'Back to ' + source }).click();
+          assert.ok(await locate.evaluate(node => document.activeElement === node));
+          assert.ok(Math.abs(await row.evaluate(node => node.getBoundingClientRect().top) - before) <= 1);
+          assert.ok(await view.evaluate(node => !node.classList.contains('view-basemap')));
+          assert.equal(await pin.count(), 0);
+        }
+        await page.locator('#tab-queue').click();
+        const next = page.locator('#cards [data-closest-approach="2026-11-14T15:13:00.000Z"]').filter({ hasText: 'Athens' }).locator('.show-target');
+        await next.click();
+        await page.clock.setFixedTime(new Date('2026-11-14T15:08:30Z'));
+        await page.locator('#cards [data-closest-approach="2026-11-14T15:08:30.000Z"]').waitFor({ state: 'detached' });
+        await page.getByRole('button', { name: 'Back to Queue' }).click();
+        assert.ok(await next.evaluate(node => document.activeElement === node), 'focus the replacement card');
+        const strip = await page.locator('.tabs').boundingBox();
+        await page.mouse.move(strip.x + 100, strip.y + 10);
+        await page.mouse.down();
+        await page.mouse.move(strip.x + 60, strip.y + 10);
+        await page.locator('.tabs').evaluate(tabs =>
+          tabs.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 })));
+        await page.mouse.up();
+        await next.click();
+        assert.ok(await page.locator('#offline-map').isVisible(), 'a cancelled drag cannot suppress pass selection');
+        await page.getByRole('button', { name: 'Back to Queue' }).click();
+        assert.ok(await next.isVisible());
+        await page.locator('#tab-map').click();
+        assert.ok(await page.locator('.atlas-preview').isHidden());
+        assert.deepEqual(await page.evaluate(() => window.calls.filter(c =>
+          c === 'browser store' || c === 'policy violation')), []);
+      });
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+// Keep these destructive build checks after all tests using the built assets.
 test('an undeclared dependency cannot join the public build', () => {
   const entry = join(cwd, 'src/ios.ts');
   const original = readFileSync(entry, 'utf8');
