@@ -104,3 +104,29 @@ NASA and Natural Earth credits, Day and Night controls, labels and zoom.
 It captures each map state and returns to the map from Queue. The map
 uses the installed orbit, including its actual epoch and age warning.
 These simulator checks do not establish physical offline operation.
+
+## Verify the offline App archive
+
+After archiving the **App** scheme in Release for iOS with `SNAP_OFFLINE=YES`
+and the baseline map, keep the staged directory in place. Check the selected
+archive against the same inputs used for preparation.
+
+```sh
+python3 -m app.baseline.prepare_ios --verify --archive "$ARCHIVE" \
+  --elements "$ELEMENTS" --elements-sha256 "$REVIEWED_SHA256" \
+  --generated-at "$BUILD_TIME" --map-archive "$MAP_ARCHIVE"
+```
+
+The command rebuilds the package, verifies staging and checks the device
+product, planner scene, map pins and every path and byte under `public/`
+and `SNAPOffline/`. It also looks for the expected inventory digest in
+the arm64 executable. This readback can detect a stale binary. It cannot
+certify runtime behavior or authorize distribution.
+
+The signed-out planner uses file metadata to check local app files. Its
+[app privacy manifest](../ios/App/App/PrivacyInfo.xcprivacy) declares
+[File Timestamp reason C617.1](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
+and no tracking or data collection. Verification requires these declarations
+at the root of the archived App. Review them again before enabling accounts,
+sync or other data flows. SDK privacy review and signed installation checks
+remain separate.
