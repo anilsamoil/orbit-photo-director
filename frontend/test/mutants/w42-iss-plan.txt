@@ -1,0 +1,199 @@
+W-42 iPad Plan. Use the frozen frontend dependencies, project Python
+environment and installed Playwright Chromium. From the repository root
+apply one patch at a time with git apply. Include the diff through the
+line before the next ## heading or EOF. Reverse with git apply -R before
+each green run. Each test runs against a fresh built app fixture.
+Driver blob: 13200b4896ead3248daf9627bbb7f8f355d552af (frontend/scripts/ios-build.test.mjs)
+
+## 1 Drop the raster credit
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: c3ed2ab265772c90b4ebbb1f1c89f2ba163cca57
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=chromium follows the ISS in the offline iPad' scripts/ios-build.test.mjs
+red test: chromium follows the ISS in the offline iPad Plan and overzooms its local raster
+assertion: frontend/scripts/ios-plan-proof.mjs:94:18 assert.match(await credit.innerText(), /Blue Marble Next Generation courtesy of NASA/);
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..c3ed2ab265772c90b4ebbb1f1c89f2ba163cca57 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -45,7 +45,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+   const behind = panel.querySelector('polyline:first-child')!;
+   const ahead = panel.querySelector('polyline:last-child')!;
+   const { templates, blueCredit } = baselineMap();
+-  panel.querySelector('.atlas-credit')!.textContent = blueCredit;
++  panel.querySelector('.atlas-credit')!.textContent = 'Zoom';
+   pane.prepend(panel);
+ 
+   let time = now;
+## 2 Shorten both ground track halves to two points
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 830b476049f05151e1bf2159e770b7d5f239ef6b
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=chromium follows the ISS in the offline iPad' scripts/ios-build.test.mjs
+red test: chromium follows the ISS in the offline iPad Plan and overzooms its local raster
+assertion: frontend/scripts/ios-plan-proof.mjs:56:12 assert.ok(segment.length > 10);
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..830b476049f05151e1bf2159e770b7d5f239ef6b 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -15,7 +15,7 @@ function night(time: number): GeoJSON.FeatureCollection {
+ function groundTrack(map: MapLibre, track: Track, time: number, direction: number) {
+   const center = map.getCenter().lng;
+   const points = [];
+-  for (let seconds = 0; seconds <= 300; seconds += 15) {
++  for (let seconds = 0; seconds <= 15; seconds += 15) {
+     const point = liveIssNow(track, time + direction * seconds * 1000);
+     if (!point) break;
+     const { x, y } = map.project([center + wrapLon(point.lon - center), point.lat]);
+## 3 Put track geometry in the wrong map copy near the date line
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: ac1a4121c5ccf8b0257a068591ef09d2322208e7
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=chromium follows the ISS in the offline iPad' scripts/ios-build.test.mjs
+red test: chromium follows the ISS in the offline iPad Plan and overzooms its local raster
+assertion: frontend/scripts/ios-plan-proof.mjs:124:58 for (let i = 1; i < half.length; i++) assert.ok(Math.abs(half[i][0] - half[i - 1][0]) < 12);
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..ac1a4121c5ccf8b0257a068591ef09d2322208e7 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -18,7 +18,7 @@ function groundTrack(map: MapLibre, track: Track, time: number, direction: numbe
+   for (let seconds = 0; seconds <= 300; seconds += 15) {
+     const point = liveIssNow(track, time + direction * seconds * 1000);
+     if (!point) break;
+-    const { x, y } = map.project([center + wrapLon(point.lon - center), point.lat]);
++    const { x, y } = map.project([point.lon, point.lat]);
+     points.push(x.toFixed(2) + ',' + y.toFixed(2));
+   }
+   return points.join(' ');
+## 4 Forget to mark enlarged zooms
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 47499bbc061762c5e10f87177f401531716b1042
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=chromium follows the ISS in the offline iPad' scripts/ios-build.test.mjs
+red test: chromium follows the ISS in the offline iPad Plan and overzooms its local raster
+assertion: frontend/scripts/ios-plan-proof.mjs:76:20 assert.equal(await plan.locator('.atlas-level').innerText(), 'Zoom ' + n + (n > 5 ? ' · enlarged' : ''));
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..47499bbc061762c5e10f87177f401531716b1042 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -153,7 +153,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+         panel.setAttribute('aria-busy', 'false');
+         minus.disabled = zoom === minZoom();
+         plus.disabled = zoom === 7;
+-        level.textContent = 'Zoom ' + zoom + (zoom > 5 ? ' · enlarged' : '');
++        level.textContent = 'Zoom ' + zoom + (zoom > 7 ? ' · enlarged' : '');
+         overlay.hidden = false;
+         message.hidden = true;
+         if (drawn !== time) draw();
+## 5 Enable unsupported zoom past the last level
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 2c771886f71f88087419770c13e37574871175f1
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=chromium follows the ISS in the offline iPad' scripts/ios-build.test.mjs
+red test: chromium follows the ISS in the offline iPad Plan and overzooms its local raster
+assertion: frontend/scripts/ios-plan-proof.mjs:105:18 assert.ok(await zoomIn.isDisabled());
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..2c771886f71f88087419770c13e37574871175f1 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -152,7 +152,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+         panel.dataset.state = 'ready';
+         panel.setAttribute('aria-busy', 'false');
+         minus.disabled = zoom === minZoom();
+-        plus.disabled = zoom === 7;
++        plus.disabled = zoom === 8;
+         level.textContent = 'Zoom ' + zoom + (zoom > 5 ? ' · enlarged' : '');
+         overlay.hidden = false;
+         message.hidden = true;
+## 6 Slide the clock ahead while a previous image is pending
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 0e8956e80213507370f0116e8605d4a2b680884a
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=a slow iPad Plan publishes' scripts/ios-build.test.mjs
+red test: a slow iPad Plan publishes its completed zoom while catching up with the ISS
+assertion: frontend/scripts/ios-plan-proof.mjs:183:16 assert.equal(await plan.locator('time').innerText(), '10:26:38 UTC');
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..0e8956e80213507370f0116e8605d4a2b680884a 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -84,7 +84,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+ 
+   function tick(at: number) {
+     time = at;
+-    if (!moving && drawn !== at) draw();
++    if (drawn !== at) draw();
+   }
+ 
+   function draw() {
+## 7 Leave zoom active after the context is lost
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 56365ab5f356a78f0ca56e716080486cd1830544
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=a failed iPad Plan retries' scripts/ios-build.test.mjs
+red test: a failed iPad Plan retries independently and preserves the warm Map gateway
+assertion: frontend/scripts/ios-plan-proof.mjs:217:16 assert.equal(await pane.locator('button:disabled').count(), 2);
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..56365ab5f356a78f0ca56e716080486cd1830544 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -71,7 +71,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+     if (panel.dataset.state === 'error') return;
+     panel.dataset.state = 'error';
+     panel.setAttribute('aria-busy', 'false');
+-    plus.disabled = minus.disabled = true;
++    plus.disabled = minus.disabled = false;
+     overlay.hidden = true;
+     message.hidden = false;
+     message.innerHTML = '<span>Plan unavailable</span>';
+## 8 Leave Plan busy on a failed frame
+file: frontend/src/map/adapters/maplibre/offline-plan.ts
+clean blob: 12a31e4f3de104fb54d7b786e195be886ed46045
+mutated blob: 0b4357a4ab14aa5582117efd08b212b090f8ed97
+test blob: 42e9b7dec81997e235c7dc38726a4ebaa8ba89eb (frontend/scripts/ios-plan-proof.mjs)
+command: cd frontend && node --test '--test-name-pattern=a failed iPad Plan retries' scripts/ios-build.test.mjs
+red test: a failed iPad Plan retries independently and preserves the warm Map gateway
+assertion: frontend/scripts/ios-plan-proof.mjs:216:16 assert.equal(await pane.getAttribute('aria-busy'), 'false');
+red: exit 1, 1 failed, 0 passed
+green after restore: exit 0, 1 passed, 0 failed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline-plan.ts b/frontend/src/map/adapters/maplibre/offline-plan.ts
+index 12a31e4f3de104fb54d7b786e195be886ed46045..0b4357a4ab14aa5582117efd08b212b090f8ed97 100644
+--- a/frontend/src/map/adapters/maplibre/offline-plan.ts
++++ b/frontend/src/map/adapters/maplibre/offline-plan.ts
+@@ -70,7 +70,7 @@ function createPlan(pane: HTMLElement, host: HostPort, track: Track, now: number
+   function fail() {
+     if (panel.dataset.state === 'error') return;
+     panel.dataset.state = 'error';
+-    panel.setAttribute('aria-busy', 'false');
++    panel.setAttribute('aria-busy', 'true');
+     plus.disabled = minus.disabled = true;
+     overlay.hidden = true;
+     message.hidden = false;

@@ -721,6 +721,9 @@ test('WebKit preserves interpolation across adjacent enlarged ISS tiles', async 
   }
 });
 
+import { testPlan } from './ios-plan-proof.mjs';
+testPlan(drive);
+
 // Keep these destructive build checks after all tests using the built assets.
 test('an undeclared dependency cannot join the public build', () => {
   const entry = join(cwd, 'src/ios.ts');

@@ -7,6 +7,7 @@ import { TOWN_LABEL_FOV_DEG } from '../../../iss-view/fov';
 import { placeScreenLabels } from '../../../iss-view/label-layout';
 import { EARTH_VIEW_ROLL_DEG, sceneFrame, sensorField } from '../../../iss-view/model';
 import { placesOnDisk, type CatalogPoint } from '../../../iss-view/place-labels';
+import { attachPlan } from './offline-plan';
 import type { ScenePose } from '../../../iss-g1/model';
 
 const protocol = 'snap-earth';
@@ -104,12 +105,12 @@ function showNames(map: MapLibre, layer: HTMLElement, pose: ScenePose, fov: numb
 
 export function createOfflineIss(pane: HTMLElement, host: HostPort, track: Track,
   labels: { near: readonly CatalogPoint[]; towns: readonly CatalogPoint[] }, now: number) {
-  pane.innerHTML = '<div class="atlas-tools" role="group" aria-label="ISS camera">' +
+  pane.innerHTML = '<div class="earth-view"><div class="atlas-tools" role="group" aria-label="ISS camera">' +
     '<button type="button" aria-label="Widen ISS view" disabled>−</button><output></output>' +
     '<button type="button" aria-label="Narrow ISS view">+</button>' +
     '<button type="button" aria-label="ISS labels" aria-pressed="true">Labels</button></div>' +
     '<div class="earth-stage"><div class="earth-camera"></div><div class="earth-names"></div></div>' +
-    '<p class="atlas-credit"></p>';
+    '<p class="atlas-credit"></p></div>';
   const stage = pane.querySelector<HTMLElement>('.earth-stage')!;
   const frame = pane.querySelector<HTMLElement>('.earth-camera')!;
   const names = pane.querySelector<HTMLElement>('.earth-names')!;
@@ -135,6 +136,7 @@ export function createOfflineIss(pane: HTMLElement, host: HostPort, track: Track
   let removed = false;
   let bucket: number | undefined;
   let time = now;
+  const plan = attachPlan(pane, host, track, now);
   const closeUp = labels.near.concat(labels.towns);
   function fail() {
     if (removed) return;
@@ -146,6 +148,7 @@ export function createOfflineIss(pane: HTMLElement, host: HostPort, track: Track
   }
   function tick(at: number) {
     time = at;
+    plan.tick(at);
     if (!ready || pane.dataset.state === 'error') return;
     try {
       aim();
@@ -216,6 +219,7 @@ export function createOfflineIss(pane: HTMLElement, host: HostPort, track: Track
       removed = true;
       ready = false;
       resize.disconnect();
+      plan.remove();
       map.remove();
       removeProtocol(protocol);
       pane.replaceChildren();

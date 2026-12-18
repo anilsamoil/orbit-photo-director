@@ -123,6 +123,7 @@ export function iosBuild(root: string): UserConfig {
     const mapModules = new Set([shared, join(vendor, 'maplibre-gl.mjs'), join(vendor, 'maplibre-gl.css'),
       mapWorker + '?worker&url']);
     const modules = new Set([
+      'src/map/adapters/maplibre/offline-plan.ts',
       'src/map/adapters/maplibre/offline-iss.ts', 'src/iss-g1/model.ts', 'src/iss-g1/lighting.ts',
       'src/iss-view/model.ts', 'src/iss-view/compose.ts', 'src/iss-view/fov.ts', 'src/iss-view/label-layout.ts',
       'src/iss-view/place-labels.ts', 'src/iss-view/place-shapes.ts', 'src/terminator.ts',
@@ -146,7 +147,7 @@ export function iosBuild(root: string): UserConfig {
       resolve: { alias: { 'virtual:opd-basemap': join(src, 'map/adapters/maplibre/offline.ts') } },
       define: {
         __IOS_PUBLIC__: JSON.stringify({ ...index, labels }),
-        __IOS_BASEMAP__: JSON.stringify({ templates, credit }),
+        __IOS_BASEMAP__: JSON.stringify({ templates, credit, blueCredit: creditFor(products['gibs-blue-marble']) }),
       },
       worker: { format: 'es', plugins: () => [{
         name: 'opd-ios-worker',
