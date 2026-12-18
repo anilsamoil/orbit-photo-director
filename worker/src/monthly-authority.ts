@@ -3,6 +3,7 @@ import {
 } from './monthly-lineage';
 import { MonthlySettlement, type MonthlyUploads, type monthlyStore } from './monthly-settlement';
 import { nextSourceExpiry, sourceProfiles, sweepSources } from './monthly-sources';
+import { outstandingTargetProfiles, retireTargetProfile, targetPairsRemain } from './target-settlement';
 import { isValidProfileName } from './shared';
 import { closeProfileImports, retireContributor, TargetApprovals, type ImportReview } from './target-approvals';
 
@@ -18,6 +19,7 @@ type Profile = {
 type Job = {
   actor: string;
   shared: string[];
+  owned?: string[];
   removing: string[];
   confirmed: string[];
 };
@@ -151,7 +153,11 @@ export class MonthlyAuthority {
       }
 
       const now = this.now();
-      const shared: string[] = [];
+      const shared: string[] = [], owned: string[] = [];
+      for (const generation of outstandingTargetProfiles(this.store, actor)) {
+        if (this.profile(generation) === null) shared.push(generation);
+        else affected.add(generation);
+      }
       for (const profile of this.store.list<Profile | null>(profiles)) {
         if (!profile) continue;
         const { generation, owner, revision } = profile;
@@ -159,6 +165,8 @@ export class MonthlyAuthority {
         closeProfileImports(this.store, generation, owner === actor);
         this.store.put(history(generation, revision), now);
         if (owner === actor) {
+          owned.push(generation);
+          retireTargetProfile(this.store, generation);
           for (const id of this.writer.retire('profile', generation, 'authority')) ids.add(id);
           this.store.delete(requiresSource(generation));
           this.store.put(profiles + generation, null);
@@ -169,7 +177,7 @@ export class MonthlyAuthority {
           this.store.put(profiles + generation, profile);
         }
       }
-      this.store.put<Job>(jobs + actor, { actor, shared, removing: [...ids], confirmed: [] });
+      this.store.put<Job>(jobs + actor, { actor, shared, owned, removing: [...ids], confirmed: [] });
       return true;
     });
     await this.store.sync();
@@ -213,6 +221,15 @@ export class MonthlyAuthority {
     return { pending: this.pending(), nextSourceExpiry: nextSourceExpiry(this.store) };
   }
 
+  // A shared destination may lose its owner while a contributor job is open.
+  private deletedProfiles(job: Job) {
+    const deleted = new Set(job.owned);
+    for (const generation of job.shared) {
+      if (this.profile(generation) === null) deleted.add(generation);
+    }
+    return deleted;
+  }
+
   private async finish(job: Job) {
     const { actor } = job;
     for (const id of job.removing) {
@@ -226,13 +243,24 @@ export class MonthlyAuthority {
       this.advance(id, 'confirmed');
     }
 
+    const deleted = this.deletedProfiles(progress);
+    if (deleted.size) await this.imports?.purgeDeleted(deleted);
+    const held = new Set(progress.shared.filter(generation => this.profile(generation)?.holds.includes(actor)));
+    if (held.size) await this.imports?.purgeShared(held, actor);
+
     const settled = this.store.transactionSync(() => {
       const current = this.job(actor);
       if (!current || current === 'settled') return current === 'settled';
       if (current.removing.length || current.confirmed.length) return false;
+      // Even before the target writer is attached on restart, unresolved
+      // rows must block settlement for every job that depends on them.
+      if (targetPairsRemain(this.store, this.deletedProfiles(current))) return false;
+      // The shared cleanup hook cannot override unsettled uploads or retained rows.
+      const outstanding = outstandingTargetProfiles(this.store, actor);
       const shared = current.shared.map(generation => this.profile(generation));
       for (const profile of shared) {
         if (profile === undefined) throw new Error('missing affected profile');
+        if (profile && outstanding.has(profile.generation)) return false;
         if (profile && this.access.targetsClean(profile.generation, profile.revision) !== true) return false;
       }
       for (const profile of shared) {
