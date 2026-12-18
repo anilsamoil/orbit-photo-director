@@ -1,0 +1,99 @@
+## 1 Hide the map action on supported installations
+file: frontend/src/ios.ts
+clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
+mutated blob: 8fbf452722a18d90575c013eb9bbc6f56bcf0d0e
+test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
+red test: chromium opens a predicted pass on the local map and returns to the same card
+assertion: frontend/scripts/ios-build.test.mjs:606 assert.equal(await page.locator('#cards .show-target').count(), 5);
+failure: 0 !== 5
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -76,7 +76,7 @@
+     activateTab(document.getElementById('tab-map')!);
+     back.focus({ preventScroll: true });
+   };
+-  const plan = publicPlan(view, track, targets, undefined, hasMap ? locate : undefined);
++  const plan = publicPlan(view, track, targets, undefined, undefined);
+   let map: OfflineMap | undefined;
+   let disposed = false;
+   let opening = false;
+
+## 2 Keep the expired button reference
+file: frontend/src/ios.ts
+clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
+mutated blob: 70df54d502f409021445061751f0c69a778a887c
+test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
+red test: chromium opens a predicted pass on the local map and returns to the same card
+assertion: frontend/scripts/ios-build.test.mjs:646 assert.ok(await next.evaluate(node => document.activeElement === node), 'focus the replacement card');
+failure: focus the replacement card
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -52,7 +52,7 @@
+       const restore = () => {
+         const key = '[data-closest-approach="' + CSS.escape(pass.closest_approach) + '"]';
+         const id = '[data-target-id="' + CSS.escape(target.id) + '"]';
+-        const current = view.querySelector<HTMLButtonElement>(key + ' ' + id);
++        const current = button;
+         if (!current?.getClientRects().length) {
+           source.focus({ preventScroll: true });
+           return;
+
+## 3 Retain the previous map pin on return
+file: frontend/src/ios.ts
+clean blob: b358fa77d0dd28e76b518f8d1d57d0d155dbc682
+mutated blob: c959f4f97252518d562ae6169854558ced39fdb2
+test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
+red test: chromium opens a predicted pass on the local map and returns to the same card
+assertion: frontend/scripts/ios-build.test.mjs:638 assert.equal(await pin.count(), 0);
+failure: 1 !== 0
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/frontend/src/ios.ts b/frontend/src/ios.ts
+--- a/frontend/src/ios.ts
++++ b/frontend/src/ios.ts
+@@ -145,7 +145,7 @@
+     if (showMap) void openMap();
+     else if (selected) {
+       selected = null;
+-      map?.target(null);
++      void map;
+       preview.hidden = true;
+       preview.replaceChildren();
+     }
+
+## 4 Show a different target label
+file: frontend/src/map/adapters/maplibre/offline.ts
+clean blob: 87000a9df484510827bbe7e9871bfc01e8e0073a
+mutated blob: a91ca5c347258443a3ff2fd6f6b1ef70a930068e
+test blob: 132b4e0b21caff103e7d029b278e27ea1e54638f (frontend/scripts/ios-build.test.mjs)
+command: node --test '--test-name-pattern=^chromium opens a predicted pass on the local map and returns to the same card$' frontend/scripts/ios-build.test.mjs
+red test: chromium opens a predicted pass on the local map and returns to the same card
+assertion: frontend/scripts/ios-build.test.mjs:626 assert.equal(await pin.getAttribute('aria-label'), name);
+failure: Other
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/frontend/src/map/adapters/maplibre/offline.ts b/frontend/src/map/adapters/maplibre/offline.ts
+--- a/frontend/src/map/adapters/maplibre/offline.ts
++++ b/frontend/src/map/adapters/maplibre/offline.ts
+@@ -199,7 +199,7 @@
+     target(point) {
+       target.remove();
+       if (!point || signal.aborted) return;
+-      pin.setAttribute('aria-label', point.name);
++      pin.setAttribute('aria-label', 'Other');
+       target.setLngLat([point.lon, point.lat]).addTo(map);
+       map.jumpTo({ center: target.getLngLat(), zoom: Math.max(4, map.getZoom()) });
+     },

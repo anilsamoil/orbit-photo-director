@@ -9,7 +9,7 @@ import { readCatalog } from './iss-view/catalog-read';
 import { nearCatalogUrl, townCatalogUrl } from './iss-view/catalog-urls';
 import { bindLiveReadout } from './live-readout';
 import { fetchArtifact, fetchCuratedTargets, fetchManifest, fetchTop24h, fetchTop5, fetchTrack } from './manifest';
-import { publicPlan } from './plan-extend/public-plan';
+import { publicPlan, type LocatePass } from './plan-extend/public-plan';
 import './plan-extend/public.css';
 import { issReadout, selectShellTab } from './shell';
 import { bindTopbarPan } from './topbar-pan';
@@ -34,7 +34,49 @@ async function boot() {
   const epoch = Date.parse(manifest.tle_epoch);
   const orbit = snapshot.track;
   const readout = document.getElementById('iss-now')!;
-  const plan = publicPlan(view, track, targets);
+  const hasMap = host.capabilities.has('baseline-map.v1');
+  const preview = document.createElement('section');
+  preview.className = 'atlas-preview';
+  preview.hidden = true;
+  let selected: { lat: number; lon: number; name: string } | null = null;
+  let pendingReturn: (() => void) | undefined;
+  const locate: LocatePass = (pass, target, button) => {
+    const source = document.querySelector<HTMLElement>('.tabs .tab.active')!;
+    const offset = button.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    const back = document.createElement('button');
+    back.type = 'button';
+    back.textContent = 'Back to ' + source.textContent;
+    back.onclick = () => {
+      activateTab(source);
+      // The queue can roll forward or be rebuilt during a map visit.
+      const restore = () => {
+        const key = '[data-closest-approach="' + CSS.escape(pass.closest_approach) + '"]';
+        const id = '[data-target-id="' + CSS.escape(target.id) + '"]';
+        const current = view.querySelector<HTMLButtonElement>(key + ' ' + id);
+        if (!current?.getClientRects().length) {
+          source.focus({ preventScroll: true });
+          return;
+        }
+        view.scrollTop += current.getBoundingClientRect().top - view.getBoundingClientRect().top - offset;
+        current.focus({ preventScroll: true });
+      };
+      if (view.dataset.predictionState === 'loading') pendingReturn = restore;
+      else restore();
+    };
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = target.name;
+    const time = document.createElement('time');
+    time.dateTime = pass.closest_approach;
+    time.textContent = (pass.approximate ? 'Approx. ' : '') + pass.closest_approach.slice(0, 16).replace('T', ' ') + ' UTC';
+    details.append(title, time);
+    preview.replaceChildren(back, details);
+    preview.hidden = false;
+    selected = { lat: target.geom.lat, lon: target.geom.lon, name: target.name };
+    activateTab(document.getElementById('tab-map')!);
+    back.focus({ preventScroll: true });
+  };
+  const plan = publicPlan(view, track, targets, undefined, hasMap ? locate : undefined);
   let map: OfflineMap | undefined;
   let disposed = false;
   let opening = false;
@@ -44,6 +86,7 @@ async function boot() {
   async function openMap() {
     if (map) {
       map.resize();
+      map.target(selected);
       map.position(liveIssNow(orbit, Date.now()));
       return;
     }
@@ -54,6 +97,7 @@ async function boot() {
       const { createOfflineMap } = await import('virtual:opd-basemap');
       if (disposed || !view.classList.contains('view-basemap')) return;
       map = createOfflineMap(pane, host);
+      map.target(selected);
       map.position(liveIssNow(orbit, Date.now()));
     } catch {
       pane.textContent = 'Map unavailable. Select Map to retry.';
@@ -61,18 +105,22 @@ async function boot() {
       opening = false;
     }
   }
-  if (host.capabilities.has('baseline-map.v1')) {
+  if (hasMap) {
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.id = 'tab-map';
     tab.className = 'tab';
     tab.textContent = 'Map';
     document.querySelector('.tabs')!.append(tab);
-    view.append(pane);
+    view.append(preview, pane);
   }
   const tick = () => {
     const now = Date.now();
     plan.tick(now);
+    if (pendingReturn && view.dataset.predictionState !== 'loading') {
+      pendingReturn();
+      pendingReturn = undefined;
+    }
     const position = liveIssNow(orbit, now);
     if (view.classList.contains('view-basemap')) map?.position(position);
     readout.innerHTML = position ? issReadout(position) : 'ISS track unavailable';
@@ -90,14 +138,20 @@ async function boot() {
   bindTopbarPan(document.querySelector('.tabs'));
   bindLiveReadout();
   const tabs = [...document.querySelectorAll<HTMLElement>('.tabs .tab')];
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-      const showMap = tab.id === 'tab-map';
-      selectShellTab(view, tabs, showMap ? 'view-basemap' : tab.id.replace('tab-', 'view-'), tab);
-      if (showMap) void openMap();
-      view.scrollTop = 0;
-    });
+  function activateTab(tab: HTMLElement) {
+    pendingReturn = undefined;
+    const showMap = tab.id === 'tab-map';
+    selectShellTab(view, tabs, showMap ? 'view-basemap' : tab.id.replace('tab-', 'view-'), tab);
+    if (showMap) void openMap();
+    else if (selected) {
+      selected = null;
+      map?.target(null);
+      preview.hidden = true;
+      preview.replaceChildren();
+    }
+    view.scrollTop = 0;
   }
+  for (const tab of tabs) tab.addEventListener('click', () => activateTab(tab));
   selectShellTab(view, tabs, 'view-queue', document.getElementById('tab-queue')!);
   for (const button of document.querySelectorAll<HTMLButtonElement>('.topbar button')) button.disabled = false;
   view.hidden = false;

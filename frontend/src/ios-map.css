@@ -41,3 +41,22 @@
 @media (max-width: 380px) {
   .atlas-tools button { padding: 0 .3rem; }
 }
+
+.show-target, .atlas-preview button {
+  min-height: 44px; padding: 0 .8rem; font: inherit; font-weight: 600;
+  border-radius: 8px; border: 1px solid var(--border);
+  background: var(--selected); color: var(--accent); cursor: pointer;
+}
+.show-target { margin-left: auto; }
+.atlas-preview:not([hidden]) {
+  display: flex; align-items: center; gap: .7rem; padding: .4rem .6rem;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.atlas-preview button { flex: none; font-size: .85rem; }
+.atlas-preview strong { display: block; overflow-wrap: anywhere; }
+.atlas-preview time { font-size: .85rem; color: var(--text-dim); }
+.atlas-target {
+  height: 18px; width: 18px; pointer-events: none; background: #08dfde;
+  border: 3px solid #092536; border-radius: 50%;
+  box-shadow: 0 0 0 2px white, 0 0 0 6px rgb(0 0 0 / 35%);
+}

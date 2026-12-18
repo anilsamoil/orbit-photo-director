@@ -93,6 +93,20 @@ final class OfflineAtlasProbe: XCTestCase {
         XCTAssertFalse(marker("Some map data is unavailable").exists)
         XCTAssertEqual(app.state, .runningForeground)
         frame("restored")
+
+        hit("UPCOMING")
+        XCTAssertTrue(marker("Later passes").waitForExistence(timeout: 30))
+        let locate = page.buttons.matching(identifier: "Show on map").firstMatch
+        XCTAssertTrue(locate.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        locate.tap()
+        XCTAssertTrue(page.buttons["Back to Upcoming"].waitForExistence(timeout: 30))
+        XCTAssertTrue(marker("Natural Earth").waitForExistence(timeout: 30))
+        XCTAssertFalse(marker("Some map data is unavailable").exists)
+        frame("target")
+        hit("Back to Upcoming")
+        XCTAssertTrue(marker("Later passes").waitForExistence(timeout: 30))
+        XCTAssertTrue(locate.wait(for: \.isHittable, toEqual: true, timeout: 30))
+        frame("return")
     }
 }
 #endif
