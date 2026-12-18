@@ -665,7 +665,7 @@ it('holds a withdrawn pending-only contributor before and after owner deletion d
 });
 
 it('retries an unresolved shared upload without removing the surviving committed pair', async () => {
-  const { authority, imports, review, bucket, store, owner, contributor, access } = await fixture();
+  const { authority, imports, review, bucket, store, owner, contributor, access, restart } = await fixture();
   const before = new Map(bucket.files);
   const write = review();
   expect(await imports.register(write.id)).toBe(true);
@@ -690,6 +690,19 @@ it('retries an unresolved shared upload without removing the surviving committed
   expect(bucket.uploads.size).toBe(0);
   expect(bucket.files).toEqual(before);
   expect(authority.revision(owner.profileGeneration)).not.toBe(owner.currentRevision);
+  const fresh = restart();
+  const currentRevision = fresh.authority.revision(owner.profileGeneration)!;
+  const current = { ...owner, currentRevision };
+  const expected = { status: 200, etag: '"2"', body: {
+    dataRevision: currentRevision, targets: [], removedCuratedIds: ['coast'], removedCuratedUpdatedAt: stamp,
+  } };
+  expect(await imports.bootstrap.read(current)).toMatchObject(expected);
+  expect(await fresh.service.read(current)).toMatchObject(expected);
+  expect(await fresh.service.read(owner)).toEqual({ status: 403 });
+  expect(await fresh.imports.register(write.id)).toBe(false);
+  const clean = { contributors: ['other'], dataRevision: currentRevision };
+  expect(await fresh.imports.register(review(false, clean).id)).toBe(false);
+  expect(await fresh.imports.register(review(false, { ...clean, revision: 2 }).id)).toBe(true);
 });
 
 it('keeps a surviving current pair on hold while it still contains the deleted author’s hide', async () => {
@@ -708,4 +721,132 @@ it('keeps a surviving current pair on hold while it still contains the deleted a
   expect(await authority.acceptDeletion({ ...owner, currentRevision })).toBe(true);
   expect((await authority.recover()).pending).toEqual([]);
   expect(bucket.files.size).toBe(0);
+});
+
+it.each(['targets.json', 'removed-curated.json'])('holds an independent pair with changed %s until verified', async part => {
+  const { authority, imports, review, contributor, owner, access, bucket, restart } = await fixture();
+  expect(await imports.register(review().id)).toBe(true);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  access.clean = true;
+  const key = [...bucket.files.keys()].find(key => key.endsWith('/' + part))!;
+  const saved = bucket.files.get(key)!;
+  bucket.files.set(key, saved + ' ');
+  const current = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+  expect(await authority.resume('author')).toBe(false);
+  expect(await imports.bootstrap.read(current)).toEqual({ status: 403 });
+  bucket.files.set(key, saved);
+  const fresh = restart();
+  expect(await fresh.authority.resume('author')).toBe(true);
+  expect(await fresh.service.read(current)).toMatchObject({ status: 200, etag: '"2"' });
+});
+
+it('commits the surviving pair with the last hold and rolls both back on interruption', async () => {
+  const { authority, store, imports, review, contributor, owner, access, restart } = await fixture();
+  expect(await imports.register(review().id)).toBe(true);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  const current = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+  access.clean = true;
+  const put = store.put.bind(store);
+  store.put = (key, value) => {
+    if (key === 'monthly:authority:job:author' && value === 'settled') throw new Error('interruption');
+    put(key, value);
+  };
+  const before = new Map(store.rows);
+  await expect(authority.resume('author')).rejects.toThrow('interruption');
+  expect(store.rows).toEqual(before);
+  expect(await imports.bootstrap.read(current)).toEqual({ status: 403 });
+  store.put = put;
+  const fresh = restart();
+  expect(await fresh.authority.resume('author')).toBe(true);
+  expect(await fresh.authority.resume('author')).toBe(true);
+  expect(await fresh.service.read(current)).toMatchObject({ status: 200, etag: '"2"' });
+});
+
+it('advances the original pair exactly once after overlapping contributor holds', async () => {
+  const { authority, imports, review, contributor, owner, editor, scope, access, restart, bucket } = await fixture();
+  expect(await authority.submit(scope, {
+    source: 'device', revision: scope.currentRevision, payload: { action: 'shoot', dedupe_key: 'shared' },
+  }, new Date(stamp))).toBe('committed');
+  expect(await imports.register(review().id)).toBe(true);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  const middle = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+  expect(await authority.acceptDeletion(editor)).toBe(true);
+  const latest = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+  expect(latest.currentRevision).not.toBe(middle.currentRevision);
+  access.clean = true;
+  expect(await authority.resume('editor')).toBe(true);
+  expect(await imports.bootstrap.read(latest)).toEqual({ status: 403 });
+  expect(bucket.calls).not.toContain('read');
+  const fresh = restart();
+  expect(await fresh.authority.resume('author')).toBe(true);
+  expect(await fresh.service.read(middle)).toEqual({ status: 403 });
+  expect(await fresh.service.read(latest)).toMatchObject({ status: 200, etag: '"2"' });
+});
+
+it.each(['missing', 'different', 'old revision', 'lost confirmation'])(
+  'keeps the hold when an independent pointer is %s during cleanup', async failure => {
+    const { authority, imports, review, contributor, owner, access, store, bucket } = await fixture();
+    expect(await imports.register(review().id)).toBe(true);
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    const key = 'targets:current:' + owner.profileGeneration;
+    const original = store.get<{ id: string; scope: typeof owner }>(key)!;
+    const current = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+    access.clean = true;
+    if (failure === 'missing') store.delete(key);
+    if (failure === 'different') store.put(key, { ...original, id: crypto.randomUUID() });
+    if (failure === 'old revision') store.put(key, {
+      ...original, scope: { ...original.scope, currentRevision: crypto.randomUUID() },
+    });
+    if (failure === 'lost confirmation') bucket.before = async action => {
+      if (action === 'read') access.clean = false;
+    };
+    expect(await authority.resume('author')).toBe(false);
+    expect(authority.pending()).toEqual(['author']);
+    expect(await imports.bootstrap.read(current)).toEqual({ status: 403 });
+    store.put(key, original);
+    bucket.before = async () => {};
+    access.clean = true;
+    expect(await authority.resume('author')).toBe(true);
+    expect(await imports.bootstrap.read(current)).toMatchObject({ status: 200, etag: '"2"' });
+  });
+
+it.each(['counter', 'binding'])('checks the same committed pointer after both reads (%s)', async field => {
+  const { authority, imports, review, contributor, owner, access, store, bucket } = await fixture();
+  expect(await imports.register(review().id)).toBe(true);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  const key = 'targets:current:' + owner.profileGeneration;
+  const original = store.get<{ revision: number; binding: { removedSHA256: string } }>(key)!;
+  access.clean = true;
+  bucket.before = async action => {
+    if (action === 'read') store.put(key, field === 'counter' ? { ...original, revision: 99 } : {
+      ...original, binding: { ...original.binding, removedSHA256: 'a'.repeat(64) },
+    });
+  };
+  expect(await authority.resume('author')).toBe(false);
+  expect(authority.pending()).toEqual(['author']);
+  store.put(key, original);
+  bucket.before = async () => {};
+  expect(await authority.resume('author')).toBe(true);
+});
+
+it('pins both documents when owner retirement interrupts a surviving pair check', async () => {
+  const { authority, imports, review, contributor, owner, access, bucket } = await fixture();
+  expect(await imports.register(review().id)).toBe(true);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  const current = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+  access.clean = true;
+  const gate = pauseOnce(bucket, 'read', 2);
+  const checking = authority.resume('author');
+  await gate.entered;
+  try {
+    expect(await authority.acceptDeletion(current)).toBe(true);
+    expect(await authority.resume('owner')).toBe(false);
+    expect(bucket.files.size).toBe(2);
+  } finally {
+    gate.release();
+  }
+  await checking;
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+  expect(await imports.bootstrap.read(current)).toEqual({ status: 403 });
 });

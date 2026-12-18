@@ -1,0 +1,318 @@
+W-21 shared profile renewal. Install the frozen Worker dependencies.
+From the repository root apply each diff alone with git apply through the line
+before the next ## heading or EOF. Run the indicated test and reverse with
+git apply -R. Repeat the test after restoring the clean blob.
+
+## 1 Release the hold without renewing the retained pair
+file: worker/src/monthly-authority.ts
+clean blob: b9fcc884f280062c2be15add027016a4e3ec3028
+mutated blob: 6790833164733bcf13b6a2a4fd38166736982f9c
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retries an unresolved shared'
+red test: retries an unresolved shared upload without removing the surviving committed pair
+assertion: worker/test/target-approvals.test.ts:699:49 expect(await imports.bootstrap.read(current)).toMatchObject(expected);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index b9fcc884f280062c2be15add027016a4e3ec3028..6790833164733bcf13b6a2a4fd38166736982f9c 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -282,7 +282,7 @@ export class MonthlyAuthority {
+           renewals.push(renew);
+         }
+       }
+-      for (const renew of renewals) renew();
++      void renewals;
+       for (const profile of shared) {
+         if (!profile) continue;
+         profile.holds = profile.holds.filter(id => id !== actor);
+## 2 Reuse an obsolete target revision
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: bb0cafd0eb09538bcc693be9c311fea2aacac06b
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retries an unresolved shared'
+red test: retries an unresolved shared upload without removing the surviving committed pair
+assertion: worker/test/target-approvals.test.ts:699:49 expect(await imports.bootstrap.read(current)).toMatchObject(expected);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..bb0cafd0eb09538bcc693be9c311fea2aacac06b 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -148,7 +148,7 @@ export function planTargetRenewal(store: Store, profile: {
+   if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
+     || pair.revision !== beforeHold.targetRevision || !Number.isSafeInteger(pair.revision + 1)) return;
+   return () => store.put<Pair>(current + generation, {
+-    ...pair, revision: pair.revision + 1, scope: { ...pair.scope, currentRevision: revision },
++    ...pair, revision: pair.revision, scope: { ...pair.scope, currentRevision: revision },
+   });
+ }
+ 
+## 3 Do not advance the pair data revision
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 95bcc66c9f4e5a9d0f5496725023cf99ed4994f1
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retries an unresolved shared'
+red test: retries an unresolved shared upload without removing the surviving committed pair
+assertion: worker/test/target-approvals.test.ts:699:49 expect(await imports.bootstrap.read(current)).toMatchObject(expected);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..95bcc66c9f4e5a9d0f5496725023cf99ed4994f1 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -148,7 +148,7 @@ export function planTargetRenewal(store: Store, profile: {
+   if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
+     || pair.revision !== beforeHold.targetRevision || !Number.isSafeInteger(pair.revision + 1)) return;
+   return () => store.put<Pair>(current + generation, {
+-    ...pair, revision: pair.revision + 1, scope: { ...pair.scope, currentRevision: revision },
++    ...pair, revision: pair.revision + 1, scope: { ...pair.scope },
+   });
+ }
+ 
+## 4 Verify no targets digest
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 0dec07d576fe9d410e0852ff50279ed2a0f9a003
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'changed targets.json'
+red test: holds an independent pair with changed targets.json until verified
+assertion: worker/test/target-approvals.test.ts:735:44 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..0dec07d576fe9d410e0852ff50279ed2a0f9a003 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -176,7 +176,7 @@ export class TargetSettlement {
+   private async load(pair: Pair, allowed: () => boolean): Promise<Documents | undefined> {
+     if (!allowed()) return;
+     const targets = await this.data.read(pair.targets.key);
+-    if (targets === null || await sha256(targets) !== pair.binding.targetsSHA256 || !allowed()) return;
++    if (targets === null || !allowed()) return;
+     const removed = await this.data.read(pair.removed.key);
+     if (removed === null || await sha256(removed) !== pair.binding.removedSHA256 || !allowed()) return;
+     const docs = { targets: JSON.parse(targets), removed: JSON.parse(removed) };
+## 5 Verify no removed digest
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 9f4c082a4e854c4d4dec709bddc461735a480fff
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'changed removed-curated.json'
+red test: holds an independent pair with changed removed-curated.json until verified
+assertion: worker/test/target-approvals.test.ts:735:44 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..9f4c082a4e854c4d4dec709bddc461735a480fff 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -178,7 +178,7 @@ export class TargetSettlement {
+     const targets = await this.data.read(pair.targets.key);
+     if (targets === null || await sha256(targets) !== pair.binding.targetsSHA256 || !allowed()) return;
+     const removed = await this.data.read(pair.removed.key);
+-    if (removed === null || await sha256(removed) !== pair.binding.removedSHA256 || !allowed()) return;
++    if (removed === null || !allowed()) return;
+     const docs = { targets: JSON.parse(targets), removed: JSON.parse(removed) };
+     if (documents(docs, pair.scope.profile)) return docs;
+   }
+## 6 Forget a missing committed pair
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 51e751ad3e108ce21bdb92ac3a79687e5c6a266c
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'is missing during cleanup'
+red test: keeps the hold when an independent pointer is missing during cleanup
+assertion: worker/test/target-approvals.test.ts:803:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..51e751ad3e108ce21bdb92ac3a79687e5c6a266c 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -141,7 +141,7 @@ export function planTargetRenewal(store: Store, profile: {
+   const { generation, name, revision, beforeHold } = profile;
+   if (store.get(pending + generation)) return;
+   const pair = store.get<Pair>(current + generation);
+-  if (!pair) return beforeHold?.id ? undefined : () => {};
++  if (!pair) return () => {};
+   if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
+     || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+   if (pair.scope.currentRevision === revision) return () => {};
+## 7 Publish a different pointer
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: d467c0a04a79c358f2877a859b113148e8da873f
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'is different during cleanup'
+red test: keeps the hold when an independent pointer is different during cleanup
+assertion: worker/test/target-approvals.test.ts:803:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..d467c0a04a79c358f2877a859b113148e8da873f 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -145,7 +145,7 @@ export function planTargetRenewal(store: Store, profile: {
+   if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
+     || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+   if (pair.scope.currentRevision === revision) return () => {};
+-  if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
++  if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision
+     || pair.revision !== beforeHold.targetRevision || !Number.isSafeInteger(pair.revision + 1)) return;
+   return () => store.put<Pair>(current + generation, {
+     ...pair, revision: pair.revision + 1, scope: { ...pair.scope, currentRevision: revision },
+## 8 Accept a different data revision
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 85a72b96f328d9f69cd28f8775358142d1fd7cc8
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'is old revision during cleanup'
+red test: keeps the hold when an independent pointer is old revision during cleanup
+assertion: worker/test/target-approvals.test.ts:803:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..85a72b96f328d9f69cd28f8775358142d1fd7cc8 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -145,7 +145,7 @@ export function planTargetRenewal(store: Store, profile: {
+   if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
+     || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+   if (pair.scope.currentRevision === revision) return () => {};
+-  if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
++  if (!beforeHold || pair.id !== beforeHold.id
+     || pair.revision !== beforeHold.targetRevision || !Number.isSafeInteger(pair.revision + 1)) return;
+   return () => store.put<Pair>(current + generation, {
+     ...pair, revision: pair.revision + 1, scope: { ...pair.scope, currentRevision: revision },
+## 9 Lose the original revision across holds
+file: worker/src/monthly-authority.ts
+clean blob: b9fcc884f280062c2be15add027016a4e3ec3028
+mutated blob: 983d5842a70ba2ee4e24de4537d66e2764310567
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'advances the original pair'
+red test: advances the original pair exactly once after overlapping contributor holds
+assertion: worker/test/target-approvals.test.ts:781:50 expect(await fresh.authority.resume('author')).toBe(true);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index b9fcc884f280062c2be15add027016a4e3ec3028..983d5842a70ba2ee4e24de4537d66e2764310567 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -175,7 +175,7 @@ export class MonthlyAuthority {
+           this.store.put(profiles + generation, null);
+         } else {
+           shared.push(generation);
+-          if (!profile.holds.length) profile.beforeHold = targetBeforeHold(this.store, generation, revision);
++          profile.beforeHold = targetBeforeHold(this.store, generation, revision);
+           profile.revision = crypto.randomUUID();
+           profile.holds.push(actor);
+           this.store.put(profiles + generation, profile);
+## 10 Ignore revoked confirmation after loading both parts
+file: worker/src/monthly-authority.ts
+clean blob: b9fcc884f280062c2be15add027016a4e3ec3028
+mutated blob: 652453f7b141ef7ecd188dbadf56fc9234688ee6
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'is lost confirmation during cleanup'
+red test: keeps the hold when an independent pointer is lost confirmation during cleanup
+assertion: worker/test/target-approvals.test.ts:803:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index b9fcc884f280062c2be15add027016a4e3ec3028..652453f7b141ef7ecd188dbadf56fc9234688ee6 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -275,7 +275,7 @@ export class MonthlyAuthority {
+       for (const profile of shared) {
+         if (profile === undefined) throw new Error('missing affected profile');
+         if (profile && outstanding.has(profile.generation)) return false;
+-        if (profile && this.access.targetsClean(profile.generation, profile.revision) !== true) return false;
++        void profile;
+         if (profile && profile.holds.length === 1) {
+           const renew = planTargetRenewal(this.store, profile, verified.get(profile.generation));
+           if (!renew) return false;
+## 11 Publish after an interrupted read changes the pointer
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 6e9fadca4c255b6197470f0d9a39622911125ae7
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'both reads .*binding'
+red test: checks the same committed pointer after both reads (binding)
+assertion: worker/test/target-approvals.test.ts:825:44 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..6e9fadca4c255b6197470f0d9a39622911125ae7 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -142,7 +142,7 @@ export function planTargetRenewal(store: Store, profile: {
+   if (store.get(pending + generation)) return;
+   const pair = store.get<Pair>(current + generation);
+   if (!pair) return beforeHold?.id ? undefined : () => {};
+-  if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
++  if (proof?.revision !== revision
+     || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+   if (pair.scope.currentRevision === revision) return () => {};
+   if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
+## 12 Bypass both reader pins during retirement
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: bdc769564c6cb71ea1554cd331b7e133dc365774
+test blob: 68895db16fb8f957b847036deca3ea9735cdf96b (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'pins both documents when owner'
+red test: pins both documents when owner retirement interrupts a surviving pair check
+assertion: worker/test/target-approvals.test.ts:843:45 expect(await authority.resume('owner')).toBe(false);
+red: exit 1, 1 failed, 50 unselected
+green after restore: exit 0, 1 passed, 50 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..bdc769564c6cb71ea1554cd331b7e133dc365774 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -380,7 +380,7 @@ export class TargetSettlement {
+ 
+   private async prune(pair: Pair) {
+     const key = retired + pair.id;
+-    if (this.readers.has(pair.id) || !this.store.get(key)) return;
++    if (!this.store.get(key)) return;
+     if (await this.purge(pair).catch(() => false)) this.store.delete(key);
+   }
+ 
+## 13 Settle before the writer attaches again
+file: worker/src/target-settlement.ts
+clean blob: bfc486d39b1073a1e68a072287508e7ec9e5ff7b
+mutated blob: 88e6aebe10b30c19d9aa74892ad52f3aa1b39b01
+test blob: 8090d4fe6fd6cd3b888c646fd71977cc3116122e (worker/test/target-survivor-restart.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-survivor-restart.test.ts -t 'verifies both surviving objects'
+red test: verifies both surviving objects before reopening owner reads across SQLite restarts
+assertion: worker/test/target-survivor-restart.test.ts:37:35 expect(await run('detached')).toEqual({ ...held, fault: false });
+red: exit 1, 1 failed, 0 unselected
+green after restore: exit 0, 1 passed, 0 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index bfc486d39b1073a1e68a072287508e7ec9e5ff7b..88e6aebe10b30c19d9aa74892ad52f3aa1b39b01 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -142,7 +142,8 @@ export function planTargetRenewal(store: Store, profile: {
+   if (store.get(pending + generation)) return;
+   const pair = store.get<Pair>(current + generation);
+   if (!pair) return beforeHold?.id ? undefined : () => {};
+-  if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
++  if (!proof) return () => {};
++  if (proof.revision !== revision || proof.pointer !== JSON.stringify(pair)
+     || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+   if (pair.scope.currentRevision === revision) return () => {};
+   if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id

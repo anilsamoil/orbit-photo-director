@@ -3,7 +3,9 @@ import {
 } from './monthly-lineage';
 import { MonthlySettlement, type MonthlyUploads, type monthlyStore } from './monthly-settlement';
 import { nextSourceExpiry, sourceProfiles, sweepSources } from './monthly-sources';
-import { outstandingTargetProfiles, retireTargetProfile, targetPairsRemain } from './target-settlement';
+import {
+  outstandingTargetProfiles, planTargetRenewal, retireTargetProfile, targetBeforeHold, targetPairsRemain,
+} from './target-settlement';
 import { isValidProfileName } from './shared';
 import { closeProfileImports, retireContributor, TargetApprovals, type ImportReview } from './target-approvals';
 
@@ -15,6 +17,7 @@ type Profile = {
   name: string;
   revision: string;
   holds: string[];
+  beforeHold?: ReturnType<typeof targetBeforeHold>;
 };
 type Job = {
   actor: string;
@@ -172,6 +175,7 @@ export class MonthlyAuthority {
           this.store.put(profiles + generation, null);
         } else {
           shared.push(generation);
+          if (!profile.holds.length) profile.beforeHold = targetBeforeHold(this.store, generation, revision);
           profile.revision = crypto.randomUUID();
           profile.holds.push(actor);
           this.store.put(profiles + generation, profile);
@@ -248,6 +252,15 @@ export class MonthlyAuthority {
     const held = new Set(progress.shared.filter(generation => this.profile(generation)?.holds.includes(actor)));
     if (held.size) await this.imports?.purgeShared(held, actor);
 
+    const verified = new Map<string, { revision: string; pointer: string }>();
+    for (const generation of held) {
+      const profile = this.profile(generation);
+      if (!profile || profile.holds.length !== 1 || !profile.holds.includes(actor)
+        || this.access.targetsClean(generation, profile.revision) !== true) continue;
+      const proof = await this.imports?.verifyRetained(generation, profile.revision);
+      if (proof) verified.set(generation, proof);
+    }
+
     const settled = this.store.transactionSync(() => {
       const current = this.job(actor);
       if (!current || current === 'settled') return current === 'settled';
@@ -257,15 +270,23 @@ export class MonthlyAuthority {
       if (targetPairsRemain(this.store, this.deletedProfiles(current))) return false;
       // The shared cleanup hook cannot override unsettled uploads or retained rows.
       const outstanding = outstandingTargetProfiles(this.store, actor);
+      const renewals: (() => void)[] = [];
       const shared = current.shared.map(generation => this.profile(generation));
       for (const profile of shared) {
         if (profile === undefined) throw new Error('missing affected profile');
         if (profile && outstanding.has(profile.generation)) return false;
         if (profile && this.access.targetsClean(profile.generation, profile.revision) !== true) return false;
+        if (profile && profile.holds.length === 1) {
+          const renew = planTargetRenewal(this.store, profile, verified.get(profile.generation));
+          if (!renew) return false;
+          renewals.push(renew);
+        }
       }
+      for (const renew of renewals) renew();
       for (const profile of shared) {
         if (!profile) continue;
         profile.holds = profile.holds.filter(id => id !== actor);
+        if (!profile.holds.length) delete profile.beforeHold;
         this.store.put(profiles + profile.generation, profile);
       }
       this.store.put(jobs + actor, 'settled');
