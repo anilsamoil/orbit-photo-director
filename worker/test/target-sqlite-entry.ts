@@ -5,7 +5,7 @@ import { TargetSettlement } from '../src/target-settlement';
 type Store = ReturnType<typeof monthlyStore>;
 
 // Persist the simulated S3 service separately from the target records.
-function storage(store: Store, stage: string): MonthlyS3 {
+export function storage(store: Store, stage: string): MonthlyS3 {
   let starts = 0;
   return {
     async createMultipartUpload({ Key, Metadata }) {

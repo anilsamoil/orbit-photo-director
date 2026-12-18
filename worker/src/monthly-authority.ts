@@ -4,6 +4,7 @@ import {
 import { MonthlySettlement, type MonthlyUploads, type monthlyStore } from './monthly-settlement';
 import { nextSourceExpiry, sourceProfiles, sweepSources } from './monthly-sources';
 import { isValidProfileName } from './shared';
+import { closeProfileImports, retireContributor, TargetApprovals, type ImportReview } from './target-approvals';
 
 type Store = ReturnType<typeof monthlyStore>;
 type Scope = Parameters<MonthlySettlement['submit']>[0];
@@ -37,6 +38,7 @@ const history = (generation: string, revision: string) =>
 // Internal to one realm. A settled job covers only these monthly records.
 export class MonthlyAuthority {
   private readonly writer: MonthlySettlement;
+  private imports?: TargetApprovals;
   private readonly resolveSource?: SourceResolver;
 
   constructor(
@@ -56,6 +58,17 @@ export class MonthlyAuthority {
       && profile.revision === scope.currentRevision
       && [scope.actorGeneration, profile.owner, origin].every(id => this.access.active(id) === true)
       && this.access.canWrite(scope.actorGeneration, profile.generation) === true;
+  }
+
+  // Keep one target writer and its reader pins for this realm's lifetime.
+  targetImports(uploads: MonthlyUploads, review: ImportReview) {
+    return this.imports ??= new TargetApprovals(this.store, uploads, review, (scope, contributors) => {
+      const owner = this.profile(scope.profileGeneration)?.owner;
+      return !!owner && !this.store.get('monthly:profile:' + scope.profileGeneration)
+        && [owner, scope.actorGeneration, ...contributors].every(id =>
+          !this.store.get('monthly:actor:' + id) && this.access.active(id) === true)
+        && this.admitted(scope, scope.actorGeneration);
+    });
   }
 
   private profile(generation: string) {
@@ -119,6 +132,7 @@ export class MonthlyAuthority {
 
       const ids = new Set(this.writer.retire('actor', actor, 'authority'));
       const affected = sourceProfiles(this.store, actor);
+      retireContributor(this.store, actor, affected);
       for (const id of ids) {
         const log = this.store.get<{ log: BoundLog }>('monthly:record:' + id)?.log;
         if (!log || (log.actorGeneration !== actor && !derivedFrom(log, actor))
@@ -142,6 +156,7 @@ export class MonthlyAuthority {
         if (!profile) continue;
         const { generation, owner, revision } = profile;
         if (owner !== actor && !affected.has(generation)) continue;
+        closeProfileImports(this.store, generation, owner === actor);
         this.store.put(history(generation, revision), now);
         if (owner === actor) {
           for (const id of this.writer.retire('profile', generation, 'authority')) ids.add(id);

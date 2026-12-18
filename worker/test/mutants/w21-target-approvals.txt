@@ -1,0 +1,257 @@
+W-21 durable source approval checks. Use the frozen Worker dependencies.
+At the repository root apply one diff at a time with git apply. Copy each diff
+from diff --git until the next ## heading or EOF. Check the Git blobs with
+git hash-object. Run the command, reverse the patch with git apply -R and
+repeat the command to verify the green result. All test inputs are local.
+## 1 Admit a different editor with the same destination
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: 2ba370d92d08f6cb70461011fc4d477ee1f5be78
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'prevents another editor'
+red test: prevents another editor using the same approval or another review reusing its provenance
+assertion: worker/test/target-approvals.test.ts:131:39 expect(await apply(service, owner)).toEqual({ status: 403 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..2ba370d92d08f6cb70461011fc4d477ee1f5be78 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -107,3 +107,3 @@
+         const proof = this.byProvenance(binding.provenance);
+-        return !!proof && proof.actorGeneration === scope.actorGeneration && proof.profile === scope.profile
++        return !!proof && proof.profile === scope.profile
+           && proof.profileGeneration === scope.profileGeneration && proof.dataRevision === scope.currentRevision
+## 2 Ignore the reviewed target revision at issue
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: 379c768934653704060eacac968da8b2ffd85b3b
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'does not issue a review'
+red test: does not issue a review in advance for an uncommitted revision
+assertion: worker/test/target-approvals.test.ts:212:45 expect(store.list('target-import:live:')).toHaveLength(0);
+AssertionError: expected [ { …(12) } ] to have a length of +0 but got 1
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..379c768934653704060eacac968da8b2ffd85b3b 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -144,3 +144,3 @@
+       if (!proof || proof.sourceApproval !== reference || !this.eligible(proof)) return false;
+-      if (!this.writer.matchesBase(scopeOf(proof), proof.revision)) return false;
++      if (false) return false;
+       const prior = this.store.get<ReviewedImport>(live + reference);
+## 3 Forget to recheck the base after sync
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: 97794dfc9b2ce3630b88df77fb554ecee1aa77c0
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'does not confirm a review if'
+red test: does not confirm a review if a newer pair commits during registration sync
+assertion: worker/test/target-approvals.test.ts:331:47 expect(await imports.register(review().id)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..97794dfc9b2ce3630b88df77fb554ecee1aa77c0 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -159,3 +159,3 @@
+     const current = this.resolve(reference);
+-    return !!current && this.writer.matchesBase(scopeOf(current), current.revision);
++    return !!current;
+   }
+## 4 Keep accepting a retired source under a new approval
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: eb44708176e41ae2367a9aa9cc5704ab6a9148f7
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'closes a retired version'
+red test: closes a retired version across approvals, restarts and newly issued references
+assertion: worker/test/target-approvals.test.ts:146:98 expect(await fresh.imports.register(review(false, { sourceVersion: proof.sourceVersion }).id)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..eb44708176e41ae2367a9aa9cc5704ab6a9148f7 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -130,3 +130,3 @@
+   private eligible(proof: ReviewedImport) {
+-    return !this.store.get(withdrawn + proof.sourceVersion) && !this.store.get(closed + proof.sourceApproval)
++    return !this.store.get(closed + proof.sourceApproval)
+       && this.admitted(scopeOf(proof), proof.contributors);
+## 5 Allow contributors to change on an existing source version
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: e5e4f1d812a2b59f54a6bc0c4350b62ea6f0add4
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'cannot replace the reviewed bytes'
+red test: cannot replace the reviewed bytes or contributors under the same source version
+assertion: worker/test/target-approvals.test.ts:220:96 expect(await imports.register(review(false, { sourceVersion, contributors: ['other'] }).id)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..e5e4f1d812a2b59f54a6bc0c4350b62ea6f0add4 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -150,3 +150,3 @@
+         if (other.sourceVersion === proof.sourceVersion && (other.sourceSHA256 !== proof.sourceSHA256
+-          || JSON.stringify(other.contributors) !== JSON.stringify(proof.contributors))) return false;
++          || false)) return false;
+       }
+## 6 Forget the last binding when a destination closes
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: 000e7f412a9de054b0d2a36fbc7fb731e958094c
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retires the last version reference.*owner'
+red test: retires the last version reference when a destination closes (owner)
+assertion: worker/test/target-approvals.test.ts:303:98 expect(await fresh.imports.register(review(true, { ...reused, contributors: ['editor'] }).id)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..000e7f412a9de054b0d2a36fbc7fb731e958094c 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -82,3 +82,3 @@
+   for (const version of removed) {
+-    if (!surviving.has(version)) store.put(withdrawn + version, true);
++    if (false) store.put(withdrawn + version, true);
+   }
+## 7 Remove the current write grant check
+file: worker/src/monthly-authority.ts
+clean blob: eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7
+mutated blob: b15cd54f4b81340243084938e86c114f8ccbdd4f
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'rechecks grant'
+red test: rechecks grant before the second upload
+assertion: worker/test/target-approvals.test.ts:162:25 expect(await apply()).toEqual({ status: 503 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 503 }
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7..b15cd54f4b81340243084938e86c114f8ccbdd4f 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -59,3 +59,3 @@
+       && [scope.actorGeneration, profile.owner, origin].every(id => this.access.active(id) === true)
+-      && this.access.canWrite(scope.actorGeneration, profile.generation) === true;
++      && true;
+   }
+## 8 Omit source contributors from the active account check
+file: worker/src/monthly-authority.ts
+clean blob: eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7
+mutated blob: ef553b03d1d33d173f86cbce55f564a8ce9273f1
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'rechecks author'
+red test: rechecks author before the second upload
+assertion: worker/test/target-approvals.test.ts:162:25 expect(await apply()).toEqual({ status: 503 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 503 }
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7..ef553b03d1d33d173f86cbce55f564a8ce9273f1 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -67,3 +67,3 @@
+       return !!owner && !this.store.get('monthly:profile:' + scope.profileGeneration)
+-        && [owner, scope.actorGeneration, ...contributors].every(id =>
++        && [owner, scope.actorGeneration].every(id =>
+           !this.store.get('monthly:actor:' + id) && this.access.active(id) === true)
+## 9 Ignore the cleanup hold on the new revision
+file: worker/src/monthly-authority.ts
+clean blob: eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7
+mutated blob: f1c70a62b5ce590c8ec721142cf5be485363a21f
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'advances contributor-only'
+red test: advances contributor-only destinations and holds new reviews until cleanup
+assertion: worker/test/target-approvals.test.ts:186:50 expect(await fresh.imports.register(clean.id)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index eac0c25393c2bf3a1c3ca654c91f66c94e44cfd7..f1c70a62b5ce590c8ec721142cf5be485363a21f 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -56,3 +56,3 @@
+     const profile = this.profile(scope.profileGeneration);
+-    return !!profile && profile.holds.length === 0 && profile.name === scope.profile
++    return !!profile && profile.name === scope.profile
+       && profile.revision === scope.currentRevision
+## 10 Skip the import contribution index in the pointer transaction
+file: worker/src/target-settlement.ts
+clean blob: b4bea31b07d5cc95159e22312b23df49eafcddc8
+mutated blob: 3cc0543c4877dfb26cef439182276eb38545254d
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'holds the old pointer'
+red test: holds the old pointer if contributor indexing fails in the commit transaction
+assertion: worker/test/target-approvals.test.ts:259:25 expect(await apply()).toEqual({ status: 503 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 503 }
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index b4bea31b07d5cc95159e22312b23df49eafcddc8..3cc0543c4877dfb26cef439182276eb38545254d 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -179,3 +179,3 @@
+           // The pointer is also the durable committed outcome of this operation.
+-          this.access.recordCommit?.(scope, binding);
++          void binding;
+           this.store.put(current + profile, pair);
+## 11 Discard committed contributor links before deletion acceptance
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: 9e24c316166710bc5e8c921a1ef2d6bc11e190e9
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retains committed contributor links'
+red test: retains committed contributor links after retirement and removes them on deletion
+assertion: worker/test/target-approvals.test.ts:204:69 expect(await fresh.authority.resume(contributor.actorGeneration)).toBe(false);
+AssertionError: expected true to be false // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..9e24c316166710bc5e8c921a1ef2d6bc11e190e9 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -61,3 +61,3 @@
+   for (const link of store.list<Link>(links)) {
+-    if (!link.accounts.includes(actor)) continue;
++    if (true) continue;
+     affected.add(link.profileGeneration);
+## 12 Invalidate all other profiles sharing the same reviewed version
+file: worker/src/target-approvals.ts
+clean blob: 449ceec32390cfc75fe46a5b2d68cc482f2720ac
+mutated blob: f5b3d36a5933a20d4049171ce026f7c443e19c7b
+test blob: 7304460295eddbd2785f3ea32dfde4e5e3fc2b6d (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'preserves another live destination'
+red test: preserves another live destination while enforcing immutable version metadata
+assertion: worker/test/target-approvals.test.ts:320:66 expect((await second.apply(imports.bootstrap, acting)).status).toBe(200);
+AssertionError: expected 403 to be 200 // Object.is equality
+red: exit 1, 1 failed, 22 unselected
+green after restore: exit 0, 1 passed, 22 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index 449ceec32390cfc75fe46a5b2d68cc482f2720ac..f5b3d36a5933a20d4049171ce026f7c443e19c7b 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -82,3 +82,3 @@
+   for (const version of removed) {
+-    if (!surviving.has(version)) store.put(withdrawn + version, true);
++    store.put(withdrawn + version, true);
+   }
