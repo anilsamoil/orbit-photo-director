@@ -166,7 +166,8 @@ function paintHazardCaption(): void {
   const node = document.getElementById('launch-hazard-caption');
   if (!node) return;
   if (node.textContent !== HAZARD_LABEL) node.textContent = HAZARD_LABEL;
-  node.hidden = !(getMapLaunchMode() && state.hazardFeatures.length > 0);
+  const hidden = !(getMapLaunchMode() && state.hazardFeatures.length > 0);
+  if (node.hidden !== hidden) node.hidden = hidden;
 }
 
 function paintAscentCaption(pin: TierLaunch | null): void {

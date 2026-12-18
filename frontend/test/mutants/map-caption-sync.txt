@@ -1,0 +1,57 @@
+Map corner lift. Use the frozen frontend dependencies, local Playwright
+WebKit and installed Chrome. From the repository root apply one patch
+at a time with git apply. Include the diff through the line before the
+next ## heading or EOF. Reverse with git apply -R before each green run.
+The exact absolute sync counts below are from this run. The second
+mutation adds one extra sync to each browser's own baseline.
+
+## 1 Rewrite the unchanged launch hazard visibility on every map tick
+file: frontend/src/map/features/launch-corridor/index.ts
+clean blob: d693c1c574a4e6970f0bafd930872fb89907682b
+mutated blob: 78ed3ad0abbf7a0f10c5efec9944c95c65d964af
+test blob: 584ca60c68b2dad4a35e8124526a626ee8bf9b10 (frontend/test/map-corner-lift.test.ts)
+command: cd frontend && bun run test test/map-corner-lift.test.ts --maxWorkers=1 --minWorkers=1 -t 'fully scrolled Layers dock|follows a replacement footer'
+red test: map corner lift WebKit > keeps a fully scrolled Layers dock and a coordinate picker click through sync ticks at 1280x800
+red test: map corner lift Chrome > keeps a fully scrolled Layers dock and a coordinate picker click through sync ticks at 1280x800
+assertion: frontend/test/map-corner-lift.test.ts:652:28 expect(after.writes).toBe(0);
+WebKit failure: expected 2 to be +0 // Object.is equality
+Chrome failure: expected 2 to be +0 // Object.is equality
+red: exit 1, 2 failed, 2 passed, 30 skipped
+green after restore: exit 0, 4 passed, 0 failed, 30 skipped
+
+diff --git a/frontend/src/map/features/launch-corridor/index.ts b/frontend/src/map/features/launch-corridor/index.ts
+index d693c1c574a4e6970f0bafd930872fb89907682b..78ed3ad0abbf7a0f10c5efec9944c95c65d964af 100644
+--- a/frontend/src/map/features/launch-corridor/index.ts
++++ b/frontend/src/map/features/launch-corridor/index.ts
+@@ -168,4 +168,3 @@
+   if (node.textContent !== HAZARD_LABEL) node.textContent = HAZARD_LABEL;
+-  const hidden = !(getMapLaunchMode() && state.hazardFeatures.length > 0);
+-  if (node.hidden !== hidden) node.hidden = hidden;
++  node.hidden = !(getMapLaunchMode() && state.hazardFeatures.length > 0);
+ }
+## 2 Keep watching and accepting style changes from the detached footer
+file: frontend/src/map-chrome.ts
+clean blob: e537416dcfce448b4ac7984f304460e350b8bc27
+mutated blob: f40e41ed254608f57dac6bb208e50dea94d619bb
+test blob: 584ca60c68b2dad4a35e8124526a626ee8bf9b10 (frontend/test/map-corner-lift.test.ts)
+command: cd frontend && bun run test test/map-corner-lift.test.ts --maxWorkers=1 --minWorkers=1 -t 'follows a replacement footer and ignores the detached one'
+red test: map corner lift WebKit > follows a replacement footer and ignores the detached one
+red test: map corner lift Chrome > follows a replacement footer and ignores the detached one
+assertion: frontend/test/map-corner-lift.test.ts:740:24 expect(detached).toBe(scheduled);
+WebKit failure: expected 15 to be 14 // Object.is equality
+Chrome failure: expected 17 to be 16 // Object.is equality
+red: exit 1, 2 failed, 0 passed, 32 skipped
+green after restore: exit 0, 2 passed, 0 failed, 32 skipped
+
+diff --git a/frontend/src/map-chrome.ts b/frontend/src/map-chrome.ts
+index e537416dcfce448b4ac7984f304460e350b8bc27..f40e41ed254608f57dac6bb208e50dea94d619bb 100644
+--- a/frontend/src/map-chrome.ts
++++ b/frontend/src/map-chrome.ts
+@@ -515,3 +515,2 @@
+       if (!(record.target instanceof HTMLElement) || record.target.id !== 'status-banner') continue;
+-      if (!record.target.isConnected || record.target !== watchedFooter) continue;
+       syncNow();
+@@ -523,3 +522,2 @@
+     footerContent.disconnect();
+-    footerStyle.disconnect();
+     footerContent.observe(node, { childList: true, subtree: true, characterData: true });
