@@ -330,3 +330,382 @@ it('does not confirm a review if a newer pair commits during registration sync',
   };
   expect(await imports.register(review().id)).toBe(false);
 });
+
+function pauseOnce(bucket: Bucket, step: string, starts: number) {
+  let announce!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { announce = resolve; });
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  bucket.before = async action => {
+    if (action !== step || bucket.starts.length !== starts) return;
+    bucket.before = async () => {};
+    announce();
+    await waiting;
+  };
+  return { entered, release };
+}
+
+it('owner deletion retires every owned generation without closing an unrelated live write', async () => {
+  const { authority, owner, store, bucket, seedOther, unrelated, imports, review, service, scope } = await fixture();
+  const second = { ...owner, profileGeneration: 'second', currentRevision: authority.register('second', 'owner', 'demo') };
+  const seed = new TargetSettlement(store, bucket, { admitted: (_, mode) => mode === 'seed', approved: () => true });
+  expect((await seed.seed(second, { targets: [], removed: { ids: [], updatedAt: stamp } }, crypto.randomUUID())).status)
+    .toBe(200);
+  const owned = [...bucket.files.keys()];
+  expect(owned).toHaveLength(4);
+  expect((await seedOther()).status).toBe(200);
+  const other = { ...unrelated, actorGeneration: scope.actorGeneration };
+  const write = review(false, { profileGeneration: other.profileGeneration, dataRevision: other.currentRevision });
+  expect(await imports.register(write.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'putPart', 7);
+  const active = write.apply(service, other);
+  await gate.entered;
+  try {
+    expect(await authority.acceptDeletion(owner)).toBe(true);
+    expect(store.list('targets:current:')).toHaveLength(1);
+    expect(store.list('targets:retired:')).toHaveLength(2);
+    expect(owned.every(key => bucket.files.has(key))).toBe(true);
+    expect(await service.read(owner)).toEqual({ status: 403 });
+    expect(await authority.resume(owner.actorGeneration)).toBe(true);
+    expect(owned.some(key => bucket.files.has(key))).toBe(false);
+    expect(store.list('targets:retired:')).toEqual([]);
+    expect(bucket.uploads.size).toBe(1);
+    expect(await service.read(other)).toMatchObject({ status: 200, etag: '"1"' });
+  } finally {
+    gate.release();
+  }
+  expect(await active).toMatchObject({ status: 200, etag: '"2"' });
+  expect(bucket.files.size).toBe(2);
+});
+
+it('overlapping owner and contributor deletions wait for the last pinned superseded pair', async () => {
+  const { authority, owner, bucket, store, contributor, imports, review, service, scope, access } = await fixture();
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  const pinned = new Map(bucket.files);
+  const gate = pauseOnce(bucket, 'read', 2);
+  const read = service.read(scope);
+  await gate.entered;
+  try {
+    expect((await write.apply()).status).toBe(200);
+    expect(bucket.files.size).toBe(4);
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    expect(await authority.acceptDeletion({ ...owner, currentRevision: authority.revision(owner.profileGeneration)! }))
+      .toBe(true);
+    access.clean = true;
+    expect(await authority.resume('owner')).toBe(false);
+    expect(await authority.resume('author')).toBe(false);
+    expect(authority.pending().sort()).toEqual(['author', 'owner']);
+    expect(bucket.files).toEqual(pinned);
+    expect(store.list('targets:retired:')).toHaveLength(1);
+  } finally {
+    gate.release();
+  }
+  expect(await read).toEqual({ status: 403 });
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+  expect(store.list('targets:')).toEqual([]);
+});
+
+it('owner deletion fences a delayed second part and cannot settle an unresolved upload', async () => {
+  const { authority, imports, review, store, bucket, owner } = await fixture();
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'putPart', 4);
+  const active = write.apply();
+  await gate.entered;
+  bucket.before = async step => { if (step === 'abort') throw new Error('unconfirmed'); };
+  try {
+    expect(bucket.files.size).toBe(3);
+    expect(bucket.starts).toHaveLength(4);
+    // The fixture clears its call log after seeding. Only the first staged
+    // document can reach completion before the second part is released.
+    expect(bucket.calls.filter(step => step === 'complete')).toEqual(['complete']);
+    expect(await authority.acceptDeletion(owner)).toBe(true);
+    expect(store.get('targets:current:p-owner')).toBeUndefined();
+    expect(store.get('targets:pending:p-owner')).toMatchObject({ closing: true });
+    expect(await authority.resume('owner')).toBe(false);
+    expect(bucket.uploads.size).toBe(1);
+  } finally {
+    gate.release();
+  }
+  expect(await active).toEqual({ status: 503 });
+  expect(bucket.calls.filter(step => step === 'complete')).toEqual(['complete']);
+  expect(authority.pending()).toEqual(['owner']);
+  bucket.before = async () => {};
+  expect(await authority.resume('owner')).toBe(true);
+  expect(bucket.files.size + bucket.uploads.size).toBe(0);
+  expect(store.list('targets:')).toEqual([]);
+});
+
+it('rolls back the owner pointer and retirement if accepting deletion fails', async () => {
+  const { owner, store, authority, service } = await fixture();
+  const before = new Map(store.rows);
+  const put = store.put.bind(store);
+  store.put = (key, value) => {
+    put(key, value);
+    if (key === 'monthly:authority:job:owner') throw new Error('interrupted');
+  };
+  await expect(authority.acceptDeletion(owner)).rejects.toThrow('interrupted');
+  expect(store.rows).toEqual(before);
+  expect(await service.read(owner)).toMatchObject({ status: 200, etag: '"1"' });
+});
+
+it.each([true, false])('keeps the author and editor behind an owner-first purge (withdrawn %s)', async withdrawn => {
+  const { authority, imports, review, bucket, store, owner, contributor, editor, unrelated } = await fixture();
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  expect((await write.apply()).status).toBe(200);
+  if (withdrawn) await imports.retire(write.proof.sourceVersion);
+  expect(await authority.acceptDeletion(owner)).toBe(true);
+  expect(store.list('target-import:live:')).toEqual([]);
+  expect(store.list('target-import:link:')).toEqual([]);
+  bucket.before = async step => { if (step === 'remove') throw new Error('unconfirmed'); };
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  expect(await authority.acceptDeletion(editor)).toBe(true);
+  expect(await authority.acceptDeletion(unrelated)).toBe(true);
+  expect(await authority.resume('other')).toBe(true);
+  expect(await authority.resume('author')).toBe(false);
+  expect(await authority.resume('editor')).toBe(false);
+  expect(await authority.resume('owner')).toBe(false);
+  expect(authority.pending().sort()).toEqual(['author', 'editor', 'owner']);
+  expect(bucket.files.size).toBe(2);
+  bucket.before = async () => {};
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+  expect(store.list('targets:')).toEqual([]);
+});
+
+it('retains withdrawn pending-only dependencies while the second part cannot be aborted', async () => {
+  const { authority, imports, review, bucket, store, owner, contributor, editor } = await fixture();
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'putPart', 4);
+  const active = write.apply();
+  await gate.entered;
+  bucket.before = async step => { if (step === 'abort') throw new Error('unknown'); };
+  try {
+    await imports.retire(write.proof.sourceVersion);
+    expect(await authority.acceptDeletion(owner)).toBe(true);
+    expect(await authority.resume('owner')).toBe(false);
+    expect(store.list('targets:retired:')).toEqual([]);
+    expect(store.list('targets:pending:')).toHaveLength(1);
+    expect(bucket.files.size).toBe(1);
+    expect(await authority.acceptDeletion(editor)).toBe(true);
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    expect(await authority.resume('editor')).toBe(false);
+    expect(await authority.resume('author')).toBe(false);
+  } finally {
+    gate.release();
+  }
+  expect(await active).toEqual({ status: 503 });
+  expect(bucket.calls.filter(step => step === 'complete')).toEqual(['complete']);
+  expect(authority.pending().sort()).toEqual(['author', 'editor', 'owner']);
+  bucket.before = async () => {};
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(store.list('targets:')).toEqual([]);
+  expect(bucket.files.size + bucket.uploads.size).toBe(0);
+});
+
+it('joins only still-pinned contributors after the owner already purged a newer pair', async () => {
+  const { authority, imports, service, scope, review, bucket, owner, contributor, unrelated } = await fixture();
+  const first = review();
+  expect(await imports.register(first.id)).toBe(true);
+  expect((await first.apply()).status).toBe(200);
+  await imports.retire(first.proof.sourceVersion);
+  const old = new Map(bucket.files);
+  const gate = pauseOnce(bucket, 'read', 4);
+  const read = service.read(scope);
+  await gate.entered;
+  try {
+    const next = review(false, { revision: 2, contributors: ['other'] });
+    expect(await imports.register(next.id)).toBe(true);
+    const body = new TextEncoder().encode(JSON.stringify({
+      dataRevision: scope.currentRevision, profileGeneration: scope.profileGeneration,
+      replacement: { targets: [record], removedCuratedIds: ['ridge'], removedCuratedUpdatedAt: stamp },
+      sourceApproval: next.id, sourceSHA256: next.proof.sourceSHA256,
+    }));
+    expect((await service.replacePair(scope, origin, '"2"', body)).status).toBe(200);
+    expect(bucket.files.size).toBe(4);
+    expect(await authority.acceptDeletion(owner)).toBe(true);
+    expect(await authority.resume('owner')).toBe(false);
+    expect(bucket.files).toEqual(old);
+    expect(await authority.acceptDeletion(unrelated)).toBe(true);
+    expect(await authority.resume('other')).toBe(true);
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    expect(await authority.resume('author')).toBe(false);
+  } finally {
+    gate.release();
+  }
+  expect(await read).toEqual({ status: 403 });
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+});
+
+type AccountFixture = Awaited<ReturnType<typeof fixture>>;
+
+// A different editor and source replace the pair after the first reviewed import.
+async function replaceRows(f: AccountFixture, revision: number, targets: typeof record[], ids?: string[]) {
+  const replacement = ids ? { targets, removedCuratedIds: ids, removedCuratedUpdatedAt: '2026-12-17T10:00:00Z' }
+    : { targets };
+  const sourceApproval = crypto.randomUUID(), sourceSHA256 = hash(JSON.stringify(replacement));
+  const { profile, profileGeneration, currentRevision: dataRevision, actorGeneration } = f.owner;
+  const body = JSON.stringify({ dataRevision, profileGeneration, replacement, sourceApproval, sourceSHA256 });
+  f.producer.set(sourceApproval, {
+    actorGeneration, profile, profileGeneration, dataRevision, revision, origin,
+    sourceApproval, sourceSHA256, sourceVersion: crypto.randomUUID(), payloadSHA256: hash(body),
+    provenance: crypto.randomUUID(), contributors: [f.unrelated.actorGeneration],
+  });
+  expect(await f.imports.register(sourceApproval)).toBe(true);
+  const args = [f.owner, origin, '"' + revision + '"', new TextEncoder().encode(body)] as const;
+  return ids ? f.service.replacePair(...args) : f.service.replace(...args);
+}
+
+const secondRow = { ...record, id: 'personal:demo:two', name: 'Valley', lat: 56, lon: 3 };
+
+it.each(['machine hide', 'browser hide', 'target', 'edited target', 'unrelated'])
+('tracks only retained rows through replacements after pruning the original pair (%s)', async mode => {
+  const f = await fixture();
+  const { authority, owner, imports, review, store, bucket, contributor, editor } = f;
+  const first = review();
+  expect(await imports.register(first.id)).toBe(true);
+  expect((await first.apply()).status).toBe(200);
+  await imports.retire(first.proof.sourceVersion);
+
+  if (mode === 'machine hide') {
+    expect(await replaceRows(f, 2, [secondRow])).toMatchObject({ status: 200, body: {
+      targets: [secondRow], removedCuratedIds: ['ridge'],
+    } });
+  } else if (mode === 'browser hide') {
+    expect((await replaceRows(f, 2, [secondRow], ['bay', 'ridge'])).status).toBe(200);
+    expect((await replaceRows(f, 3, [], ['ridge'])).status).toBe(200);
+  } else {
+    expect((await replaceRows(f, 2, [secondRow, record], ['bay'])).status).toBe(200);
+    const next = mode === 'edited target' ? { ...record, priority: 2 } : record;
+    expect((await replaceRows(f, 3, [next, secondRow])).status).toBe(200);
+    const last = mode === 'unrelated' ? secondRow : next;
+    expect(await replaceRows(f, 4, [last])).toMatchObject({ status: 200, body: {
+      targets: [last], removedCuratedIds: ['bay'],
+    } });
+  }
+  expect(store.list('targets:retired:')).toEqual([]);
+  expect(bucket.files.size).toBe(2);
+  const metadata = JSON.stringify(store.list('targets:'));
+  for (const value of [record.id, record.name, secondRow.id, secondRow.name, 'ridge', 'bay', stamp]) {
+    expect(metadata).not.toContain(value);
+  }
+  expect(await authority.acceptDeletion(owner)).toBe(true);
+  bucket.before = async step => { if (step === 'remove') throw new Error('unconfirmed'); };
+  expect(await authority.resume('owner')).toBe(false);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  expect(await authority.acceptDeletion(editor)).toBe(true);
+  const fresh = f.restart().authority;
+  expect(await fresh.resume('author')).toBe(mode === 'unrelated');
+  expect(await fresh.resume('editor')).toBe(mode === 'unrelated');
+  expect(bucket.files.size).toBe(2);
+  bucket.before = async () => {};
+  expect((await fresh.recover()).pending).toEqual([]);
+  expect(store.list('targets:')).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+});
+
+it('rejects a raced base without attaching the losing author or editor to the winning pair', async () => {
+  const f = await fixture();
+  const { authority, owner, imports, review, bucket, contributor, editor } = f;
+  const first = review();
+  expect(await imports.register(first.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'read', 2);
+  const losing = first.apply();
+  await gate.entered;
+  try {
+    expect((await replaceRows(f, 1, [secondRow], ['bay'])).status).toBe(200);
+  } finally {
+    gate.release();
+  }
+  expect(await losing).toEqual({ status: 412 });
+  expect(bucket.files.size).toBe(2);
+  expect(await authority.acceptDeletion(owner)).toBe(true);
+  bucket.before = async step => { if (step === 'remove') throw new Error('unconfirmed'); };
+  expect(await authority.resume('owner')).toBe(false);
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  expect(await authority.acceptDeletion(editor)).toBe(true);
+  expect(await authority.resume('author')).toBe(true);
+  expect(await authority.resume('editor')).toBe(true);
+});
+
+it('holds a withdrawn pending-only contributor before and after owner deletion despite a clean hook', async () => {
+  const { authority, imports, review, bucket, store, owner, contributor, access } = await fixture();
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'putPart', 4);
+  const active = write.apply();
+  await gate.entered;
+  bucket.before = async step => { if (step === 'abort') throw new Error('unknown'); };
+  try {
+    await imports.retire(write.proof.sourceVersion);
+    access.clean = true;
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    const currentRevision = authority.revision(owner.profileGeneration)!;
+    expect(currentRevision).not.toBe(owner.currentRevision);
+    expect(await authority.resume('author')).toBe(false);
+    expect(await authority.acceptDeletion({ ...owner, currentRevision })).toBe(true);
+    expect(await authority.resume('owner')).toBe(false);
+    expect(store.list('targets:retired:')).toEqual([]);
+    expect(store.list('targets:pending:')).toHaveLength(1);
+    expect(bucket.files.size).toBe(1);
+    expect(await authority.resume('author')).toBe(false);
+  } finally {
+    gate.release();
+  }
+  expect(await active).toEqual({ status: 503 });
+  expect(authority.pending().sort()).toEqual(['author', 'owner']);
+  bucket.before = async () => {};
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(store.list('targets:')).toEqual([]);
+  expect(bucket.files.size + bucket.uploads.size).toBe(0);
+});
+
+it('retries an unresolved shared upload without removing the surviving committed pair', async () => {
+  const { authority, imports, review, bucket, store, owner, contributor, access } = await fixture();
+  const before = new Map(bucket.files);
+  const write = review();
+  expect(await imports.register(write.id)).toBe(true);
+  const gate = pauseOnce(bucket, 'putPart', 4);
+  const active = write.apply();
+  await gate.entered;
+  bucket.before = async step => { if (step === 'abort') throw new Error('unknown'); };
+  try {
+    await imports.retire(write.proof.sourceVersion);
+    access.clean = true;
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+  } finally {
+    gate.release();
+  }
+  expect(await active).toEqual({ status: 503 });
+  expect(await authority.resume('author')).toBe(false);
+  expect(store.list('targets:pending:')).toHaveLength(1);
+  expect(bucket.uploads.size).toBe(1);
+  bucket.before = async () => {};
+  expect(await authority.resume('author')).toBe(true);
+  expect(store.list('targets:pending:')).toEqual([]);
+  expect(bucket.uploads.size).toBe(0);
+  expect(bucket.files).toEqual(before);
+  expect(authority.revision(owner.profileGeneration)).not.toBe(owner.currentRevision);
+});
+
+it('keeps a surviving current pair on hold while it still contains the deleted author’s hide', async () => {
+  const f = await fixture();
+  const { authority, owner, imports, review, bucket, contributor, access } = f;
+  const first = review();
+  expect(await imports.register(first.id)).toBe(true);
+  expect((await first.apply()).status).toBe(200);
+  expect((await replaceRows(f, 2, [secondRow])).status).toBe(200);
+  const before = new Map(bucket.files);
+  access.clean = true;
+  expect(await authority.acceptDeletion(contributor)).toBe(true);
+  expect(await authority.resume('author')).toBe(false);
+  expect(bucket.files).toEqual(before);
+  const currentRevision = authority.revision(owner.profileGeneration)!;
+  expect(await authority.acceptDeletion({ ...owner, currentRevision })).toBe(true);
+  expect((await authority.recover()).pending).toEqual([]);
+  expect(bucket.files.size).toBe(0);
+});

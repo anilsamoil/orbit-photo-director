@@ -5,6 +5,7 @@ import { isValidProfileName } from './shared';
 type Store = Pick<ReturnType<typeof monthlyStore>, 'get' | 'put' | 'list' | 'delete' | 'transactionSync' | 'sync'>;
 type Scope = Parameters<MonthlySettlement['submit']>[0];
 type Part = { key: string; upload?: string };
+type Attribution = { accounts: string[]; targets: number[]; removed: number[] };
 type Pair = {
   id: string;
   partition: string;
@@ -13,6 +14,8 @@ type Pair = {
   targets: Part;
   removed: Part;
   binding: Binding;
+  contributors?: readonly string[];
+  inherited?: Attribution[];
 };
 type Job = { pair: Pair; base: string | null; closing: boolean };
 type Result = { status: 400 | 403 | 404 | 409 | 412 | 428 | 503 }
@@ -24,6 +27,7 @@ type Result = { status: 400 | 403 | 404 | 409 | 412 | 428 | 503 }
 export interface TargetAccess {
   admitted(scope: Scope, mode: 'read' | 'seed' | 'replace'): boolean;
   approved(scope: Scope, binding: Binding): boolean;
+  contributors?(provenance: string): readonly string[] | undefined;
   recordCommit?(scope: Scope, binding: Binding): void;
 }
 
@@ -45,6 +49,83 @@ function valid(scope: Scope) {
 
 function result(pair: Pair, docs: Documents): Result {
   return { status: 200, revision: pair.revision, provenance: pair.binding.provenance, ...docs };
+}
+
+// Row IDs stay in memory. Group the positions in the new, verified pair by
+// origin. Rows with no entry were introduced by this pair's own review.
+function inherit(base: Pair, before: Documents, pair: Pair, after: Documents) {
+  const original = [base.scope.actorGeneration, ...base.contributors ?? []];
+  const targets = before.targets.map(() => original);
+  const removed = before.removed.ids.map(() => original);
+  for (const group of base.inherited ?? []) {
+    for (const index of group.targets) targets[index] = group.accounts;
+    for (const index of group.removed) removed[index] = group.accounts;
+  }
+  const groups = new Map<string, Attribution>();
+  function group(accounts: string[]) {
+    const key = JSON.stringify(accounts);
+    let entry = groups.get(key);
+    if (!entry) {
+      entry = { accounts, targets: [], removed: [] };
+      groups.set(key, entry);
+    }
+    return entry;
+  }
+
+  const rows = new Map(before.targets.map((row, i) => [row.id, i]));
+  after.targets.forEach((row, index) => {
+    const i = rows.get(row.id);
+    if (i === undefined) return;
+    const old = before.targets[i]!;
+    // An edit of the same target can still contain earlier contributors' data.
+    const unchanged = row.name === old.name && row.lat === old.lat && row.lon === old.lon
+      && row.priority === old.priority && row.createdAt === old.createdAt;
+    const accounts = unchanged ? targets[i]! :
+      [...new Set([...targets[i]!, pair.scope.actorGeneration, ...pair.contributors ?? []])];
+    group(accounts).targets.push(index);
+  });
+  const hides = new Map(before.removed.ids.map((id, i) => [id, i]));
+  after.removed.ids.forEach((id, index) => {
+    const i = hides.get(id);
+    if (i !== undefined) group(removed[i]!).removed.push(index);
+  });
+  if (groups.size) pair.inherited = [...groups.values()];
+}
+
+// Part of the owner's deletion transaction. Keep both object keys and all
+// upload IDs in their original ledgers until the writer can prove absence.
+export function retireTargetProfile(store: Store, generation: string) {
+  const pair = store.get<Pair>(current + generation);
+  if (pair) {
+    store.put(retired + pair.id, pair);
+    store.delete(current + generation);
+  }
+  const job = store.get<Job>(pending + generation);
+  if (job) store.put(pending + generation, { ...job, closing: true });
+}
+
+function involves(pair: Pair, actor: string) {
+  return pair.scope.actorGeneration === actor || pair.contributors?.includes(actor)
+    || pair.inherited?.some(group => group.accounts.includes(actor));
+}
+
+// A withdrawn approval or a retired profile can leave bytes in any ledger.
+export function outstandingTargetProfiles(store: Store, actor: string) {
+  const profiles = new Set<string>();
+  function consider(pair: Pair) {
+    if (involves(pair, actor)) profiles.add(pair.scope.profileGeneration);
+  }
+  for (const pair of store.list<Pair>(current)) consider(pair);
+  for (const pair of store.list<Pair>(retired)) consider(pair);
+  for (const job of store.list<Job>(pending)) consider(job.pair);
+  return profiles;
+}
+
+export function targetPairsRemain(store: Store, generations: ReadonlySet<string>) {
+  for (const generation of generations) {
+    if (store.get(current + generation) || store.get(pending + generation)) return true;
+  }
+  return generations.size > 0 && store.list<Pair>(retired).some(pair => generations.has(pair.scope.profileGeneration));
 }
 
 // One instance per Durable Object lifetime. In-flight readers pin their
@@ -123,6 +204,7 @@ export class TargetSettlement {
     const profile = scope.profileGeneration;
     const base = this.pointer(scope);
     if (this.store.get(pending + profile)) return { status: 409 };
+    let previous: Documents | undefined;
     let docs = structuredClone(value);
     if (mode === 'seed') {
       if (base) return { status: 409 };
@@ -133,6 +215,8 @@ export class TargetSettlement {
       if (typeof ifMatch !== 'string' || ifMatch.replace(/^[ \t]+|[ \t]+$/g, '') !== '"' + base.revision + '"') return { status: 412 };
       const pinned = await this.read(scope);
       if (pinned.status !== 200) return pinned;
+      if (pinned.revision !== base.revision || pinned.provenance !== base.binding.provenance) return { status: 412 };
+      previous = pinned;
       docs = { targets: pinned.targets, removed: pinned.removed, ...docs };
     }
     if (!documents(docs, scope.profile)) return { status: 400 };
@@ -160,6 +244,14 @@ export class TargetSettlement {
         return mode === 'seed' ? 409 : 412;
       }
       if (!allowed()) return 403;
+      // Bind the trusted contributor generations before either upload can start.
+      // The actor is already in scope. Retirement of the proof cannot unlink the pair.
+      if (this.access.contributors) {
+        const contributors = this.access.contributors(binding.provenance);
+        if (!contributors?.length) return 403;
+        pair.contributors = [...contributors];
+      }
+      if (live && previous) inherit(live, previous, pair, docs);
       this.store.put(slot, job);
     });
     if (error) return { status: error };
@@ -256,6 +348,19 @@ export class TargetSettlement {
     const key = retired + pair.id;
     if (this.readers.has(pair.id) || !this.store.get(key)) return;
     if (await this.purge(pair).catch(() => false)) this.store.delete(key);
+  }
+
+  // Live deletion must not close another profile's in-flight replacement.
+  async purgeDeleted(generations: ReadonlySet<string>, contributor?: string) {
+    for (const generation of generations) {
+      const job = this.store.get<Job>(pending + generation);
+      if (job && (contributor ? involves(job.pair, contributor) : job.closing)) await this.close(job);
+    }
+    for (const pair of this.store.list<Pair>(retired)) {
+      if (contributor && !involves(pair, contributor)) continue;
+      if (generations.has(pair.scope.profileGeneration)) await this.prune(pair);
+    }
+    await this.store.sync();
   }
 
   // Run on startup before accepting writes. A durable pending operation never
