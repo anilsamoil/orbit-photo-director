@@ -10,6 +10,7 @@ export type BaselineLayer = keyof typeof products;
 declare const __IOS_BASEMAP__: {
   templates: Record<BaselineLayer, string>;
   credit: string;
+  blueCredit: string;
 };
 
 export const mapProtocol = 'snap-map';

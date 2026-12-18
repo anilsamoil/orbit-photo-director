@@ -7,6 +7,21 @@ import { baselineMap, mapProtocol, type BaselineLayer } from '../../../host/ios-
 
 export { createOfflineIss } from './offline-iss';
 
+/** The Map tab stays mounted when Plan closes. Keep the local protocol
+ * registered for the signed-out shell's lifetime, across both views. */
+export function installOfflineTiles(host: HostPort) {
+  const lifetime = new AbortController();
+  addProtocol(mapProtocol, async ({ url }, { signal }) => {
+    const response = await host.request(url);
+    if (signal.aborted || lifetime.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    return { data: await response.arrayBuffer() };
+  });
+  return () => {
+    lifetime.abort();
+    removeProtocol(mapProtocol);
+  };
+}
+
 type Position = { lat: number; lon: number };
 export interface OfflineMap {
   position(point: Position | null): void;
@@ -96,11 +111,6 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap 
   });
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
-  addProtocol(mapProtocol, async ({ url }, { signal: cancelled }) => {
-    const response = await host.request(url);
-    if (cancelled.aborted || signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    return { data: await response.arrayBuffer() };
-  });
   function control(name: string, label: string, action: () => void) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -212,7 +222,6 @@ export function createOfflineMap(pane: HTMLElement, host: HostPort): OfflineMap 
       target.remove();
       marker.remove();
       map.remove();
-      removeProtocol(mapProtocol);
     },
   };
 }

@@ -1,4 +1,5 @@
 #if SNAP_OFFLINE && !HOST_PROOF
+import UIKit
 import XCTest
 
 final class OfflinePlannerTests: XCTestCase {
@@ -72,6 +73,28 @@ final class OfflineAtlasProbe: XCTestCase {
         XCTAssertTrue(text("Signed out").waitForExistence(timeout: 30))
         tap("ISS")
         checkEarth(81, "wide")
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        if tablet {
+            func checkPlan(_ level: String) {
+                XCTAssertTrue(text(level).waitForExistence(timeout: 30), level)
+                XCTAssertTrue(text("Loading Plan").waitForNonExistence(timeout: 30))
+                XCTAssertFalse(text("Plan unavailable").exists)
+                XCTAssertTrue(text("UTC").exists)
+                XCTAssertTrue(page.buttons["Zoom in Plan"].exists)
+            }
+            checkPlan("Zoom 4")
+            checkEarth(81, "plan")
+            for level in ["Zoom 5", "Zoom 6 · enlarged", "Zoom 7 · enlarged"] {
+                tap("Zoom in Plan")
+                checkPlan(level)
+            }
+            XCTAssertFalse(page.buttons["Zoom in Plan"].isEnabled)
+            checkEarth(81, "detail")
+            tap("Zoom out Plan")
+            checkPlan("Zoom 6 · enlarged")
+        } else {
+            XCTAssertFalse(page.buttons["Zoom in Plan"].exists)
+        }
         tap("Narrow ISS view")
         checkEarth(40, "medium")
         tap("Narrow ISS view")
@@ -85,6 +108,10 @@ final class OfflineAtlasProbe: XCTestCase {
         XCTAssertFalse(text("Some map data is unavailable").exists)
         tap("ISS")
         checkEarth(81, "reopened")
+        if tablet {
+            XCTAssertTrue(text("Zoom 4").waitForExistence(timeout: 30))
+            XCTAssertFalse(text("Plan unavailable").exists)
+        }
         tap("QUEUE")
         XCTAssertTrue(text("Next 90 minutes").waitForExistence(timeout: 30))
         XCTAssertEqual(app.state, .runningForeground)

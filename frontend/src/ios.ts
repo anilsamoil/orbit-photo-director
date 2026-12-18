@@ -84,6 +84,12 @@ async function boot() {
   const pane = document.createElement('section');
   pane.id = 'offline-map';
   pane.setAttribute('aria-label', 'Offline map');
+  let releaseTiles: (() => void) | undefined;
+  async function loadRenderer() {
+    const renderer = await import('virtual:opd-basemap');
+    if (!disposed) releaseTiles ??= renderer.installOfflineTiles(host);
+    return renderer;
+  }
   async function openMap() {
     if (map) {
       map.resize();
@@ -95,7 +101,7 @@ async function boot() {
     opening = true;
     pane.textContent = 'Loading offline map…';
     try {
-      const { createOfflineMap } = await import('virtual:opd-basemap');
+      const { createOfflineMap } = await loadRenderer();
       if (disposed || !view.classList.contains('view-basemap')) return;
       map = createOfflineMap(pane, host);
       map.target(selected);
@@ -116,7 +122,7 @@ async function boot() {
       iss = undefined;
     }
     try {
-      const renderer = await import('virtual:opd-basemap');
+      const renderer = await loadRenderer();
       if (disposed || !view.classList.contains('view-iss') || iss) return;
       iss = renderer.createOfflineIss(earth, host, orbit, labels, Date.now());
     } catch {
@@ -193,6 +199,7 @@ async function boot() {
     disposed = true;
     iss?.remove();
     map?.remove();
+    releaseTiles?.();
   });
 }
 
