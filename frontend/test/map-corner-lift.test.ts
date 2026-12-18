@@ -637,9 +637,11 @@ for (const engine of [
       await page.evaluate(() => {
         const writes: string[] = [];
         (window as unknown as { __styleWrites: string[] }).__styleWrites = writes;
-        new MutationObserver((records) => {
+        const observer = new MutationObserver((records) => {
           for (const record of records) writes.push(record.attributeName ?? '');
-        }).observe(document.body, { attributes: true, attributeFilter: ['style'] });
+        });
+        observer.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+        observer.observe(document.getElementById('launch-hazard-caption')!, { attributes: true, attributeFilter: ['hidden'] });
       });
       await waitForSyncTicks(page);
       const after = await page.evaluate(() => ({
@@ -713,17 +715,29 @@ for (const engine of [
         old.replaceWith(next);
         (window as unknown as { __oldFooter: HTMLElement }).__oldFooter = old;
       });
-      await page.evaluate(() => {
+      // The counter also records live map mutations. Sample each edit and its
+      // observer delivery in one task, before the next map tick can run.
+      const live = await page.evaluate(async () => {
+        const view = window as Window & { __opdCornerSyncs?: number };
+        const start = view.__opdCornerSyncs ?? 0;
         document.getElementById('status-banner')!.style.height = '180px';
+        await Promise.resolve();
+        await Promise.resolve();
+        return (view.__opdCornerSyncs ?? 0) - start;
       });
+      expect(live).toBe(1);
       const raised = await hideBox(page);
       expect(Number.parseFloat(raised.lift)).toBeGreaterThan(Number.parseFloat(before.lift));
-      const scheduled = await page.evaluate(() => (window as unknown as { __opdCornerSyncs?: number }).__opdCornerSyncs);
-      expect(scheduled).toBeGreaterThan(0);
-      await page.evaluate(() => {
-        (window as unknown as { __oldFooter: HTMLElement }).__oldFooter.style.height = '400px';
+      const { scheduled, detached } = await page.evaluate(async () => {
+        const view = window as unknown as { __opdCornerSyncs?: number; __oldFooter: HTMLElement };
+        const scheduled = view.__opdCornerSyncs;
+        view.__oldFooter.style.height = '400px';
+        await Promise.resolve();
+        await Promise.resolve();
+        return { scheduled, detached: view.__opdCornerSyncs };
       });
-      expect(await page.evaluate(() => (window as unknown as { __opdCornerSyncs?: number }).__opdCornerSyncs)).toBe(scheduled);
+      expect(scheduled).toBeGreaterThan(0);
+      expect(detached).toBe(scheduled);
       expect((await hideBox(page)).lift).toBe(raised.lift);
       const targets = await page.evaluate(() => (window as unknown as { __footerResizeTargets: () => { connected: boolean }[] }).__footerResizeTargets());
       expect(targets).toEqual([{ connected: true }]);
