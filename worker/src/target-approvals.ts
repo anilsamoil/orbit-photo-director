@@ -109,6 +109,7 @@ export class TargetApprovals {
           && proof.profileGeneration === scope.profileGeneration && proof.dataRevision === scope.currentRevision
           && proof.revision === binding.baseRevision;
       },
+      contributors: reference => this.byProvenance(reference)?.contributors,
       recordCommit: (scope, binding) => {
         const proof = this.byProvenance(binding.provenance);
         if (!proof) throw new Error('Missing committed source');
@@ -169,6 +170,18 @@ export class TargetApprovals {
       }
     });
     await this.store.sync();
+  }
+
+  purgeDeleted(generations: ReadonlySet<string>) {
+    for (const generation of generations) {
+      if (this.store.get('monthly:profile:' + generation) !== true) throw new Error('Profile is not retired');
+    }
+    return this.writer.purgeDeleted(generations);
+  }
+
+  purgeShared(generations: ReadonlySet<string>, contributor: string) {
+    if (this.store.get('monthly:actor:' + contributor) !== true) throw new Error('Contributor is not retired');
+    return this.writer.purgeDeleted(generations, contributor);
   }
 
   recover() { return this.writer.recover(); }

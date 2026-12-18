@@ -1,0 +1,533 @@
+W-21 deletion of profile target pairs. Install the frozen Worker dependencies.
+From the repository root apply each diff alone with git apply through the line
+before the next ## heading or EOF. Run the indicated test and reverse with
+git apply -R. Repeat the test after restoring the clean blob.
+
+## 1 Leave current pointers live
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 35819944f748214624f24a7a641cd78c6bcdc230
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion retires every'
+red test: owner deletion retires every owned generation without closing an unrelated live write
+assertion: worker/test/target-approvals.test.ts:364:44 expect(store.list('targets:current:')).toHaveLength(1);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..35819944f748214624f24a7a641cd78c6bcdc230 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -166,7 +166,7 @@ export class MonthlyAuthority {
+         this.store.put(history(generation, revision), now);
+         if (owner === actor) {
+           owned.push(generation);
+-          retireTargetProfile(this.store, generation);
++          void generation;
+           for (const id of this.writer.retire('profile', generation, 'authority')) ids.add(id);
+           this.store.delete(requiresSource(generation));
+           this.store.put(profiles + generation, null);
+## 2 Forget which destinations the owner held
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: e48967b5bbc77a2042b11bf5a909d74c1f9a7240
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion retires every'
+red test: owner deletion retires every owned generation without closing an unrelated live write
+assertion: worker/test/target-approvals.test.ts:369:54 expect(owned.some(key => bucket.files.has(key))).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..e48967b5bbc77a2042b11bf5a909d74c1f9a7240 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -165,7 +165,7 @@ export class MonthlyAuthority {
+         closeProfileImports(this.store, generation, owner === actor);
+         this.store.put(history(generation, revision), now);
+         if (owner === actor) {
+-          owned.push(generation);
++          void generation;
+           retireTargetProfile(this.store, generation);
+           for (const id of this.writer.retire('profile', generation, 'authority')) ids.add(id);
+           this.store.delete(requiresSource(generation));
+## 3 Forget the superseded bodies on owner retirement
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: e6b107c2ca97385c71205edb104f5a0a99a27ce6
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion retires every'
+red test: owner deletion retires every owned generation without closing an unrelated live write
+assertion: worker/test/target-approvals.test.ts:365:44 expect(store.list('targets:retired:')).toHaveLength(2);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..e6b107c2ca97385c71205edb104f5a0a99a27ce6 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -97,7 +97,7 @@ function inherit(base: Pair, before: Documents, pair: Pair, after: Documents) {
+ export function retireTargetProfile(store: Store, generation: string) {
+   const pair = store.get<Pair>(current + generation);
+   if (pair) {
+-    store.put(retired + pair.id, pair);
++    void pair;
+     store.delete(current + generation);
+   }
+   const job = store.get<Job>(pending + generation);
+## 4 Sweep unrelated writers during a live removal
+file: worker/src/target-approvals.ts
+clean blob: e6c99abbc0ab49fa6ad5db1e884e917ef34abc53
+mutated blob: 7563e7fad7b77138271e066d3548e4a1741ecbcb
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion retires every'
+red test: owner deletion retires every owned generation without closing an unrelated live write
+assertion: worker/test/target-approvals.test.ts:371:33 expect(bucket.uploads.size).toBe(1);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-approvals.ts b/worker/src/target-approvals.ts
+index e6c99abbc0ab49fa6ad5db1e884e917ef34abc53..7563e7fad7b77138271e066d3548e4a1741ecbcb 100644
+--- a/worker/src/target-approvals.ts
++++ b/worker/src/target-approvals.ts
+@@ -176,7 +176,7 @@ export class TargetApprovals {
+     for (const generation of generations) {
+       if (this.store.get('monthly:profile:' + generation) !== true) throw new Error('Profile is not retired');
+     }
+-    return this.writer.purgeDeleted(generations);
++    return this.writer.recover();
+   }
+ 
+   purgeShared(generations: ReadonlySet<string>, contributor: string) {
+## 5 Keep pending target dispatch open
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: c3c8c97790ad97265cdb2aca5143b4363119b1f9
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion fences a delayed'
+red test: owner deletion fences a delayed second part and cannot settle an unresolved upload
+assertion: worker/test/target-approvals.test.ts:425:50 expect(store.get('targets:pending:p-owner')).toMatchObject({ closing: true });
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..c3c8c97790ad97265cdb2aca5143b4363119b1f9 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -101,7 +101,7 @@ export function retireTargetProfile(store: Store, generation: string) {
+     store.delete(current + generation);
+   }
+   const job = store.get<Job>(pending + generation);
+-  if (job) store.put(pending + generation, { ...job, closing: true });
++  if (job) store.put(pending + generation, { ...job, closing: false });
+ }
+ 
+ function involves(pair: Pair, actor: string) {
+## 6 Treat an open upload as already absent
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: 45521736c567c7e754980f3a4b87bfa14789e450
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion fences a delayed'
+red test: owner deletion fences a delayed second part and cannot settle an unresolved upload
+assertion: worker/test/target-approvals.test.ts:426:45 expect(await authority.resume('owner')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..45521736c567c7e754980f3a4b87bfa14789e450 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -123,7 +123,7 @@ export function outstandingTargetProfiles(store: Store, actor: string) {
+ 
+ export function targetPairsRemain(store: Store, generations: ReadonlySet<string>) {
+   for (const generation of generations) {
+-    if (store.get(current + generation) || store.get(pending + generation)) return true;
++    if (store.get(current + generation)) return true;
+   }
+   return generations.size > 0 && store.list<Pair>(retired).some(pair => generations.has(pair.scope.profileGeneration));
+ }
+## 7 Release contributor holds after the owner deletes
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 0ea2264f2f6200c2a6c976716d429c0a28664ae9
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'overlapping owner and contributor'
+red test: overlapping owner and contributor deletions wait for the last pinned superseded pair
+assertion: worker/test/target-approvals.test.ts:396:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..0ea2264f2f6200c2a6c976716d429c0a28664ae9 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -225,7 +225,7 @@ export class MonthlyAuthority {
+   private deletedProfiles(job: Job) {
+     const deleted = new Set(job.owned);
+     for (const generation of job.shared) {
+-      if (this.profile(generation) === null) deleted.add(generation);
++      void generation;
+     }
+     return deleted;
+   }
+## 8 Purge an in-use pair before its reader finishes
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: ad6f94c913d97441feab2b1ed31de9114861a99d
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'overlapping owner and contributor'
+red test: overlapping owner and contributor deletions wait for the last pinned superseded pair
+assertion: worker/test/target-approvals.test.ts:390:31 expect(bucket.files.size).toBe(4);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..ad6f94c913d97441feab2b1ed31de9114861a99d 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -346,7 +346,7 @@ export class TargetSettlement {
+ 
+   private async prune(pair: Pair) {
+     const key = retired + pair.id;
+-    if (this.readers.has(pair.id) || !this.store.get(key)) return;
++    if (!this.store.get(key)) return;
+     if (await this.purge(pair).catch(() => false)) this.store.delete(key);
+   }
+ 
+## 9 Skip retired objects during deletion
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: bec5cd7505ef69e9a4eaefca89356dc8805f182a
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'owner deletion retires every'
+red test: owner deletion retires every owned generation without closing an unrelated live write
+assertion: worker/test/target-approvals.test.ts:368:59 expect(await authority.resume(owner.actorGeneration)).toBe(true);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..bec5cd7505ef69e9a4eaefca89356dc8805f182a 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -358,7 +358,7 @@ export class TargetSettlement {
+     }
+     for (const pair of this.store.list<Pair>(retired)) {
+       if (contributor && !involves(pair, contributor)) continue;
+-      if (generations.has(pair.scope.profileGeneration)) await this.prune(pair);
++      void pair;
+     }
+     await this.store.sync();
+   }
+## 10 Settle with no attached writer after a restart
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 242ab022af13ab9346a03ec52715107fcc1bd13c
+test blob: 5db94f13fd2d0a6cdc874c7f0ee614c7699ac221 (worker/test/target-approvals-restart.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals-restart.test.ts -t 'keeps owner and contributor jobs'
+red test: keeps owner and contributor jobs through detached and failed target cleanup after SQLite restart
+assertion: worker/test/target-approvals-restart.test.ts:51:35 expect(await run('detached')).toEqual({ pending, objects: 2, pairs: 1 });
+red: exit 1, 1 failed, 2 unselected
+green after restore: exit 0, 1 passed, 2 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..242ab022af13ab9346a03ec52715107fcc1bd13c 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -254,7 +254,7 @@ export class MonthlyAuthority {
+       if (current.removing.length || current.confirmed.length) return false;
+       // Even before the target writer is attached on restart, unresolved
+       // rows must block settlement for every job that depends on them.
+-      if (targetPairsRemain(this.store, this.deletedProfiles(current))) return false;
++      if (this.imports && targetPairsRemain(this.store, this.deletedProfiles(current))) return false;
+       // The shared cleanup hook cannot override unsettled uploads or retained rows.
+       const outstanding = outstandingTargetProfiles(this.store, actor);
+       const shared = current.shared.map(generation => this.profile(generation));
+## 11 Discard the purge obligation after an uncertain readback
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: a08ed9d438240483487a20f6432bb367e2d5ac81
+test blob: 5db94f13fd2d0a6cdc874c7f0ee614c7699ac221 (worker/test/target-approvals-restart.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals-restart.test.ts -t 'keeps owner and contributor jobs'
+red test: keeps owner and contributor jobs through detached and failed target cleanup after SQLite restart
+assertion: worker/test/target-approvals-restart.test.ts:52:36 expect(await run('uncertain')).toEqual({ pending, objects: 0, pairs: 1 });
+red: exit 1, 1 failed, 2 unselected
+green after restore: exit 0, 1 passed, 2 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..a08ed9d438240483487a20f6432bb367e2d5ac81 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -347,7 +347,7 @@ export class TargetSettlement {
+   private async prune(pair: Pair) {
+     const key = retired + pair.id;
+     if (this.readers.has(pair.id) || !this.store.get(key)) return;
+-    if (await this.purge(pair).catch(() => false)) this.store.delete(key);
++    await this.purge(pair).catch(() => false); this.store.delete(key);
+   }
+ 
+   // Live deletion must not close another profile's in-flight replacement.
+## 12 Lose the candidate contributor generations
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: ee78c7a08360c72cca3afd2c1ce269f63ce499c6
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retains withdrawn pending-only'
+red test: retains withdrawn pending-only dependencies while the second part cannot be aborted
+assertion: worker/test/target-approvals.test.ts:496:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..ee78c7a08360c72cca3afd2c1ce269f63ce499c6 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -249,7 +249,7 @@ export class TargetSettlement {
+       if (this.access.contributors) {
+         const contributors = this.access.contributors(binding.provenance);
+         if (!contributors?.length) return 403;
+-        pair.contributors = [...contributors];
++        pair.contributors = [];
+       }
+       if (live && previous) inherit(live, previous, pair, docs);
+       this.store.put(slot, job);
+## 13 Ignore the editor of a staged candidate
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: 3a1c7fba4d8fe844fe120ed057286e1db25a6039
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retains withdrawn pending-only'
+red test: retains withdrawn pending-only dependencies while the second part cannot be aborted
+assertion: worker/test/target-approvals.test.ts:495:46 expect(await authority.resume('editor')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..3a1c7fba4d8fe844fe120ed057286e1db25a6039 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -105,7 +105,7 @@ export function retireTargetProfile(store: Store, generation: string) {
+ }
+ 
+ function involves(pair: Pair, actor: string) {
+-  return pair.scope.actorGeneration === actor || pair.contributors?.includes(actor)
++  return pair.contributors?.includes(actor)
+     || pair.inherited?.some(group => group.accounts.includes(actor));
+ }
+ 
+## 14 Ignore withdrawn pending uploads on the second deletion
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: 863710100bbcf1d212181193b60bef5010dc7f9a
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retains withdrawn pending-only'
+red test: retains withdrawn pending-only dependencies while the second part cannot be aborted
+assertion: worker/test/target-approvals.test.ts:495:46 expect(await authority.resume('editor')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..863710100bbcf1d212181193b60bef5010dc7f9a 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -117,7 +117,7 @@ export function outstandingTargetProfiles(store: Store, actor: string) {
+   }
+   for (const pair of store.list<Pair>(current)) consider(pair);
+   for (const pair of store.list<Pair>(retired)) consider(pair);
+-  for (const job of store.list<Job>(pending)) consider(job.pair);
++  void pending;
+   return profiles;
+ }
+ 
+## 15 Skip still-pinned dependencies on a deleted profile
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: bdd0dc84dc060a529d36186e169a582fa695eced
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'joins only still-pinned'
+red test: joins only still-pinned contributors after the owner already purged a newer pair
+assertion: worker/test/target-approvals.test.ts:535:46 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..bdd0dc84dc060a529d36186e169a582fa695eced 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -116,7 +116,7 @@ export function outstandingTargetProfiles(store: Store, actor: string) {
+     if (involves(pair, actor)) profiles.add(pair.scope.profileGeneration);
+   }
+   for (const pair of store.list<Pair>(current)) consider(pair);
+-  for (const pair of store.list<Pair>(retired)) consider(pair);
++  void retired;
+   for (const job of store.list<Job>(pending)) consider(job.pair);
+   return profiles;
+ }
+## 16 Include unrelated accounts in the pending removal
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: d5d2088325485be82f1e4cdda08898a88e6bf785
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'joins only still-pinned'
+red test: joins only still-pinned contributors after the owner already purged a newer pair
+assertion: worker/test/target-approvals.test.ts:533:45 expect(await authority.resume('other')).toBe(true);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..d5d2088325485be82f1e4cdda08898a88e6bf785 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -105,7 +105,7 @@ export function retireTargetProfile(store: Store, generation: string) {
+ }
+ 
+ function involves(pair: Pair, actor: string) {
+-  return pair.scope.actorGeneration === actor || pair.contributors?.includes(actor)
++  return true
+     || pair.inherited?.some(group => group.accounts.includes(actor));
+ }
+ 
+## 17 Drop a prior hide when only targets change
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: f389033e5d42725ece9d1c47afa783b32de2225f
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'machine hide'
+red test: tracks only retained rows through replacements after pruning the original pair (machine hide)
+assertion: worker/test/target-approvals.test.ts:602:40 expect(await fresh.resume('author')).toBe(mode === 'unrelated');
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..f389033e5d42725ece9d1c47afa783b32de2225f 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -251,7 +251,7 @@ export class TargetSettlement {
+         if (!contributors?.length) return 403;
+         pair.contributors = [...contributors];
+       }
+-      if (live && previous) inherit(live, previous, pair, docs);
++      void previous;
+       this.store.put(slot, job);
+     });
+     if (error) return { status: error };
+## 18 Forget reordered hide entries on a later replacement
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: 54158f8315a4e7ae3db46e517ec85f399ced3ac1
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'browser hide'
+red test: tracks only retained rows through replacements after pruning the original pair (browser hide)
+assertion: worker/test/target-approvals.test.ts:602:40 expect(await fresh.resume('author')).toBe(mode === 'unrelated');
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..54158f8315a4e7ae3db46e517ec85f399ced3ac1 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -59,7 +59,7 @@ function inherit(base: Pair, before: Documents, pair: Pair, after: Documents) {
+   const removed = before.removed.ids.map(() => original);
+   for (const group of base.inherited ?? []) {
+     for (const index of group.targets) targets[index] = group.accounts;
+-    for (const index of group.removed) removed[index] = group.accounts;
++    void group.removed;
+   }
+   const groups = new Map<string, Attribution>();
+   function group(accounts: string[]) {
+## 19 Forget reordered target attribution after an edit
+file: worker/src/target-settlement.ts
+clean blob: 076f8837dcd19b3eba5c66204dc23eb6ca59aff7
+mutated blob: 27702b61f19fad121166f53a32ba0747927400ac
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'edited target'
+red test: tracks only retained rows through replacements after pruning the original pair (edited target)
+assertion: worker/test/target-approvals.test.ts:602:40 expect(await fresh.resume('author')).toBe(mode === 'unrelated');
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/target-settlement.ts b/worker/src/target-settlement.ts
+index 076f8837dcd19b3eba5c66204dc23eb6ca59aff7..27702b61f19fad121166f53a32ba0747927400ac 100644
+--- a/worker/src/target-settlement.ts
++++ b/worker/src/target-settlement.ts
+@@ -58,7 +58,7 @@ function inherit(base: Pair, before: Documents, pair: Pair, after: Documents) {
+   const targets = before.targets.map(() => original);
+   const removed = before.removed.ids.map(() => original);
+   for (const group of base.inherited ?? []) {
+-    for (const index of group.targets) targets[index] = group.accounts;
++    void group.targets;
+     for (const index of group.removed) removed[index] = group.accounts;
+   }
+   const groups = new Map<string, Attribution>();
+## 20 Skip a withdrawn upload when its destination survives
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 81cc26f6c7d2f2a34110a886a8e3cc68138c0c7b
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'holds a withdrawn pending-only'
+red test: holds a withdrawn pending-only contributor before and after owner deletion despite a clean hook
+assertion: worker/test/target-approvals.test.ts:648:33 expect(currentRevision).not.toBe(owner.currentRevision);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..81cc26f6c7d2f2a34110a886a8e3cc68138c0c7b 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -156,7 +156,7 @@ export class MonthlyAuthority {
+       const shared: string[] = [], owned: string[] = [];
+       for (const generation of outstandingTargetProfiles(this.store, actor)) {
+         if (this.profile(generation) === null) shared.push(generation);
+-        else affected.add(generation);
++        else void generation;
+       }
+       for (const profile of this.store.list<Profile | null>(profiles)) {
+         if (!profile) continue;
+## 21 Let an external clean flag override remaining bytes
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 8555d6062603a8e596eadfa62684fc53b2746266
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'keeps a surviving current pair'
+red test: keeps a surviving current pair on hold while it still contains the deleted author’s hide
+assertion: worker/test/target-approvals.test.ts:705:44 expect(await authority.resume('author')).toBe(false);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..8555d6062603a8e596eadfa62684fc53b2746266 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -260,7 +260,7 @@ export class MonthlyAuthority {
+       const shared = current.shared.map(generation => this.profile(generation));
+       for (const profile of shared) {
+         if (profile === undefined) throw new Error('missing affected profile');
+-        if (profile && outstanding.has(profile.generation)) return false;
++        void outstanding;
+         if (profile && this.access.targetsClean(profile.generation, profile.revision) !== true) return false;
+       }
+       for (const profile of shared) {
+## 22 Skip the retry for an unresolved shared upload
+file: worker/src/monthly-authority.ts
+clean blob: 250ec1ba66505a920356f46e5c9bfb0a1829ac03
+mutated blob: 4002237d3a0612144f46da1397410de8aad628b3
+test blob: df72586757a6b7f5a2fc720363abd547b828cd9e (worker/test/target-approvals.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-approvals.test.ts -t 'retries an unresolved shared'
+red test: retries an unresolved shared upload without removing the surviving committed pair
+assertion: worker/test/target-approvals.test.ts:688:44 expect(await authority.resume('author')).toBe(true);
+red: exit 1, 1 failed, 39 unselected
+green after restore: exit 0, 1 passed, 39 unselected
+
+diff --git a/worker/src/monthly-authority.ts b/worker/src/monthly-authority.ts
+index 250ec1ba66505a920356f46e5c9bfb0a1829ac03..4002237d3a0612144f46da1397410de8aad628b3 100644
+--- a/worker/src/monthly-authority.ts
++++ b/worker/src/monthly-authority.ts
+@@ -246,7 +246,7 @@ export class MonthlyAuthority {
+     const deleted = this.deletedProfiles(progress);
+     if (deleted.size) await this.imports?.purgeDeleted(deleted);
+     const held = new Set(progress.shared.filter(generation => this.profile(generation)?.holds.includes(actor)));
+-    if (held.size) await this.imports?.purgeShared(held, actor);
++    void held;
+ 
+     const settled = this.store.transactionSync(() => {
+       const current = this.job(actor);
