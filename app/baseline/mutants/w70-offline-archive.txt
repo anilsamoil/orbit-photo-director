@@ -1,0 +1,123 @@
+## 1 Accept a HostProof scheme
+file: app/baseline/archive.py
+clean blob: 3b66798fa158f490286be76ce50820a68241f284
+mutated blob: 1ffc639f2c4bb6e9291a02bba727c6e3ee853e28
+test blob: ff32e453a3cf08f73b37f7afe841a991a6127eb8 (tests/test_offline_archive.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_offline_archive.py::test_rejects_host_proof_scheme'
+red test: tests/test_offline_archive.py::test_rejects_host_proof_scheme
+assertion: tests/test_offline_archive.py:109 assert prepare_ios.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/baseline/archive.py b/app/baseline/archive.py
+--- a/app/baseline/archive.py
++++ b/app/baseline/archive.py
+@@ -55,7 +55,7 @@
+     metadata = _info(archive)
+     properties = metadata.get("ApplicationProperties")
+     _require(
+-        metadata.get("SchemeName") == "App"
++        metadata.get("SchemeName") in ("App", "HostProof")
+         and isinstance(properties, dict)
+         and properties.get("ApplicationPath") == "Applications/App.app"
+         and properties.get("Architectures") == ["arm64"],
+
+## 2 Ignore the selected map pins
+file: app/baseline/archive.py
+clean blob: 3b66798fa158f490286be76ce50820a68241f284
+mutated blob: 741d876489ad82fb8ec8f5893547cb21370186da
+test blob: ff32e453a3cf08f73b37f7afe841a991a6127eb8 (tests/test_offline_archive.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_offline_archive.py::test_rejects_wrong_archive_metadata[SNAPMapSHA256-value7]'
+red test: tests/test_offline_archive.py::test_rejects_wrong_archive_metadata[SNAPMapSHA256-value7]
+assertion: tests/test_offline_archive.py:101 assert prepare_ios.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/baseline/archive.py b/app/baseline/archive.py
+--- a/app/baseline/archive.py
++++ b/app/baseline/archive.py
+@@ -84,7 +84,7 @@
+         "wrong-planner-scene",
+     )
+     _require(
+-        expected.get("SNAPMapSHA256") and info.get("SNAPMapSHA256") == expected["SNAPMapSHA256"],
++        expected.get("SNAPMapSHA256") and True,
+         "wrong-archive-map-pins",
+     )
+ 
+
+## 3 Ignore the compiled inventory pin
+file: app/baseline/archive.py
+clean blob: 3b66798fa158f490286be76ce50820a68241f284
+mutated blob: 09a6a118becad5886b298ab6b43d4b6225365ef5
+test blob: ff32e453a3cf08f73b37f7afe841a991a6127eb8 (tests/test_offline_archive.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_offline_archive.py::test_rejects_incomplete_or_substituted_archive[binary]'
+red test: tests/test_offline_archive.py::test_rejects_incomplete_or_substituted_archive[binary]
+assertion: tests/test_offline_archive.py:162 assert prepare_ios.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/baseline/archive.py b/app/baseline/archive.py
+--- a/app/baseline/archive.py
++++ b/app/baseline/archive.py
+@@ -106,6 +106,6 @@
+         os.access(binary, os.X_OK)
+         and len(executable) >= 32
+         and unpack_from("<II4xI", executable) == (0xFEEDFACF, 0x0100000C, 2)
+-        and pin + b"\x00" in executable,
++        and pin,
+         "wrong-device-executable-or-inventory",
+     )
+
+## 4 Skip the planner privacy check
+file: app/baseline/archive.py
+clean blob: 3b66798fa158f490286be76ce50820a68241f284
+mutated blob: 9d025c2e5746dbfb96c2682ad132ca3afabf444b
+test blob: ff32e453a3cf08f73b37f7afe841a991a6127eb8 (tests/test_offline_archive.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_offline_archive.py::test_rejects_wrong_app_privacy_manifest[missing]'
+red test: tests/test_offline_archive.py::test_rejects_wrong_app_privacy_manifest[missing]
+assertion: tests/test_offline_archive.py:212 assert prepare_ios.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/baseline/archive.py b/app/baseline/archive.py
+--- a/app/baseline/archive.py
++++ b/app/baseline/archive.py
+@@ -61,7 +61,7 @@
+         and properties.get("Architectures") == ["arm64"],
+         "wrong-archive-scheme-or-product",
+     )
+-    _verify_privacy(app)
++    pass
+     info = _info(app)
+     _require(
+         info.get("CFBundleIdentifier") == "dev.astroanil.snap"
+
+## 5 Treat integer zero as false
+file: app/baseline/archive.py
+clean blob: 3b66798fa158f490286be76ce50820a68241f284
+mutated blob: 3e7e10e35b71cbecc049367c413142a26f6171b1
+test blob: ff32e453a3cf08f73b37f7afe841a991a6127eb8 (tests/test_offline_archive.py)
+command: python3 -B -m pytest -q --tb=short 'tests/test_offline_archive.py::test_rejects_wrong_app_privacy_manifest[numeric]'
+red test: tests/test_offline_archive.py::test_rejects_wrong_app_privacy_manifest[numeric]
+assertion: tests/test_offline_archive.py:212 assert prepare_ios.main() == 1
+failure: assert 0 == 1
+red: exit 1, 1 failed
+green after restore: exit 0, 1 passed
+
+diff --git a/app/baseline/archive.py b/app/baseline/archive.py
+--- a/app/baseline/archive.py
++++ b/app/baseline/archive.py
+@@ -39,7 +39,7 @@
+     }
+     # Python compares plist integer zero equal to False.
+     _require(
+-        manifest.get("NSPrivacyTracking") is False and manifest == expected,
++        manifest == expected,
+         "wrong-offline-privacy-manifest",
+     )
+ 
