@@ -128,6 +128,30 @@ export function targetPairsRemain(store: Store, generations: ReadonlySet<string>
   return generations.size > 0 && store.list<Pair>(retired).some(pair => generations.has(pair.scope.profileGeneration));
 }
 
+export function targetBeforeHold(store: Store, generation: string, revision: string) {
+  const pair = store.get<Pair>(current + generation);
+  return { revision, id: pair?.id, targetRevision: pair?.revision };
+}
+
+// Build every renewal before applying any of them in the last hold's
+// transaction. Only an unchanged, independently verified pair can move.
+export function planTargetRenewal(store: Store, profile: {
+  generation: string; name: string; revision: string; beforeHold?: ReturnType<typeof targetBeforeHold>;
+}, proof?: { revision: string; pointer: string }) {
+  const { generation, name, revision, beforeHold } = profile;
+  if (store.get(pending + generation)) return;
+  const pair = store.get<Pair>(current + generation);
+  if (!pair) return beforeHold?.id ? undefined : () => {};
+  if (proof?.revision !== revision || proof.pointer !== JSON.stringify(pair)
+    || pair.scope.profileGeneration !== generation || pair.scope.profile !== name) return;
+  if (pair.scope.currentRevision === revision) return () => {};
+  if (!beforeHold || pair.scope.currentRevision !== beforeHold.revision || pair.id !== beforeHold.id
+    || pair.revision !== beforeHold.targetRevision || !Number.isSafeInteger(pair.revision + 1)) return;
+  return () => store.put<Pair>(current + generation, {
+    ...pair, revision: pair.revision + 1, scope: { ...pair.scope, currentRevision: revision },
+  });
+}
+
 // One instance per Durable Object lifetime. In-flight readers pin their
 // immutable pair in that instance. Its replacement inherits no live readers.
 export class TargetSettlement {
@@ -159,17 +183,10 @@ export class TargetSettlement {
     if (documents(docs, pair.scope.profile)) return docs;
   }
 
-  async read(input: Scope): Promise<Result> {
-    const scope = identity(input);
-    const allowed = () => this.access.admitted(scope, 'read') === true;
-    if (!valid(scope) || !allowed()) return denied;
-    const pair = this.pointer(scope);
-    if (!pair) return { status: 404 };
-    if (pair.scope.currentRevision !== scope.currentRevision || pair.scope.profile !== scope.profile) return denied;
+  private async pinned(pair: Pair, allowed: () => boolean) {
     this.readers.set(pair.id, (this.readers.get(pair.id) ?? 0) + 1);
-    let docs;
     try {
-      docs = await this.load(pair, allowed).catch(() => undefined);
+      return await this.load(pair, allowed).catch(() => undefined);
     } finally {
       const count = this.readers.get(pair.id)! - 1;
       if (count) this.readers.set(pair.id, count);
@@ -178,6 +195,23 @@ export class TargetSettlement {
         await this.prune(pair);
       }
     }
+  }
+
+  async verifyRetained(generation: string, revision: string) {
+    const pair = this.store.get<Pair>(current + generation);
+    if (!pair || this.store.get(pending + generation)) return;
+    const live = () => this.store.get<Pair>(current + generation)?.id === pair.id;
+    if (await this.pinned(pair, live)) return { revision, pointer: JSON.stringify(pair) };
+  }
+
+  async read(input: Scope): Promise<Result> {
+    const scope = identity(input);
+    const allowed = () => this.access.admitted(scope, 'read') === true;
+    if (!valid(scope) || !allowed()) return denied;
+    const pair = this.pointer(scope);
+    if (!pair) return { status: 404 };
+    if (pair.scope.currentRevision !== scope.currentRevision || pair.scope.profile !== scope.profile) return denied;
+    const docs = await this.pinned(pair, allowed);
     if (!allowed()) return denied;
     return docs ? result(pair, docs) : failed;
   }

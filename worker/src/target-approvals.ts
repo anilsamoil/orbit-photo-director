@@ -172,6 +172,10 @@ export class TargetApprovals {
     await this.store.sync();
   }
 
+  verifyRetained(generation: string, revision: string) {
+    return this.writer.verifyRetained(generation, revision);
+  }
+
   purgeDeleted(generations: ReadonlySet<string>) {
     for (const generation of generations) {
       if (this.store.get('monthly:profile:' + generation) !== true) throw new Error('Profile is not retired');
