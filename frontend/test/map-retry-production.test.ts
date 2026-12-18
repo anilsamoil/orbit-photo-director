@@ -354,6 +354,18 @@ describe('production map Retry', () => {
       await installFetchRecorder(page);
       await observeRuntimePreloads(page, mapUrl);
       const network = await observeMainFrame(page);
+      // MapLibre waits for visible imagery before Retry clears. Keep the
+      // real modules and catalogs on the fixture server, with local rasters.
+      const raster = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg5+L9DwABWAEegV7pegAAAABJRU5ErkJggg==', 'base64');
+      await page.route('https://**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if ((url.hostname === 'server.arcgisonline.com' && url.pathname.includes('/MapServer/tile/'))
+          || (url.hostname === 'gibs.earthdata.nasa.gov' && url.pathname.startsWith('/wmts/'))
+          || url.href === 'https://sdo.gsfc.nasa.gov/assets/img/latest/latest_512_HMIIC.jpg') {
+          return route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: raster });
+        }
+        return route.abort();
+      });
       const mapBytes = await readFile(join(outDir, mapEntry.slice(1)));
       await page.route(`**${mapEntry}*`, async (route) => {
         const url = new URL(route.request().url());
@@ -382,6 +394,9 @@ describe('production map Retry', () => {
       }, undefined, { timeout: 20000 });
       const fetches = await page.evaluate(() => (window as unknown as { __opdFetches: FetchRecord[] }).__opdFetches);
       const preloads = await page.evaluate(() => JSON.parse(sessionStorage.getItem('opd-preloads') ?? '[]') as Preload[]);
+      for (const hostname of ['server.arcgisonline.com', 'gibs.earthdata.nasa.gov']) {
+        expect(network.some((row) => new URL(row.url).hostname === hostname && row.status === 200), hostname).toBe(true);
+      }
       const documents = network.filter((row) => row.resourceType === 'Document');
       expect(documents).toHaveLength(3);
       expect(documents.map(tuple)).toEqual([
