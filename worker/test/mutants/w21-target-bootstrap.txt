@@ -1,20 +1,20 @@
 ## 1 Accept payloads with different reviewed bytes
 file: worker/src/target-bootstrap.ts
-clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
-mutated blob: 640035f141c2f33eaa95791c69b832bfe35e7f53
-test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: dc48e30f402ba82d370d4c835179ebcf9b22cfcb
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
 command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'rejects corrupt'
 red test: rejects corrupt, unversioned and mixed requests before storage
 assertion: worker/test/target-bootstrap.test.ts:102 ]) expect(await service.replace(scope, origin, '"1"', body)).toEqual({ status: 403 });
 AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
-red: exit 1, 1 failed, 5 unselected
-green after restore: exit 0, 1 passed, 5 unselected
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
 
 diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
-index f58e3fbc..640035f1 100644
+index 6381fb9d..dc48e30f 100644
 --- a/worker/src/target-bootstrap.ts
 +++ b/worker/src/target-bootstrap.ts
-@@ -98,7 +98,7 @@ export class TargetBootstrap {
+@@ -116,7 +116,7 @@ export class TargetBootstrap {
      const approved = () => {
        const live = this.resolve(value.sourceApproval);
        return !!live && live.sourceApproval === value.sourceApproval
@@ -26,21 +26,21 @@ index f58e3fbc..640035f1 100644
 
 ## 2 Ignore the canonical approval origin
 file: worker/src/target-bootstrap.ts
-clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
-mutated blob: fe5c89dba71bd557332f11728759cd90549dbc08
-test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: fa52fc94a671c87ccd00a4b4a617ca28d7d831e9
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
 command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'requires matching'
 red test: requires matching approval fields and attributable source evidence
 assertion: worker/test/target-bootstrap.test.ts:115 expect(await apply()).toEqual({ status: 403 });
 AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
-red: exit 1, 1 failed, 5 unselected
-green after restore: exit 0, 1 passed, 5 unselected
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
 
 diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
-index f58e3fbc..fe5c89db 100644
+index 6381fb9d..fa52fc94 100644
 --- a/worker/src/target-bootstrap.ts
 +++ b/worker/src/target-bootstrap.ts
-@@ -99,7 +99,7 @@ export class TargetBootstrap {
+@@ -117,7 +117,7 @@ export class TargetBootstrap {
        const live = this.resolve(value.sourceApproval);
        return !!live && live.sourceApproval === value.sourceApproval
          && live.sourceSHA256 === value.sourceSHA256 && live.payloadSHA256 === payloadSHA256
@@ -52,21 +52,21 @@ index f58e3fbc..fe5c89db 100644
 
 ## 3 Ignore the reviewed source bytes
 file: worker/src/target-bootstrap.ts
-clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
-mutated blob: 83711ab3d5a91ae1ea55562a578fa7c926cfaf1a
-test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: bd3fd6ac826623e64a39a71943bf645b409a7e95
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
 command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'requires matching'
 red test: requires matching approval fields and attributable source evidence
 assertion: worker/test/target-bootstrap.test.ts:115 expect(await apply()).toEqual({ status: 403 });
 AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
-red: exit 1, 1 failed, 5 unselected
-green after restore: exit 0, 1 passed, 5 unselected
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
 
 diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
-index f58e3fbc..83711ab3 100644
+index 6381fb9d..bd3fd6ac 100644
 --- a/worker/src/target-bootstrap.ts
 +++ b/worker/src/target-bootstrap.ts
-@@ -98,7 +98,7 @@ export class TargetBootstrap {
+@@ -116,7 +116,7 @@ export class TargetBootstrap {
      const approved = () => {
        const live = this.resolve(value.sourceApproval);
        return !!live && live.sourceApproval === value.sourceApproval
@@ -78,21 +78,21 @@ index f58e3fbc..83711ab3 100644
 
 ## 4 Skip active source revalidation
 file: worker/src/target-bootstrap.ts
-clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
-mutated blob: 752b88766544fbd4c08dfbd4314c9dc018cb808c
-test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: 924de139233c4de889d1761b5cd91d983d60aa01
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
 command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'in-flight replacement'
 red test: closes an in-flight replacement when its reviewed source is retired or changes
 assertion: worker/test/target-bootstrap.test.ts:129 expect(await apply()).toEqual({ status: 503 });
 AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 503 }
-red: exit 1, 1 failed, 5 unselected
-green after restore: exit 0, 1 passed, 5 unselected
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
 
 diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
-index f58e3fbc..752b8876 100644
+index 6381fb9d..924de139 100644
 --- a/worker/src/target-bootstrap.ts
 +++ b/worker/src/target-bootstrap.ts
-@@ -106,7 +106,7 @@ export class TargetBootstrap {
+@@ -124,7 +124,7 @@ export class TargetBootstrap {
      };
      if (!approved()) return denied;
      const result = await this.writer.replace(scope, ifMatch, value.replacement, provenance,
@@ -101,3 +101,81 @@ index f58e3fbc..752b8876 100644
      return view(scope, result);
    }
  }
+
+## 5 Allow extra replacement fields in browser JSON
+file: worker/src/target-bootstrap.ts
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: 6cb0f37148ec015aa59a873969c312fc3331ec4b
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'rejects missing halves'
+red test: rejects missing halves, mixed or legacy imports and per-document digest drift
+assertion: worker/test/target-bootstrap.test.ts:181 ]) expect(await submit(value)).toEqual({ status: 400 });
+AssertionError: expected { status: 403 } to deeply equal { status: 400 }
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index 6381fb9d..6cb0f371 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -53,7 +53,7 @@ function decode(body: Uint8Array, mode: Mode) {
+     const { targets, removedCuratedIds, removedCuratedUpdatedAt } = value.replacement;
+     const count = Object.keys(value.replacement).length;
+     if (mode === 'browser') {
+-      if (count !== 3 || !Array.isArray(removedCuratedIds) || typeof removedCuratedUpdatedAt !== 'string') return;
++      if (count < 3 || !Array.isArray(removedCuratedIds) || typeof removedCuratedUpdatedAt !== 'string') return;
+     } else if (count !== 1) return;
+     const replacement = mode === 'browser'
+       ? { targets, removed: { ids: removedCuratedIds, updatedAt: removedCuratedUpdatedAt } }
+
+## 6 Fail to carry reviewed hide changes
+file: worker/src/target-bootstrap.ts
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: 07faf4af219fc1376954e896241542e883729af9
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'complete reviewed browser pair'
+red test: replaces the complete reviewed browser pair and rejects a stale conditional replay
+assertion: worker/test/target-bootstrap.test.ts:163 expect(await put()).toEqual(next);
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 200, etag: '"2"', …(1) }
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index 6381fb9d..07faf4af 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -56,7 +56,7 @@ function decode(body: Uint8Array, mode: Mode) {
+       if (count !== 3 || !Array.isArray(removedCuratedIds) || typeof removedCuratedUpdatedAt !== 'string') return;
+     } else if (count !== 1) return;
+     const replacement = mode === 'browser'
+-      ? { targets, removed: { ids: removedCuratedIds, updatedAt: removedCuratedUpdatedAt } }
++      ? { targets }
+       : { targets };
+     return { raw, replacement, profileGeneration: value.profileGeneration,
+       dataRevision: value.dataRevision, sourceApproval: value.sourceApproval, sourceSHA256: value.sourceSHA256 };
+
+## 7 Accept browser bodies on the machine import
+file: worker/src/target-bootstrap.ts
+clean blob: 6381fb9de4484ad0102be4bf3fb4e452b060727f
+mutated blob: 7fd395e8cd9f7bcde3beeb95e745bcf524788864
+test blob: cf5bb20677f10e263c59e042c0fcca2d52934d5f (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'rejects missing halves'
+red test: rejects missing halves, mixed or legacy imports and per-document digest drift
+assertion: worker/test/target-bootstrap.test.ts:173 expect(await service.replace(scope, origin, '"1"', bytes(browser))).toEqual({ status: 400 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 400 }
+red: exit 1, 1 failed, 10 unselected
+green after restore: exit 0, 1 passed, 10 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index 6381fb9d..7fd395e8 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -54,7 +54,7 @@ function decode(body: Uint8Array, mode: Mode) {
+     const count = Object.keys(value.replacement).length;
+     if (mode === 'browser') {
+       if (count !== 3 || !Array.isArray(removedCuratedIds) || typeof removedCuratedUpdatedAt !== 'string') return;
+-    } else if (count !== 1) return;
++    } else if (count < 1) return;
+     const replacement = mode === 'browser'
+       ? { targets, removed: { ids: removedCuratedIds, updatedAt: removedCuratedUpdatedAt } }
+       : { targets };

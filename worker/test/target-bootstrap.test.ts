@@ -143,3 +143,81 @@ it('withholds an acknowledgement if approval closes just after the pointer commi
     status: 200, etag: '"2"', body: { ...view, revision: 2, targets: [target] },
   });
 });
+
+const browser = {
+  ...input,
+  replacement: {
+    targets: [target], removedCuratedIds: ['coast', 'peak'], removedCuratedUpdatedAt: '2026-12-17T10:00:00Z',
+  },
+};
+const browserApproval = {
+  ...reviewed,
+  payloadSHA256: createHash('sha256').update(bytes(browser)).digest('hex'),
+};
+
+it('replaces the complete reviewed browser pair and rejects a stale conditional replay', async () => {
+  const { service, registry, bucket } = await fixture();
+  registry.active = browserApproval;
+  const put = () => service.replacePair(scope, origin, '"1"', bytes(browser));
+  const next = { status: 200, etag: '"2"', body: { ...view, ...browser.replacement, revision: 2 } };
+  expect(await put()).toEqual(next);
+  expect(await service.read(scope)).toEqual(next);
+  expect(await put()).toEqual({ status: 412 });
+  expect(bucket.starts).toHaveLength(4);
+});
+
+it('rejects missing halves, mixed or legacy imports and per-document digest drift', async () => {
+  const { service, registry, bucket } = await fixture();
+  registry.active = browserApproval;
+  const submit = (value: unknown) => service.replacePair(scope, origin, '"1"', bytes(value));
+  expect(await service.replace(scope, origin, '"1"', bytes(browser))).toEqual({ status: 400 });
+  expect(await service.replacePair(scope, origin, null, bytes(browser))).toEqual({ status: 428 });
+  for (const value of [
+    input, browser.replacement, { ...browser, targets: [] },
+    { ...browser, replacement: { targets: [], removedCuratedIds: [] } },
+    { ...browser, replacement: { targets: [], removedCuratedUpdatedAt: view.removedCuratedUpdatedAt } },
+    { ...browser, replacement: { ...browser.replacement, targets: undefined } },
+    { ...browser, replacement: { ...browser.replacement, extra: [] } },
+  ]) expect(await submit(value)).toEqual({ status: 400 });
+  for (const change of [
+    { targets: [] }, { removedCuratedIds: [] }, { removedCuratedUpdatedAt: view.removedCuratedUpdatedAt },
+  ]) expect(await submit({ ...browser, replacement: { ...browser.replacement, ...change } })).toEqual({ status: 403 });
+  expect(bucket.calls).toEqual([]);
+});
+
+it('aborts both staged browser documents if source eligibility closes during replacement', async () => {
+  const { service, registry, bucket } = await fixture();
+  registry.active = browserApproval;
+  bucket.before = async step => {
+    if (step === 'reply' && bucket.starts.length === 4) delete registry.active;
+  };
+  expect(await service.replacePair(scope, origin, '"1"', bytes(browser))).toEqual({ status: 503 });
+  expect(bucket.files.size).toBe(2);
+  expect(await service.read(scope)).toEqual({ status: 200, etag: '"1"', body: view });
+});
+
+it('keeps nested browser JSON inert on a rolled-back legacy handler', async () => {
+  const put = vi.fn();
+  const env = { CALIB: { put } } as unknown as Env;
+  const response = await handleProfilesRequest(new Request(origin + '/api/browser/profiles/sample/targets', {
+    method: 'PUT', headers: { 'content-type': 'application/json', 'if-match': '"1"' }, body: JSON.stringify(browser),
+  }), env);
+  expect(response.status).toBe(400);
+  expect(put).not.toHaveBeenCalled();
+});
+
+it('validates approved hide entries and distinguishes an intentional empty pair from missing documents', async () => {
+  const { service, registry, bucket } = await fixture();
+  const replace = (ids: string[]) => {
+    const body = bytes({ ...browser, replacement: { ...browser.replacement, targets: [], removedCuratedIds: ids } });
+    registry.active = { ...reviewed, payloadSHA256: createHash('sha256').update(body).digest('hex') };
+    return service.replacePair(scope, origin, '"1"', body);
+  };
+  expect(await replace(['duplicate', 'duplicate'])).toEqual({ status: 400 });
+  expect(bucket.starts.length).toBe(2);
+  expect(await replace([])).toEqual({
+    status: 200, etag: '"2"', body: {
+      ...view, revision: 2, removedCuratedIds: [], removedCuratedUpdatedAt: browser.replacement.removedCuratedUpdatedAt,
+    },
+  });
+});

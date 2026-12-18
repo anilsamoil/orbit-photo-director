@@ -1,7 +1,7 @@
 ## 1 Treat NoSuchKey as a terminal upload
 file: worker/src/monthly-r2.ts
-clean blob: 29f92b58ee8bd62779f4d78f6ba7ebfd9da6df1a
-mutated blob: 17179cdc794b19372d22195f7d9a1fffcaf4fef2
+clean blob: dfc719f3b49a629cbcb548ddee8b1dd13a676c08
+mutated blob: d82b94d2542347e7ee77a432480bd28cec8a37be
 test blob: 942497a6c95141636e4b477f74e49b8a673d3b66 (worker/test/monthly-r2.test.ts)
 command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/monthly-r2.test.ts -t 'across Worker'
 red test: replays a lost completion across Worker restarts and erases a contributor only after terminal proof
@@ -11,10 +11,10 @@ red: exit 1, 1 failed, 6 unselected
 green after restore: exit 0, 1 passed, 6 unselected
 
 diff --git a/worker/src/monthly-r2.ts b/worker/src/monthly-r2.ts
-index 29f92b58..17179cdc 100644
+index dfc719f3..d82b94d2 100644
 --- a/worker/src/monthly-r2.ts
 +++ b/worker/src/monthly-r2.ts
-@@ -98,7 +98,7 @@ function multipart(client: MonthlyS3, destination: typeof pairKey): MonthlyUploa
+@@ -81,7 +81,7 @@ export function monthlyR2(client: MonthlyS3): MonthlyUploads {
        const input = upload(key, id);
        const result = await request(() => client.listParts(input));
        check(result.Key === key && result.UploadId === id);

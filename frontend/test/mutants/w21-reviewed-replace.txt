@@ -1,0 +1,156 @@
+W-21 reviewed browser JSON Replace. Run from the repository root with Bun 1.4.3
+and the Worker's locked dependencies installed. The browser client calls the
+Worker adapter through a local transport. All records and storage are synthetic.
+
+Run the command once on the clean files. Apply one patch at a time with git apply,
+starting at diff --git and ending before the next ## heading or EOF. Verify the
+mutated blob with git hash-object. Run the command, reverse the patch with
+git apply -R, verify the clean blob and rerun. Each red run stops at the first
+failed assertion. All hashes are Git blobs.
+## 1 Send the next revision instead of the reviewed revision
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: 4f19b04e9c24799d30bb4ad66443a5bfe0e7259e
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: success
+assertion: scripts/w21/verify-target-replace.ts:125:10 assert.equal(headers.get('If-Match'), '"1"');
+failure: ERR_ASSERTION expected If-Match "1", actual "2"
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..4f19b04e9c24799d30bb4ad66443a5bfe0e7259e 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -138,3 +138,3 @@
+         method: 'PUT', body: draft.body,
+-        headers: { 'Content-Type': 'application/json', 'If-Match': '"' + before.revision + '"' },
++        headers: { 'Content-Type': 'application/json', 'If-Match': '"' + (before.revision + 1) + '"' },
+       });
+## 2 Omit the hide list and its timestamp
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: 898e571e2fe0d79ec5eff99ac37a261cb13723ea
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: success
+assertion: scripts/w21/verify-target-replace.ts:122:10 assert.equal(methods[1], 'PUT');
+failure: ERR_ASSERTION expected PUT, actual undefined after the payload digest check rejected the incomplete pair
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..898e571e2fe0d79ec5eff99ac37a261cb13723ea 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -79,3 +79,3 @@
+   const { dataRevision, profileGeneration } = scope;
+-  const body = JSON.stringify({ dataRevision, profileGeneration, replacement, sourceApproval, sourceSHA256 });
++  const body = JSON.stringify({ dataRevision, profileGeneration, replacement: { targets: replacement.targets }, sourceApproval, sourceSHA256 });
+   if (await digest(new TextEncoder().encode(body)) === payloadSHA256) return { body, replacement };
+## 3 Leave the old pair visible after access closes
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: 227388018a23f76e9bf094b3c176c4ebefbc024c
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: retired
+assertion: scripts/w21/verify-target-replace.ts:131:10 assert.deepEqual(client.view.pair, test.visible);
+failure: ERR_ASSERTION expected null, actual previously committed pair at revision 1
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..227388018a23f76e9bf094b3c176c4ebefbc024c 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -89,3 +89,3 @@
+   let state: View = { status: 'unavailable', pair: null };
+-  const close = () => { state = { status: 'closed', pair: null }; };
++  const close = () => { state = { status: 'closed', pair: state.pair }; };
+   const active = () => !signal.aborted && state.status !== 'closed';
+## 4 Allow a second submission after the first completes
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: d870ff6acde3018e3c2d785320f04104be4acb1a
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: success
+assertion: scripts/w21/verify-target-replace.ts:130:10 assert.equal(client.view.status, test.status);
+failure: ERR_ASSERTION expected saved, actual rejected after the repeated action reopened the submission
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..d870ff6acde3018e3c2d785320f04104be4acb1a 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -127,3 +127,3 @@
+   async function apply(approval: ReviewedApproval, source: Uint8Array) {
+-    if (!active() || state.status !== 'ready' || !state.pair) return;
++    if (!active() || state.status === 'submitting' || !state.pair) return;
+     const before = state.pair;
+## 5 Claim success after a lost acknowledgement
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: 6722bafe82cf092c83643cfcf1fc796e0afe87ad
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: lost-reply
+assertion: scripts/w21/verify-target-replace.ts:130:10 assert.equal(client.view.status, test.status);
+failure: ERR_ASSERTION expected unconfirmed, actual saved
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..6722bafe82cf092c83643cfcf1fc796e0afe87ad 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -150,3 +150,3 @@
+     if (!active()) return;
+-    const outcome = status === 412 || status === 409 ? 'conflict' : 'unconfirmed';
++    const outcome = status === 412 || status === 409 ? 'conflict' : 'saved';
+     publish(outcome, null);
+## 6 Restore the old pair after both acknowledgement and readback fail
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: a16c56c6ff644afcf6f74fdbdc3560c11b3612ec
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: lost-readback
+assertion: scripts/w21/verify-target-replace.ts:131:10 assert.deepEqual(client.view.pair, test.visible);
+failure: ERR_ASSERTION expected null, actual previously committed pair at revision 1
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..a16c56c6ff644afcf6f74fdbdc3560c11b3612ec 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -155,3 +155,3 @@
+       (status !== 412 && latest.revision === before.revision && same(latest, before)));
+-    publish(outcome, usable ? latest : null);
++    publish(outcome, usable ? latest : before);
+   }
+## 7 Skip the authoritative reload
+file: frontend/src/profile-reviewed-replace.ts
+clean blob: 7122c5cb879c8657708e37db325e0367a7147bd1
+mutated blob: 9d8d93043be599fcab8ef59894153f3ad57a74f6
+test blob: 74da34b1dd739a738bf00d8a11f94b6bde93fca1 (scripts/w21/verify-target-replace.ts)
+command: bun scripts/w21/verify-target-replace.ts
+red test: stale
+assertion: scripts/w21/verify-target-replace.ts:128:10 assert.deepEqual(methods, test.reload ? ['GET', 'PUT', 'GET'] : ['GET', 'PUT']);
+failure: ERR_ASSERTION expected [GET, PUT, GET], actual [GET, PUT]
+red: exit 1, 1 failed
+green after restore: exit 0, 7 passed
+patch:
+diff --git a/frontend/src/profile-reviewed-replace.ts b/frontend/src/profile-reviewed-replace.ts
+index 7122c5cb879c8657708e37db325e0367a7147bd1..9d8d93043be599fcab8ef59894153f3ad57a74f6 100644
+--- a/frontend/src/profile-reviewed-replace.ts
++++ b/frontend/src/profile-reviewed-replace.ts
+@@ -152,3 +152,3 @@
+     publish(outcome, null);
+-    const latest = await load();
++    const latest = before;
+     const usable = latest && (latest.revision > before.revision ||

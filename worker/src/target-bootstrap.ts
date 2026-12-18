@@ -37,18 +37,28 @@ function record(raw: unknown): raw is Record<string, unknown> {
   return !!raw && typeof raw === 'object' && !Array.isArray(raw);
 }
 
-function decode(body: Uint8Array) {
+type Mode = 'machine' | 'browser';
+
+function decode(body: Uint8Array, mode: Mode) {
   try {
     const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body);
     const value: unknown = JSON.parse(raw);
     if (!record(value) || Object.keys(value).length !== 5
-      || !record(value.replacement) || Object.keys(value.replacement).length !== 1
+      || !record(value.replacement)
       || !Array.isArray(value.replacement.targets)
       || typeof value.profileGeneration !== 'string' || typeof value.dataRevision !== 'string'
       || typeof value.sourceApproval !== 'string'
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.sourceApproval)
       || typeof value.sourceSHA256 !== 'string' || !/^[0-9a-f]{64}$/.test(value.sourceSHA256)) return;
-    return { raw, replacement: value.replacement, profileGeneration: value.profileGeneration,
+    const { targets, removedCuratedIds, removedCuratedUpdatedAt } = value.replacement;
+    const count = Object.keys(value.replacement).length;
+    if (mode === 'browser') {
+      if (count !== 3 || !Array.isArray(removedCuratedIds) || typeof removedCuratedUpdatedAt !== 'string') return;
+    } else if (count !== 1) return;
+    const replacement = mode === 'browser'
+      ? { targets, removed: { ids: removedCuratedIds, updatedAt: removedCuratedUpdatedAt } }
+      : { targets };
+    return { raw, replacement, profileGeneration: value.profileGeneration,
       dataRevision: value.dataRevision, sourceApproval: value.sourceApproval, sourceSHA256: value.sourceSHA256 };
   } catch {
     return;
@@ -66,7 +76,7 @@ function canonical(origin: string) {
 
 const denied = { status: 403 } as const;
 
-// Internal machine adapter only. Authentication, canonical scope, origin,
+// Internal reviewed imports only. Authentication, canonical scope, origin,
 // body limits and final response admission belong to the route authority.
 export class TargetBootstrap {
   constructor(
@@ -79,11 +89,19 @@ export class TargetBootstrap {
     return view(scope, await this.writer.read(scope));
   }
 
-  async replace(input: Scope, origin: string, ifMatch: string | null, body: Uint8Array) {
+  replace(input: Scope, origin: string, ifMatch: string | null, body: Uint8Array) {
+    return this.submit('machine', input, origin, ifMatch, body);
+  }
+
+  replacePair(input: Scope, origin: string, ifMatch: string | null, body: Uint8Array) {
+    return this.submit('browser', input, origin, ifMatch, body);
+  }
+
+  private async submit(mode: Mode, input: Scope, origin: string, ifMatch: string | null, body: Uint8Array) {
     const scope = { ...input };
     if (ifMatch == null) return { status: 428 } as const;
     if (!/^"[1-9][0-9]*"$/.test(ifMatch)) return { status: 412 } as const;
-    const value = decode(body);
+    const value = decode(body, mode);
     if (!value) return { status: 400 } as const;
     if (!canonical(origin) || value.profileGeneration !== scope.profileGeneration
       || value.dataRevision !== scope.currentRevision) return denied;
