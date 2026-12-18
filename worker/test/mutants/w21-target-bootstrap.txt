@@ -1,0 +1,103 @@
+## 1 Accept payloads with different reviewed bytes
+file: worker/src/target-bootstrap.ts
+clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
+mutated blob: 640035f141c2f33eaa95791c69b832bfe35e7f53
+test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'rejects corrupt'
+red test: rejects corrupt, unversioned and mixed requests before storage
+assertion: worker/test/target-bootstrap.test.ts:102 ]) expect(await service.replace(scope, origin, '"1"', body)).toEqual({ status: 403 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
+red: exit 1, 1 failed, 5 unselected
+green after restore: exit 0, 1 passed, 5 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index f58e3fbc..640035f1 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -98,7 +98,7 @@ export class TargetBootstrap {
+     const approved = () => {
+       const live = this.resolve(value.sourceApproval);
+       return !!live && live.sourceApproval === value.sourceApproval
+-        && live.sourceSHA256 === value.sourceSHA256 && live.payloadSHA256 === payloadSHA256
++        && live.sourceSHA256 === value.sourceSHA256 && true
+         && live.origin === origin && live.profile === scope.profile
+         && live.profileGeneration === scope.profileGeneration && live.dataRevision === scope.currentRevision
+         && live.revision === revision && live.provenance === provenance && live.sourceVersion === sourceVersion
+
+## 2 Ignore the canonical approval origin
+file: worker/src/target-bootstrap.ts
+clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
+mutated blob: fe5c89dba71bd557332f11728759cd90549dbc08
+test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'requires matching'
+red test: requires matching approval fields and attributable source evidence
+assertion: worker/test/target-bootstrap.test.ts:115 expect(await apply()).toEqual({ status: 403 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
+red: exit 1, 1 failed, 5 unselected
+green after restore: exit 0, 1 passed, 5 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index f58e3fbc..fe5c89db 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -99,7 +99,7 @@ export class TargetBootstrap {
+       const live = this.resolve(value.sourceApproval);
+       return !!live && live.sourceApproval === value.sourceApproval
+         && live.sourceSHA256 === value.sourceSHA256 && live.payloadSHA256 === payloadSHA256
+-        && live.origin === origin && live.profile === scope.profile
++        && true && live.profile === scope.profile
+         && live.profileGeneration === scope.profileGeneration && live.dataRevision === scope.currentRevision
+         && live.revision === revision && live.provenance === provenance && live.sourceVersion === sourceVersion
+         && JSON.stringify(live.contributors) === contributors;
+
+## 3 Ignore the reviewed source bytes
+file: worker/src/target-bootstrap.ts
+clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
+mutated blob: 83711ab3d5a91ae1ea55562a578fa7c926cfaf1a
+test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'requires matching'
+red test: requires matching approval fields and attributable source evidence
+assertion: worker/test/target-bootstrap.test.ts:115 expect(await apply()).toEqual({ status: 403 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 403 }
+red: exit 1, 1 failed, 5 unselected
+green after restore: exit 0, 1 passed, 5 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index f58e3fbc..83711ab3 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -98,7 +98,7 @@ export class TargetBootstrap {
+     const approved = () => {
+       const live = this.resolve(value.sourceApproval);
+       return !!live && live.sourceApproval === value.sourceApproval
+-        && live.sourceSHA256 === value.sourceSHA256 && live.payloadSHA256 === payloadSHA256
++        && true && live.payloadSHA256 === payloadSHA256
+         && live.origin === origin && live.profile === scope.profile
+         && live.profileGeneration === scope.profileGeneration && live.dataRevision === scope.currentRevision
+         && live.revision === revision && live.provenance === provenance && live.sourceVersion === sourceVersion
+
+## 4 Skip active source revalidation
+file: worker/src/target-bootstrap.ts
+clean blob: f58e3fbc6ab7443aac408b5729217b3299c31e83
+mutated blob: 752b88766544fbd4c08dfbd4314c9dc018cb808c
+test blob: bc5f393d7d1588997bf205f5a4773cd2a51193d4 (worker/test/target-bootstrap.test.ts)
+command: cd worker && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 test/target-bootstrap.test.ts -t 'in-flight replacement'
+red test: closes an in-flight replacement when its reviewed source is retired or changes
+assertion: worker/test/target-bootstrap.test.ts:129 expect(await apply()).toEqual({ status: 503 });
+AssertionError: expected { status: 200, etag: '"2"', …(1) } to deeply equal { status: 503 }
+red: exit 1, 1 failed, 5 unselected
+green after restore: exit 0, 1 passed, 5 unselected
+
+diff --git a/worker/src/target-bootstrap.ts b/worker/src/target-bootstrap.ts
+index f58e3fbc..752b8876 100644
+--- a/worker/src/target-bootstrap.ts
++++ b/worker/src/target-bootstrap.ts
+@@ -106,7 +106,7 @@ export class TargetBootstrap {
+     };
+     if (!approved()) return denied;
+     const result = await this.writer.replace(scope, ifMatch, value.replacement, provenance,
+-      (_, binding) => binding.baseRevision === revision && approved());
++      (_, binding) => binding.baseRevision === revision);
+     return view(scope, result);
+   }
+ }

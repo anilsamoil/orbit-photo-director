@@ -57,7 +57,7 @@ export interface PersonalTarget {
  *  client render. 500 personal targets is ~50KB serialized — well within
  *  the 8KB body limit on a single POST + the few-MB R2 object ceiling. The
  *  curated list itself is 137 targets; 500 is ~3.6x that, comfortable. */
-const MAX_TARGETS_PER_PROFILE = 500;
+export const MAX_TARGETS_PER_PROFILE = 500;
 
 const TARGET_NAME_MAX_LEN = 200;
 const ISO_Z_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -125,7 +125,7 @@ async function writeTargets(env: Env, profileName: string, list: PersonalTarget[
   });
 }
 
-interface RemovedCurated {
+export interface RemovedCurated {
   ids: string[];
   updatedAt: string;
 }
@@ -153,7 +153,7 @@ async function writeRemoved(env: Env, profileName: string, removed: RemovedCurat
   });
 }
 
-function parseRemovedCurated(raw: unknown, updatedAt: unknown): { ids: string[]; updatedAt: string } | { error: string } {
+export function parseRemovedCurated(raw: unknown, updatedAt: unknown): { ids: string[]; updatedAt: string } | { error: string } {
   if (!Array.isArray(raw)) return { error: 'removed_curated_ids_must_be_array' };
   if (raw.length > MAX_REMOVED_PER_PROFILE) return { error: 'too_many_removed' };
   if (typeof updatedAt !== 'string' || !ISO_Z_RE.test(updatedAt)) return { error: 'invalid_removed_updated_at' };
