@@ -24,6 +24,7 @@ jobs:
           "$python" -m unittest discover -s scripts -p test_release_workflow_guard.py
           "$python" -m unittest discover -s app/scripts -p test_release_support.py
           "$python" -B app/scripts/test_check_archive_privacy.py
+          "$python" -I -B app/scripts/test_planner_payload.py
 
   python:
     runs-on: ubuntu-latest
