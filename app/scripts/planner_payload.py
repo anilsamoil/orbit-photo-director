@@ -1,7 +1,8 @@
 """Transfer a verified SNAP_OFFLINE build between clean checkouts of the same run.
 
 Pass the SHA-256 printed by package via a trusted job output, separately from
-the artifact. Restore and verify need only the checkout and Python 3.11+.
+the artifact. Restore and verify run in the receiving checkout with Python 3.11+.
+The builder's ordinary public/ placeholder never crosses this boundary.
 """
 
 import argparse
@@ -114,14 +115,20 @@ def check_planner(directory: Path, build: dict) -> None:
         == f'enum PublicBuild {{\n  static let inventorySHA256 = "{pin}"\n}}\n'.encode(),
         "unexpected-compiled-source",
     )
+    config = (ROOT / "app/capacitor.config.json").read_bytes()
+    widget = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<widget id="{json.loads(config)["appId"]}" version="1.0.0" '
+        'xmlns="http://www.w3.org/ns/widgets"/>\n'
+    ).encode()
     entry = (resources / "dist-ios/index.html").read_bytes()
     require(
         entry
         and entry != (ROOT / "app/www/index.html").read_bytes()
         and (resources / "routes.json").read_bytes()
         == (ROOT / "frontend/src/host/routes.json").read_bytes()
-        and (directory / "capacitor.config.json").read_bytes()
-        == (ROOT / "app/capacitor.config.json").read_bytes(),
+        and (directory / "capacitor.config.json").read_bytes() == config
+        and (directory / "config.xml").read_bytes() == widget,
         "wrong-project-resource",
     )
     maps.verify(resources / "maps")
@@ -172,6 +179,7 @@ def run(args: argparse.Namespace) -> str:
         data = manifest(PROJECT, build)
         stage(*inputs, map_archive=args.map_archive, verify=True)
         check_source(args.source)
+        check_planner(PROJECT, build)
         digest = hashlib.sha256(data).hexdigest()
         artifact.mkdir()
         copy_assets(PROJECT, artifact)

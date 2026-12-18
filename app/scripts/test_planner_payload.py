@@ -56,7 +56,7 @@ class TransferTests(unittest.TestCase):
         self.resources = self.offline / "Resources"
         put(self.root / "app/www/index.html", b"placeholder")
         put(self.root / "frontend/src/host/routes.json", b"routes")
-        put(self.root / "app/capacitor.config.json", b"config")
+        put(self.root / "app/capacitor.config.json", b'{"appId":"test.snap"}')
         lock = temp / "lock"
         lock.write_text(
             json.dumps({"assets": [{"path": "map", "bytes": 3, "sha256": sha(b"map")}]})
@@ -87,8 +87,12 @@ class TransferTests(unittest.TestCase):
         offline = self.project / "public-offline"
         resources = offline / "Resources"
         native = resources / "dist-ios-native"
-        put(self.project / "capacitor.config.json", b"config")
-        put(self.project / "config.xml", b"xml")
+        put(self.project / "capacitor.config.json", b'{"appId":"test.snap"}')
+        put(
+            self.project / "config.xml",
+            b'<?xml version="1.0" encoding="UTF-8"?>\n'
+            b'<widget id="test.snap" version="1.0.0" xmlns="http://www.w3.org/ns/widgets"/>\n',
+        )
         put(self.project / "public/index.html", b"placeholder")
         put(offline / "Info.plist", b"info")
         put(resources / "routes.json", b"routes")
@@ -158,6 +162,25 @@ class TransferTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "rebuild-failed"):
                 payload.run(self.args)
         self.assertFalse(self.artifact.exists())
+
+    def test_unchecked_configuration_sibling_fails_before_packaging(self):
+        def wrong_widget(*args, **kwargs):
+            self.stage(*args, **kwargs)
+            if not kwargs["verify"]:
+                put(self.project / "config.xml", b'<widget id="wrong"/>')
+
+        with patch.object(self.stub, "stage", side_effect=wrong_widget):
+            with self.assertRaisesRegex(ValueError, "wrong-project-resource"):
+                payload.run(self.args)
+        self.assertFalse(self.artifact.exists())
+
+    def test_placeholder_is_not_transferred_or_accepted_on_receiver(self):
+        self.package()
+        self.assertFalse((self.artifact / "public").exists())
+        put(self.project / "public/index.html", b"placeholder")
+        with self.assertRaisesRegex(ValueError, "existing-project-assets"):
+            payload.run(self.args)
+        self.assertFalse((self.project / "public-offline").exists())
 
     def test_wrong_or_dirty_source(self):
         self.package()
