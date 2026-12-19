@@ -167,14 +167,24 @@ export class TargetSettlement {
     return this.store.get<Pair>(current + scope.profileGeneration);
   }
 
+  // Before contributor generations lived on reviewed pointers, a retired
+  // source could leave only the editor on the pair. Never infer authorship
+  // from that editor when carrying values forward or renewing a hold.
+  private attributable(pair: Pair) {
+    if (!this.access.contributors || pair.binding.mode === 'seed') return true;
+    const ids = pair.contributors;
+    return Array.isArray(ids) && ids.length > 0 && new Set(ids).size === ids.length
+      && ids.every(id => typeof id === 'string' && id.trim().length > 0);
+  }
+
   matchesBase(scope: Scope, revision: number) {
     const pair = this.pointer(scope);
     return !!pair && pair.scope.profile === scope.profile && pair.scope.currentRevision === scope.currentRevision
-      && pair.revision === revision;
+      && pair.revision === revision && this.attributable(pair);
   }
 
   private async load(pair: Pair, allowed: () => boolean): Promise<Documents | undefined> {
-    if (!allowed()) return;
+    if (!allowed() || !this.attributable(pair)) return;
     const targets = await this.data.read(pair.targets.key);
     if (targets === null || await sha256(targets) !== pair.binding.targetsSHA256 || !allowed()) return;
     const removed = await this.data.read(pair.removed.key);

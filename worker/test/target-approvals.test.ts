@@ -850,3 +850,52 @@ it('pins both documents when owner retirement interrupts a surviving pair check'
   expect(bucket.files.size).toBe(0);
   expect(await imports.bootstrap.read(current)).toEqual({ status: 403 });
 });
+
+it.each(['missing', 'empty', 'blank', 'duplicate'])(
+  'keeps a reviewed pair with %s contributor evidence on hold across restarts', async fault => {
+    const { authority, owner, imports, review, store, bucket, contributor, access, restart } = await fixture();
+    const first = review();
+    expect(await imports.register(first.id)).toBe(true);
+    expect((await first.apply()).status).toBe(200);
+    await imports.retire(first.proof.sourceVersion);
+    const key = 'targets:current:' + owner.profileGeneration;
+    const pair = store.get<{ contributors?: string[] }>(key)!;
+    // Older imports persisted the source link separately from the pointer.
+    if (fault === 'missing') delete pair.contributors;
+    else pair.contributors = fault === 'empty' ? [] : fault === 'blank' ? [' '] : ['other', 'other'];
+    store.put(key, pair);
+    const before = new Map(bucket.files);
+    access.clean = true;
+    expect(await authority.acceptDeletion(contributor)).toBe(true);
+    const current = { ...owner, currentRevision: authority.revision(owner.profileGeneration)! };
+    for (let i = 0; i < 2; i++) {
+      const fresh = restart();
+      expect((await fresh.authority.recover()).pending).toEqual(['author']);
+      expect(await fresh.service.read(current)).toEqual({ status: 403 });
+      expect(bucket.files).toEqual(before);
+    }
+    const final = restart();
+    expect(await final.authority.acceptDeletion(current)).toBe(true);
+    expect((await final.authority.recover()).pending).toEqual([]);
+    expect(bucket.files.size).toBe(0);
+  },
+);
+
+it('cannot read or approve further edits from a replacement without its contributors', async () => {
+  const { owner, imports, review, store, restart } = await fixture();
+  const first = review();
+  expect(await imports.register(first.id)).toBe(true);
+  expect((await first.apply()).status).toBe(200);
+  const key = 'targets:current:' + owner.profileGeneration;
+  const original = store.get<{ contributors?: string[] }>(key)!;
+  const damaged = { ...original };
+  delete damaged.contributors;
+  store.put(key, damaged);
+  const next = review(false, { revision: 2 });
+  const fresh = restart();
+  expect(await fresh.service.read(owner)).toEqual({ status: 503 });
+  expect(await fresh.imports.register(next.id)).toBe(false);
+  store.put(key, original);
+  expect((await fresh.service.read(owner)).status).toBe(200);
+  expect(await fresh.imports.register(next.id)).toBe(true);
+});
