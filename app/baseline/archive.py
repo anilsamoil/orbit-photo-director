@@ -1,8 +1,10 @@
 """Compare a device App archive with a freshly rebuilt offline planner and map."""
 
+import argparse
 import hashlib
 import os
 import plistlib
+import sys
 from pathlib import Path
 from struct import unpack_from
 from xml.parsers.expat import ExpatError
@@ -44,7 +46,7 @@ def _verify_privacy(app: Path) -> None:
     )
 
 
-def verify_archive(stage: Path, archive: Path) -> None:
+def verify_archive(stage: Path, archive: Path) -> dict:
     products = archive / "Products"
     applications = products / "Applications"
     app = applications / "App.app"
@@ -61,6 +63,14 @@ def verify_archive(stage: Path, archive: Path) -> None:
         and properties.get("Architectures") == ["arm64"],
         "wrong-archive-scheme-or-product",
     )
+    info = verify_app(stage, app)
+    for field in ("CFBundleIdentifier", "CFBundleVersion", "CFBundleShortVersionString"):
+        _require(info.get(field) and info[field] == properties.get(field), "wrong-archive-version")
+    return info
+
+
+def verify_app(stage: Path, app: Path) -> dict:
+    _require(app.is_dir() and not app.is_symlink(), "invalid-app-directory")
     _verify_privacy(app)
     info = _info(app)
     _require(
@@ -71,10 +81,13 @@ def verify_archive(stage: Path, archive: Path) -> None:
         and info.get("CAPACITOR_DEBUG") == "",
         "wrong-device-app",
     )
-    for field in ("CFBundleIdentifier", "CFBundleVersion", "CFBundleShortVersionString"):
-        _require(info.get(field) and info[field] == properties.get(field), "wrong-archive-version")
 
     expected = _info(stage)
+
+    def launch(settings: dict) -> dict:
+        return {key: value for key, value in settings.items() if key.startswith("UILaunch")}
+
+    _require(launch(info) == launch(expected), "wrong-planner-launch")
     scenes = expected["UIApplicationSceneManifest"]
     entries = scenes["UISceneConfigurations"]["UIWindowSceneSessionRoleApplication"]
     delegate = entries[0]["UISceneDelegateClassName"]
@@ -109,3 +122,56 @@ def verify_archive(stage: Path, archive: Path) -> None:
         and pin + b"\x00" in executable,
         "wrong-device-executable-or-inventory",
     )
+    return info
+
+
+def verify_internal(args: argparse.Namespace) -> None:
+    project = args.project
+    stage = project / "public-offline"
+    if args.archive:
+        info = verify_archive(stage, args.archive)
+        app = args.archive / "Products/Applications/App.app"
+    else:
+        app = args.app
+        info = verify_app(stage, app)
+    _require(
+        args.version
+        and info.get("CFBundleShortVersionString") == args.version
+        and args.build
+        and info.get("CFBundleVersion") == args.build,
+        "unexpected-release-version",
+    )
+    _require(info.get("ITSAppUsesNonExemptEncryption") is False, "wrong-export-declaration")
+    for name in ("capacitor.config.json", "config.xml"):
+        _require(_read(project / name) == _read(app / name), "wrong-capacitor-resource")
+    for destination in ("export", "upload"):
+        options = _info(args.options, f"{destination}.plist")
+        _require(
+            options.get("method") == "app-store-connect"
+            and options.get("destination") == destination
+            and options.get("manageAppVersionAndBuildNumber") is False
+            and options.get("testFlightInternalTestingOnly") is True,
+            "wrong-internal-options",
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check the restored internal planner build")
+    parser.add_argument("--project", required=True, type=Path)
+    product = parser.add_mutually_exclusive_group(required=True)
+    product.add_argument("--archive", type=Path)
+    product.add_argument("--app", type=Path)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--build", required=True)
+    parser.add_argument("--options", required=True, type=Path)
+    try:
+        verify_internal(parser.parse_args(argv))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        print("Internal planner verification failed", file=sys.stderr)
+        return 1
+    print("Verified internal planner contents and distribution options")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
