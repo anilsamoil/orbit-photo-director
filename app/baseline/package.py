@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD_INPUTS = (
     "VERSION",
     "targets.json",
+    "app/CAPACITOR-LICENSE",
+    "app/licenses",
     "app/baseline/__init__.py",
     "app/baseline/build.py",
     "generator/__init__.py",

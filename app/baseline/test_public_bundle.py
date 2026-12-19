@@ -41,6 +41,9 @@ def compiled(tmp_path_factory):
     for relative in [
         "VERSION",
         "targets.json",
+        "app/CAPACITOR-LICENSE",
+        "app/licenses",
+        "frontend/test/fixtures/fonts/OFL-1.1.txt",
         "app/baseline/__init__.py",
         "app/baseline/build.py",
         "generator/__init__.py",

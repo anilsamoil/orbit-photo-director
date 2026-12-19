@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { Window } from 'happy-dom';
+import { type Element, Window } from 'happy-dom';
 import type { UserConfig } from 'vite';
 
 import { baselineMembers } from '../src/host/catalogue';
@@ -12,7 +12,34 @@ import { indexIosBuild } from './ios-asset-index';
 
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 
-function publicShell(html: string): string {
+function addLicenses(root: string, list: Element) {
+  const doc = list.ownerDocument;
+  const map = JSON.parse(readFileSync(join(root, 'node_modules/maplibre-gl/package.json'), 'utf8'));
+  const notices = [
+    ['MapLibre GL JS', 'node_modules/maplibre-gl/LICENSE.txt'],
+    ['MapLibre dependencies', `../app/licenses/maplibre-${map.version}.txt`],
+    ['satellite.js', 'node_modules/satellite.js/LICENSE.md'],
+    ['Vite', 'node_modules/vite/LICENSE.md'],
+    ['Capacitor', '../app/CAPACITOR-LICENSE'],
+    ['Capacitor Swift Package', '../app/licenses/capacitor-spm.txt'],
+    ['Apache Cordova', '../app/licenses/cordova.txt'],
+    ['D-DIN', 'public/fonts/COPYING.txt'],
+    ['Open Sans', 'public/glyphs/SOURCE.txt'],
+    ['JetBrains Mono', 'test/fixtures/fonts/OFL-1.1.txt'],
+  ] as const;
+  for (const [title, path] of notices) {
+    const license = readFileSync(join(root, path), 'utf8');
+    const item = doc.createElement('details');
+    const summary = doc.createElement('summary');
+    summary.textContent = title;
+    const text = doc.createElement('pre');
+    text.textContent = (title === 'Vite' ? license.split('# Licenses of bundled dependencies')[0]! : license).trim();
+    item.append(summary, text);
+    list.append(item);
+  }
+}
+
+function publicShell(root: string, html: string): string {
   const window = new Window({ settings: {
     disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true,
     disableCSSFileLoading: true, disableIframePageLoading: true,
@@ -34,7 +61,16 @@ function publicShell(html: string): string {
     <summary>Settings</summary>
     <a href="https://privacy.expedition75.com/" target="_blank" rel="noopener noreferrer">Privacy Policy</a>
     <p>Opens online. No sign-in required.</p>
+    <button type="button" popovertarget="licenses">Software licenses</button>
+    <section id="licenses" popover aria-labelledby="license-title">
+      <header>
+        <h2 id="license-title">Software licenses</h2>
+        <button type="button" popovertarget="licenses" popovertargetaction="hide">Done</button>
+      </header>
+      <div class="license-list"></div>
+    </section>
   `;
+  addLicenses(root, settings.querySelector('.license-list')!);
   doc.body.replaceChildren(get('.topbar'), get('#view'), get('#status-banner'), settings, script);
   doc.body.className = '';
   get('.topbar-identity').replaceChildren(get('.brand'), get('#live-readout'), get('#live-readout-toggle'));
@@ -184,7 +220,7 @@ export function iosBuild(root: string): UserConfig {
             throw new Error('Unexpected iOS build options');
           }
         },
-        transformIndexHtml: { order: 'pre', handler: publicShell },
+        transformIndexHtml: { order: 'pre', handler: html => publicShell(root, html) },
         generateBundle() {
           for (const id of this.getModuleIds()) {
             if (mapModules.has(id)) continue;

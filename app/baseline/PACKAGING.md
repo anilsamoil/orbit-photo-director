@@ -99,8 +99,11 @@ SNAP_OFFLINE=YES 'SNAP_CONDITION_YES=SNAP_OFFLINE SNAP_MAP_TESTS' \
   -only-testing:AppUITests/OfflineAtlasProbe
 ```
 
-Expect two tests per simulator. The map test requires the Map tab, the
-NASA and Natural Earth credits, Day and Night controls, labels and zoom.
+Expect three tests per simulator. They cover the cold launch, the view
+from the station and the atlas. In Settings, open **Software licenses**
+offline and check that **Done** returns to Settings. The map test requires
+the Map tab, NASA and Natural Earth credits, Day and Night controls,
+labels and zoom.
 It captures each map state and returns to the map from Queue. The map
 uses the installed orbit, including its actual epoch and age warning.
 These simulator checks do not establish physical offline operation.
