@@ -44,6 +44,8 @@ def stage(
                 "".join(f"{pins[name]}  {name}\n" for name in sorted(pins)), encoding="ascii"
             )
         info.pop("UIMainStoryboardFile", None)
+        info.pop("UILaunchStoryboardName", None)
+        info["UILaunchScreen"] = {"UIColorName": "PlannerBackground"}
         scenes = info["UIApplicationSceneManifest"]["UISceneConfigurations"]
         for scene in scenes["UIWindowSceneSessionRoleApplication"]:
             scene.pop("UISceneStoryboardFile", None)
