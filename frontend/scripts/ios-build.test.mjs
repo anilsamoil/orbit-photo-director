@@ -77,6 +77,15 @@ test('inventory binds exact shell and public baseline bytes', () => {
   assert.equal(file(web, 'index.html').includes("connect-src 'none'"), true);
 });
 
+test('Open Sans glyphs ship with the original credit and complete Apache 2.0 license', () => {
+  const notice = file(web, 'glyphs/SOURCE.txt').replaceAll('\r\n', '\n');
+  const credit = 'Digitized data copyright © 2010-2011, Google Corporation.\n';
+  assert.ok(notice.includes(credit));
+  // https://www.apache.org/licenses/LICENSE-2.0.txt, identical to OpenMapTiles open-sans/LICENSE.txt with LF endings.
+  const license = notice.slice(notice.indexOf(credit) + credit.length);
+  assert.equal(sha(license), 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30');
+});
+
 test('a build requires explicit matching local inputs', () => {
   for (const override of [{ OPD_IOS_ELEMENTS: '' }, { OPD_IOS_ELEMENTS_SHA256: '0'.repeat(64) },
     { OPD_IOS_GENERATED_AT: '2026-11-14T07:00:00Z' }]) {

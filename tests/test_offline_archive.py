@@ -210,3 +210,162 @@ def test_rejects_wrong_app_privacy_manifest(candidate, change):
             manifest["NSPrivacyAccessedAPITypes"].append({})
         path.write_bytes(plistlib.dumps(manifest))
     assert prepare_ios.main() == 1
+
+
+@pytest.fixture
+def trial(candidate, tmp_path):
+    project = tmp_path / "app/ios/App/App"
+    for name in ("capacitor.config.json", "config.xml"):
+        (project / name).write_text(name)
+        (candidate / name).write_text(name)
+    options = tmp_path / "options"
+    options.mkdir()
+    for destination in ("export", "upload"):
+        data = {
+            "method": "app-store-connect",
+            "destination": destination,
+            "manageAppVersionAndBuildNumber": False,
+            "testFlightInternalTestingOnly": True,
+        }
+        (options / f"{destination}.plist").write_bytes(plistlib.dumps(data))
+    return [
+        "--project",
+        str(project),
+        "--version",
+        "1.0",
+        "--build",
+        "12",
+        "--options",
+        str(options),
+        "--archive",
+        str(candidate.parents[2]),
+    ]
+
+
+def test_internal_readback_uses_only_the_standard_library(trial, candidate):
+    import subprocess
+
+    args = [sys.executable, "-B", "-S", "-m", "app.baseline.archive"]
+    for product in (trial, [*trial[:-2], "--app", str(candidate)]):
+        run = subprocess.run([*args, *product], capture_output=True, text=True)  # noqa: S603
+        assert run.returncode == 0
+        assert run.stdout.strip() == "Verified internal planner contents and distribution options"
+        assert not run.stderr
+
+
+@pytest.mark.parametrize("index,value", [(3, "1.1"), (5, "13"), (5, "")])
+def test_reject_different_intended_version(trial, index, value):
+    from app.baseline import archive
+
+    trial[index] = value
+    assert archive.main(trial) == 1
+
+
+@pytest.mark.parametrize("name", ["config.xml", "capacitor.config.json"])
+@pytest.mark.parametrize("change", ["different", "link", "missing"])
+def test_reject_wrong_capacitor_resource(trial, candidate, name, change):
+    from app.baseline import archive
+
+    asset = candidate / name
+    asset.unlink()
+    if change == "different":
+        asset.write_text("unreviewed host")
+    elif change == "link":
+        asset.symlink_to(Path(trial[1]) / name)
+    assert archive.main(trial) == 1
+
+
+@pytest.mark.parametrize("destination", ["export", "upload"])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("testFlightInternalTestingOnly", False),
+        ("testFlightInternalTestingOnly", 1),
+        ("testFlightInternalTestingOnly", None),
+        ("method", "development"),
+        ("manageAppVersionAndBuildNumber", True),
+        ("manageAppVersionAndBuildNumber", 0),
+        ("destination", "other"),
+    ],
+)
+def test_reject_noninternal_delivery(trial, field, value, destination):
+    from app.baseline import archive
+
+    path = Path(trial[7]) / f"{destination}.plist"
+    data = plistlib.loads(path.read_bytes())
+    if value is None:
+        del data[field]
+    else:
+        data[field] = value
+    path.write_bytes(plistlib.dumps(data))
+    assert archive.main(trial) == 1
+
+
+@pytest.mark.parametrize("value", [0, True, None])
+def test_reject_different_export_declaration(trial, candidate, value):
+    from app.baseline import archive
+
+    path = candidate / "Info.plist"
+    info = plistlib.loads(path.read_bytes())
+    key = "ITSAppUsesNonExemptEncryption"
+    if value is None:
+        del info[key]
+    else:
+        info[key] = value
+    path.write_bytes(plistlib.dumps(info))
+    assert archive.main(trial) == 1
+
+
+@pytest.mark.parametrize("change", ["host", "placeholder", "map", "privacy", "scene"])
+def test_exported_app_is_rechecked_independently(trial, candidate, change):
+    from app.baseline import archive
+
+    args = [*trial[:-2], "--app", str(candidate)]
+    assert archive.main(args) == 0
+    if change == "host":
+        (candidate / "public/__g1").mkdir()
+        (candidate / "public/__g1/build.json").write_bytes(b"{}")
+    elif change == "placeholder":
+        (candidate / "public/index.html").write_text("fixture")
+    elif change == "map":
+        next((candidate / "SNAPOffline/maps").iterdir()).unlink()
+    elif change == "privacy":
+        (candidate / "PrivacyInfo.xcprivacy").unlink()
+    else:
+        path = candidate / "Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        info["UIMainStoryboardFile"] = "Main"
+        path.write_bytes(plistlib.dumps(info))
+    assert archive.main(args) == 1
+
+
+@pytest.mark.parametrize("product", ["app", "archive"])
+@pytest.mark.parametrize("wrong", ["storyboard", "color", "override", "ipad", "device", "empty"])
+def test_reject_drift_from_the_prepared_launch_screen(trial, candidate, product, wrong):
+    from app.baseline import archive
+
+    if product == "app":
+        trial = [*trial[:-2], "--app", str(candidate)]
+    stage = Path(trial[1]) / "public-offline/Info.plist"
+    plist = candidate / "Info.plist"
+    for path in (stage, plist):
+        info = plistlib.loads(path.read_bytes())
+        info.pop("UILaunchStoryboardName", None)
+        info["UILaunchScreen"] = {"UIColorName": "PlannerBackground"}
+        path.write_bytes(plistlib.dumps(info))
+    assert archive.main(trial) == 0
+    if wrong == "storyboard":
+        info.pop("UILaunchScreen")
+        info["UILaunchStoryboardName"] = "LaunchScreen"
+    elif wrong == "color":
+        info["UILaunchScreen"]["UIColorName"] = "OtherBackground"
+    elif wrong == "ipad":
+        info["UILaunchScreen~ipad"] = {"UIColorName": "OtherBackground"}
+    elif wrong == "device":
+        info["UILaunchStoryboardName-iphoneos~iphone"] = "LaunchScreen"
+    elif wrong == "override":
+        info["UILaunchStoryboards"] = {"UIDefaultLaunchStoryboard": "LaunchScreen"}
+    else:
+        info.pop("UILaunchScreen")
+    plist.write_bytes(plistlib.dumps(info))
+    assert archive.main(trial) == 1

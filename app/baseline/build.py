@@ -9,18 +9,10 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from sgp4.earth_gravity import wgs72
-from sgp4.io import twoline2rv, verify_checksum
-
-from generator.manifest import utcnow_iso
-from generator.orbit import (
-    TLE,
-    fit_iss_polynomial,
-    freshness_factor,
-    sample_track_points,
-    tle_age_hours,
-)
+if TYPE_CHECKING:
+    from generator.orbit import TLE
 
 PUBLIC_TARGETS = Path(__file__).resolve().parents[2] / "targets.json"
 # Changing the curated catalogue requires reviewing the public file and updating this pin.
@@ -58,7 +50,13 @@ def _pinned(path: Path, digest: str) -> object:
     return json.loads(data.decode("utf-8"), object_pairs_hook=_unique)
 
 
-def _elements(path: Path, digest: str) -> TLE:
+def _elements(path: Path, digest: str) -> "TLE":
+    from sgp4.earth_gravity import wgs72
+    from sgp4.io import twoline2rv, verify_checksum
+
+    from generator.manifest import utcnow_iso
+    from generator.orbit import TLE
+
     document = _pinned(path, digest)
     _require(
         isinstance(document, dict) and set(document) == {"source", "epoch", "line1", "line2"},
@@ -147,6 +145,14 @@ def _entry(path: str, data: bytes) -> dict:
 
 def files(elements: Path, digest: str, generated_at: str) -> dict[str, bytes]:
     """Return exactly one immutable, content-addressed public generation."""
+    from generator.manifest import utcnow_iso
+    from generator.orbit import (
+        fit_iss_polynomial,
+        freshness_factor,
+        sample_track_points,
+        tle_age_hours,
+    )
+
     now = datetime.fromisoformat(generated_at)
     _require(
         generated_at.endswith("Z") and now.microsecond == 0 and generated_at == utcnow_iso(now),

@@ -133,3 +133,16 @@ and no tracking or data collection. Verification requires these declarations
 at the root of the archived App. Review them again before enabling accounts,
 sync or other data flows. SDK privacy review and signed installation checks
 remain separate.
+
+### W-70 internal planner readback
+
+After verifying the restored inputs, check the App archive and the unpacked exported app separately. Supply the reviewed marketing version, the build number assigned to this run and the directory containing its export and upload option plists. Run from the reviewed source root.
+
+```bash
+python3 -BS -m app.baseline.archive --project app/ios/App/App \
+  --archive "$ARCHIVE" --version "$VERSION" --build "$BUILD" --options "$OPTIONS"
+python3 -BS -m app.baseline.archive --project app/ios/App/App \
+  --app "$EXTRACTED/Payload/App.app" --version "$VERSION" --build "$BUILD" --options "$OPTIONS"
+```
+
+These standard-library checks require matching planner content, Capacitor configuration, app privacy and export declarations, unchanged build numbering and internal-only TestFlight options. Keep the separate identity, signing, SDK and upload checks. The commands perform no signing, export or upload.

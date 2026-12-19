@@ -62,6 +62,7 @@ Each row records the date, decision and reason. The D-series decisions are in [t
 | 2026-12-13 | W-40(a) uses the resolved tile URL and zoom to select one enabled product before choosing a cache or routing a session tile. | W-10 browser templates group products that carry different iOS permissions. Partial product names and unresolved templates cannot establish those permissions. |
 | 2026-12-15 | [W-20(c)](#w-20c-protocol-for-shared-profiles) uses owner-committed grant generations and durable, resumable fences. Apply the stricter public handoff rule to shared data. | An old admission must expire when access changes, including while another owner is unavailable. |
 | 2026-12-17 | Select the [public offline planner](../../app/baseline/PACKAGING.md#app-target) explicitly with `SNAP_OFFLINE=YES` on the App scheme. Compile the generated inventory pin. | Keep the placeholder and G1 builds reproducible. Only the committed bundled main frame gets read access to the signed-out plan. |
+| 2026-12-18 | The owner approved an internal TestFlight trial for the signed-out planner. Verify the intended App build and internal-only delivery separately from HostProof. | Ground testers can exercise offline planning while the authenticated W-21, G2 and G3 proofs remain open. |
 
 ## G1 on-device gate
 

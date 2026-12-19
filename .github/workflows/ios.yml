@@ -121,23 +121,30 @@ jobs:
               sys.exit("Expected one available simulator with a device identifier")
           print(matching[0])
           ')
+          # Finish compilation before booting the simulator. Keep the first WebView
+          # launch cold and run its original rendering checks exactly once.
+          build=(
+            -project app/ios/App/App.xcodeproj
+            -scheme App
+            -configuration Debug
+            -onlyUsePackageVersionsFromResolvedFile
+            -destination "platform=iOS Simulator,name=$SIMULATOR_NAME,OS=$SIMULATOR_OS"
+            -destination-timeout 60
+            -derivedDataPath "$RUNNER_TEMP/SNAP-launch-build"
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=''
+          )
+          xcodebuild build-for-testing "${build[@]}" \
+            2>&1 | tee "$RUNNER_TEMP/ios-build.log"
           if ! xcrun simctl bootstatus "$simulator" -b >/dev/null 2>&1; then
             echo "::error::Could not boot $SIMULATOR_NAME on $SIMULATOR_OS"
             exit 1
           fi
-          xcodebuild test \
-            -project app/ios/App/App.xcodeproj \
-            -scheme App \
-            -configuration Debug \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -destination "platform=iOS Simulator,name=$SIMULATOR_NAME,OS=$SIMULATOR_OS" \
-            -destination-timeout 60 \
+          xcodebuild test-without-building "${build[@]}" \
             -only-testing:AppUITests/LaunchTests \
             -parallel-testing-enabled NO \
             -maximum-concurrent-test-simulator-destinations 1 \
             -resultBundlePath "$RUNNER_TEMP/SNAP-launch.xcresult" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' \
-            2>&1 | tee "$RUNNER_TEMP/ios-build.log"
+            2>&1 | tee -a "$RUNNER_TEMP/ios-build.log"
       - name: Export test attachments
         if: always()
         shell: bash
