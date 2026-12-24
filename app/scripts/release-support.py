@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build inputs and redacted evidence for the signed HostProof workflow."""
+"""Build inputs and redacted evidence for SNAP releases."""
 
 import argparse
 from fnmatch import fnmatchcase
@@ -15,6 +15,8 @@ import sys
 from xml.parsers.expat import ExpatError
 from zipfile import BadZipFile, ZipFile
 
+ROOT = Path(__file__).resolve().parents[2]
+PLANNER_STAGE = ROOT / "app/ios/App/App/public-offline"
 PROJECT_ASSETS = ("public-proof", "HostProof-Info.plist", "capacitor.config.json", "config.xml")
 MANIFEST = "sha256-manifest.json"
 BUNDLE_ID = "dev.astroanil.snap"
@@ -168,7 +170,7 @@ def read_entitlements(app):
     return entitlements
 
 
-def verify_signing(app, build, phase):
+def verify_signing(app, build, phase, product="host_proof"):
     team = os.environ["TEAM_ID"]
     if not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise ReleaseError("Invalid Apple developer team ID")
@@ -177,8 +179,24 @@ def verify_signing(app, build, phase):
         raise ReleaseError("Signed product bundle ID or build number does not match the release")
     if info.get("ITSAppUsesNonExemptEncryption") is not False:
         raise ReleaseError("Signed proof is missing the encryption exemption declaration")
-    if not (app / "public" / "__g1" / "build.json").is_file():
-        raise ReleaseError("Signed proof is missing its bundled build marker")
+    proof = app / "public" / "__g1"
+    if product == "host_proof":
+        if not (proof / "build.json").is_file():
+            raise ReleaseError("Signed proof is missing its bundled build marker")
+    elif product == "offline_planner":
+        if proof.exists() or proof.is_symlink():
+            raise ReleaseError("Unexpected HostProof marker in offline planner")
+        if sys.version_info < (3, 11):  # noqa: UP036 - Xcode can provide Python 3.9
+            raise ReleaseError("The offline planner requires Python 3.11 or later")
+        sys.path.insert(0, str(ROOT))
+        from app.baseline.archive import verify_app
+
+        try:
+            verify_app(PLANNER_STAGE, app)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
+            raise ReleaseError("Offline planner verification failed") from error
+    else:
+        raise ReleaseError("Unknown release product")
     run_silently("codesign", "--verify", "--deep", "--strict", app)
     signature = run_silently("codesign", "-dv", "--verbose=4", app, output="stderr").decode()
     facts = signature.splitlines()
@@ -292,6 +310,9 @@ def main():
     signing.add_argument("app", type=Path)
     signing.add_argument("build")
     signing.add_argument("phase", choices=("archive", "export"))
+    signing.add_argument(
+        "--product", choices=("host_proof", "offline_planner"), default="host_proof"
+    )
     summary = commands.add_parser("summarize-xcode")
     summary.add_argument("source", type=Path)
     summary.add_argument("output", type=Path)
@@ -310,7 +331,7 @@ def main():
         elif args.command == "prepare-export":
             prepare_export(args.directory, args.audience)
         elif args.command == "verify-signing":
-            verify_signing(args.app, args.build, args.phase)
+            verify_signing(args.app, args.build, args.phase, args.product)
         elif args.command == "summarize-xcode":
             summarize_xcode(args.source, args.output, args.phase, args.status)
         elif args.command == "scan":

@@ -1,10 +1,12 @@
 from base64 import b64encode
 from contextlib import redirect_stdout
+import hashlib
 import importlib.util
 import io
 import json
 from pathlib import Path
 import plistlib
+from struct import pack
 from subprocess import CompletedProcess, run
 import sys
 from tempfile import TemporaryDirectory
@@ -261,8 +263,88 @@ class ReleaseSupportTests(unittest.TestCase):
                      env={"TEAM_ID": TEAM_ID_FIXTURE}, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_planner_cli_refuses_proof_marker_without_signing_tools(self):
+        app = self.root / "App.app"
+        marker = app / "public" / "__g1"
+        marker.mkdir(parents=True)
+        (marker / "build.json").write_text("{}")
+        (app / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": support.BUNDLE_ID,
+            "CFBundleVersion": "1.2.4",
+            "ITSAppUsesNonExemptEncryption": False,
+        }))
+
+        def reject(reason):
+            result = run(  # noqa: S603
+                [sys.executable, "-IBS", SPEC.origin, "verify-signing", str(app), "1.2.4",
+                 "export", "--product", "offline_planner"],
+                env={"TEAM_ID": TEAM_ID_FIXTURE, "PATH": ""}, cwd=self.root,
+                text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr.strip(), reason)
+            self.assertEqual(result.stdout, "")
+
+        reject("Unexpected HostProof marker in offline planner")
+        (marker / "build.json").unlink()
+        marker.rmdir()
+        reject("Offline planner verification failed")
+
+    def test_planner_checks_staged_files_and_still_verifies_both_signatures(self):
+        app = self.root / "App.app"
+        stage = self.root / "public-offline"
+        stage.mkdir()
+        app.mkdir()
+        info = {
+            "CFBundleIdentifier": support.BUNDLE_ID,
+            "CFBundleVersion": "1.2.4",
+            "CFBundleShortVersionString": "1.0",
+            "ITSAppUsesNonExemptEncryption": False,
+            "CFBundleExecutable": "App",
+            "DTPlatformName": "iphoneos",
+            "UIDeviceFamily": [1, 2],
+            "CAPACITOR_DEBUG": "",
+            "SNAPMapSHA256": {"day": hashlib.sha256(b"map").hexdigest()},
+            "UIApplicationSceneManifest": {"UISceneConfigurations": {
+                "UIWindowSceneSessionRoleApplication": [
+                    {"UISceneDelegateClassName": "App.SceneDelegate"}
+                ]
+            }},
+        }
+        for folder in (stage, app):
+            (folder / "Info.plist").write_bytes(plistlib.dumps(info))
+        privacy = Path(SPEC.origin).parents[1] / "ios/App/App/PrivacyInfo.xcprivacy"
+        (app / privacy.name).write_bytes(privacy.read_bytes())
+        for name, data in {
+            "dist-ios/index.html": b"plan", "maps/day": b"map",
+            "dist-ios-native/inventory.json": b"{}", "routes.json": b"[]",
+        }.items():
+            path = app / (
+                "public/index.html" if name.startswith("dist-ios/") else f"SNAPOffline/{name}"
+            )
+            for file in (stage / "Resources" / name, path):
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(data)
+        pin = hashlib.sha256(b"{}").hexdigest().encode()
+        (app / "App").write_bytes(pack("<II4xI", 0xFEEDFACF, 0x0100000C, 2) + pin + b"\0")
+        (app / "App").chmod(0o755)
+        self.enterContext(patch.object(support, "PLANNER_STAGE", stage))
+        self.assert_signatures(app, "offline_planner")
+
+        with (
+            patch.dict("os.environ", TEAM_ID=TEAM_ID_FIXTURE),
+            patch.object(support, "run_silently") as tools,
+        ):
+            with self.assertRaisesRegex(support.ReleaseError, "missing its bundled build marker"):
+                support.verify_signing(app, "1.2.4", "archive")
+            (app / "SNAPOffline/maps/day").write_bytes(b"changed")
+            with self.assertRaisesRegex(
+                support.ReleaseError, "Offline planner verification failed"
+            ):
+                support.verify_signing(app, "1.2.4", "export", "offline_planner")
+            tools.assert_not_called()
+
     def test_signing_verification_reports_only_public_fields(self):
-        team = TEAM_ID_FIXTURE
         bundle = support.BUNDLE_ID
         app = self.root / "App.app"
         markers = app / "public" / "__g1"
@@ -274,6 +356,11 @@ class ReleaseSupportTests(unittest.TestCase):
             "CFBundleShortVersionString": "1.0",
             "ITSAppUsesNonExemptEncryption": False,
         }))
+        self.assert_signatures(app)
+
+    def assert_signatures(self, app, *product):
+        team = TEAM_ID_FIXTURE
+        bundle = support.BUNDLE_ID
         for phase, identity, profile_type in (
             ("archive", "Apple Development", "Development"),
             ("export", "Apple Distribution", "App Store"),
@@ -298,7 +385,7 @@ class ReleaseSupportTests(unittest.TestCase):
                 patch.object(support, "run_silently", side_effect=results),
                 redirect_stdout(io.StringIO()) as log,
             ):
-                support.verify_signing(app, "1.2.4", phase)
+                support.verify_signing(app, "1.2.4", phase, *product)
                 output = log.getvalue()
                 self.assertNotIn(team, output)
                 self.assertEqual(output.splitlines(), [
