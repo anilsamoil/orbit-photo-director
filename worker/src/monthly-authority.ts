@@ -51,10 +51,11 @@ export class MonthlyAuthority {
     uploads: MonthlyUploads,
     private readonly access: MonthlyAccess,
     private readonly now = Date.now,
+    legacy?: Pick<MonthlyUploads, 'read' | 'remove'>,
   ) {
     this.resolveSource = access.resolveSource?.bind(access);
     this.writer = new MonthlySettlement(store, uploads, (scope, origin) => this.admitted(scope, origin),
-      this.resolveSource);
+      this.resolveSource, legacy);
   }
 
   private admitted(scope: Scope, origin: string) {
@@ -98,6 +99,10 @@ export class MonthlyAuthority {
     return this.store.get<number>(history(generation, revision));
   }
 
+  adoptLegacyLogs(...args: Parameters<MonthlySettlement['adoptLegacyLogs']>) {
+    return this.writer.adoptLegacyLogs(...args);
+  }
+
   submit(...args: Parameters<MonthlySettlement['submit']>) {
     if (!this.resolveSource) {
       const { payload } = args[1];
@@ -131,6 +136,7 @@ export class MonthlyAuthority {
   async acceptDeletion(scope: Scope): Promise<boolean> {
     const { actorGeneration: actor, profileGeneration } = scope;
     const accepted = this.store.transactionSync(() => {
+      if (!this.writer.ready()) return false;
       const home = this.profile(profileGeneration);
       if (!home || home.owner !== actor || home.revision !== scope.currentRevision
         || home.name !== scope.profile || this.store.get(jobs + actor)) return false;

@@ -91,7 +91,11 @@ export function selectMonthlyLog(
   });
 }
 
-type LegacyObject = Readonly<{ path: string; body: string }>;
+export type LegacyObject = Readonly<{ path: string; body: string }>;
+
+export function legacyLogPath(path: string) {
+  return typeof path === 'string' && /^log\/[0-9]{4}(?:0[1-9]|1[0-2])\/[a-zA-Z0-9_|-]{1,161}\.json$/.test(path);
+}
 
 export function indexLegacyLogs(
   objects: Iterable<LegacyObject>,
@@ -101,7 +105,7 @@ export function indexLegacyLogs(
   const reservations = new Map<string, MonthlyLog>();
   const paths = new Set<string>();
   for (const { path, body } of objects) {
-    if (paths.has(path) || !/^log\/[0-9]{4}(?:0[1-9]|1[0-2])\/[^/~]+\.json$/.test(path)) {
+    if (paths.has(path) || !legacyLogPath(path)) {
       throw new Error('invalid legacy path');
     }
     paths.add(path);

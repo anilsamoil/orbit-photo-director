@@ -1,5 +1,5 @@
 import { bindRating, joinRatings, observation, ratingInput, ratingKey, shootReference } from './monthly-rating';
-import { reservationIdentity, selectMonthlyLog, type MonthlyLog } from './monthly-log';
+import { indexLegacyLogs, reservationIdentity, selectMonthlyLog, type LegacyObject, type MonthlyLog } from './monthly-log';
 import {
   bindSource, derivedFrom, requiresSource, survivorPrefix, type BoundLog, type SourceResolver, type Survivor,
 } from './monthly-lineage';
@@ -12,7 +12,10 @@ type Result = 'committed' | 'pending' | 'closed';
 type Coordinator = 'standalone' | 'authority';
 type Receipt = Coordinator | 'retirement';
 type PurgeIntent = Coordinator | 'expiry' | 'linked';
+type LegacyState = { waiting: true } | { pending: string } | { adopted: number };
+const legacyKey = 'monthly:legacy';
 type RecordState = {
+  legacy?: true;
   id: string;
   key: string;
   index: string | null;
@@ -78,10 +81,13 @@ async function closureDigest(id: string, receipt: Receipt) {
 const prefix = 'monthly:record:';
 const fence = (kind: 'actor' | 'profile', generation: string) => 'monthly:' + kind + ':' + generation;
 
+async function digest(value: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return btoa(String.fromCharCode(...new Uint8Array(hash)));
+}
+
 async function lookupKey(identity: string | null) {
-  if (identity === null) return null;
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
-  return 'monthly:index:' + btoa(String.fromCharCode(...new Uint8Array(hash)));
+  return identity === null ? null : 'monthly:index:' + await digest(identity);
 }
 
 // Use one durable store per realm. Admission reads current local authority synchronously.
@@ -91,6 +97,7 @@ export class MonthlySettlement {
     private readonly data: MonthlyUploads,
     private readonly admitted: Admission,
     private readonly resolveSource?: SourceResolver,
+    private readonly legacy?: Pick<MonthlyUploads, 'read' | 'remove'>,
   ) {}
 
   private allowed(scope: Scope, owner: string | null) {
@@ -98,6 +105,102 @@ export class MonthlySettlement {
     if (!this.resolveSource && kv.get(requiresSource(scope.profileGeneration))) return false;
     return !!owner && !kv.get(fence('actor', scope.actorGeneration)) && !kv.get(fence('actor', owner))
       && !kv.get(fence('profile', scope.profileGeneration)) && this.admitted(scope, owner) === true;
+  }
+
+  ready() {
+    const state = this.store.get<LegacyState>(legacyKey);
+    return state ? !!this.legacy && 'adopted' in state : !this.legacy;
+  }
+
+  async adoptLegacyLogs(
+    objects: Iterable<LegacyObject>,
+    resolve: (storedProfile: string | undefined) => Scope | undefined,
+    settled: () => boolean,
+  ): Promise<boolean> {
+    const kv = this.store;
+    if (!this.legacy) return false;
+    const entered = kv.transactionSync(() => {
+      if (kv.get(legacyKey)) return true;
+      if (kv.list(prefix).length || kv.list('monthly:index:').length) return false;
+      kv.put<LegacyState>(legacyKey, { waiting: true });
+      return true;
+    });
+    if (!entered) return false;
+
+    const aliases = new Map<string | undefined, Scope>();
+    let scan;
+    try {
+      if (settled() !== true) return false;
+      scan = indexLegacyLogs(objects, name => {
+        const scope = resolve(name);
+        if (!scope || !scope.currentRevision.trim() || !scope.actorGeneration.trim()) return;
+        const pinned = aliases.get(name);
+        if (pinned && pinned.profileGeneration !== scope.profileGeneration) return;
+        aliases.set(name, { ...scope });
+        return scope.profileGeneration;
+      });
+    } finally {
+      await kv.sync();
+    }
+    const { records, reservations } = scan;
+    const admitted = () => {
+      if (settled() !== true) return false;
+      for (const [name, scope] of aliases) {
+        const live = resolve(name);
+        if (!live || live.profileGeneration !== scope.profileGeneration || live.profile !== scope.profile
+          || live.currentRevision !== scope.currentRevision || live.actorGeneration !== scope.actorGeneration
+          || !this.allowed(scope, scope.actorGeneration)) return false;
+      }
+      return true;
+    };
+
+    const ordered = [...records].sort((a, b) => a.destination < b.destination ? -1 : a.destination > b.destination ? 1 : 0);
+    const pending = await digest(JSON.stringify(ordered));
+    const plan = await Promise.all(ordered.map(async log => {
+      const winner = log.identity && reservations.get(log.identity) === log;
+      return { log, index: winner ? await lookupKey(log.identity) : null };
+    }));
+    const retained = () => {
+      const state = kv.get<LegacyState>(legacyKey);
+      if (!state || !('adopted' in state) || state.adopted !== plan.length || !admitted()) return false;
+      const saved = new Map(kv.list<RecordState>(prefix).filter(row => row.legacy).map(row => [row.key, row]));
+      return saved.size === plan.length && plan.every(({ log, index }) => {
+        const row = saved.get(log.destination);
+        return row?.phase === 'committed' && row.index === index && (!index || kv.get(index) === row.id)
+          && JSON.stringify(row.log) === JSON.stringify(log);
+      });
+    };
+    const begin = kv.transactionSync(() => {
+      if (!admitted()) return false;
+      const state = kv.get<LegacyState>(legacyKey);
+      if (!state) return false;
+      if ('adopted' in state) return retained();
+      if ('pending' in state) return state.pending === pending;
+      kv.put<LegacyState>(legacyKey, { pending });
+      return true;
+    });
+    if (!begin) return false;
+    await kv.sync();
+    for (const { log } of plan) {
+      if (!admitted() || await this.legacy.read(log.destination).catch(() => undefined) !== log.body) return false;
+    }
+    const committed = kv.transactionSync(() => {
+      const state = kv.get<LegacyState>(legacyKey);
+      if (!state || !('pending' in state)) return retained();
+      if (state.pending !== pending || !admitted()) return false;
+      for (const { log, index } of plan) {
+        const id = crypto.randomUUID();
+        kv.put<RecordState>(prefix + id, {
+          id, key: log.destination, index, log, legacy: true, phase: 'committed', upload: null,
+        });
+        if (index) kv.put(index, id);
+      }
+      kv.put<LegacyState>(legacyKey, { adopted: plan.length });
+      return true;
+    });
+    if (!committed) return false;
+    await kv.sync();
+    return retained();
   }
 
   private sourceRetired(log: BoundLog) {
@@ -112,7 +215,12 @@ export class MonthlySettlement {
       || saved.key !== row.key || saved.log.profileGeneration !== scope.profileGeneration
       || saved.log.body !== row.log.body || saved.log.actorGeneration !== row.log.actorGeneration
       || (row.phase === 'committed' && saved.phase !== 'committed')
-      || this.sourceRetired(saved.log) || !this.allowed(scope, saved.log.actorGeneration)) return false;
+      || this.sourceRetired(saved.log) || saved.legacy !== row.legacy) return false;
+    if (saved.legacy) {
+      return !!this.legacy && saved.phase === 'committed' && !saved.log.lineage
+        && saved.log.actorGeneration === null && this.allowed(scope, scope.actorGeneration);
+    }
+    if (!this.allowed(scope, saved.log.actorGeneration)) return false;
     if (saved.log.lineage?.action !== 'rate') return true;
     const { id, actorGeneration } = saved.log.lineage.shoot;
     const shot = this.store.get<RecordState>(prefix + id);
@@ -161,7 +269,7 @@ export class MonthlySettlement {
   private reserve(scope: Scope, log: MonthlyLog, index: string | null, shot?: RecordState) {
     const kv = this.store;
     return this.store.transactionSync(() => {
-      if (!this.allowed(scope, scope.actorGeneration)) return null;
+      if (!this.ready() || !this.allowed(scope, scope.actorGeneration)) return null;
       if (shot && !this.rateable(scope, shot)) return null;
       const prior = index && kv.get<string>(index);
       if (prior) {
@@ -169,7 +277,7 @@ export class MonthlySettlement {
         if (!winner || winner.id !== prior || winner.log.identity !== log.identity ||
           winner.log.profileGeneration !== scope.profileGeneration) throw new Error('invalid monthly index');
         const link = winner.log.lineage;
-        if (this.resolveSource && !link) return null;
+        if (this.resolveSource && !link && !winner.legacy) return null;
         if (link?.action === 'rate' ? link.shoot.id !== shot?.id : !!shot) return null;
         return this.current(scope, winner) ? winner : null;
       }
@@ -256,7 +364,9 @@ export class MonthlySettlement {
 
   private async confirm(scope: Scope, row: RecordState, terminal = false): Promise<Result> {
     if (!this.current(scope, row)) return 'pending';
-    const body = await this.data.read(row.key).catch(() => undefined);
+    const data = row.legacy ? this.legacy : this.data;
+    if (!data) return 'pending';
+    const body = await data.read(row.key).catch(() => undefined);
     const result = this.store.transactionSync(() => {
       if (!this.current(scope, row)) return 'pending';
       if (body === row.log.body) {
@@ -354,7 +464,9 @@ export class MonthlySettlement {
       await this.data.abort(key, upload).catch(() => {});
       if (await this.data.listParts(key, upload).catch(() => undefined) !== 'NoSuchUpload') return false;
     }
-    const existing = await this.data.read(key).catch(() => undefined);
+    const data = row.legacy ? this.legacy : this.data;
+    if (!data) return false;
+    const existing = await data.read(key).catch(() => undefined);
     if (existing !== null) {
       if (existing !== row.log.body) return false;
       // A lost completion reply can leave the only proof of a commit in the object.
@@ -365,9 +477,9 @@ export class MonthlySettlement {
         });
         await this.store.sync();
       }
-      await this.data.remove(key).catch(() => {});
+      await data.remove(key).catch(() => {});
     }
-    if (await this.data.read(key).catch(() => undefined) !== null) return false;
+    if (await data.read(key).catch(() => undefined) !== null) return false;
     // A closing Shoot blocks new links. Keep it until every linked upload and
     // object is terminal, so a restart can rediscover all unfinished work.
     if (row.log.lineage?.action === 'shoot') {

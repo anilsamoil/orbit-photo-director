@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as esbuild from 'esbuild';
 import { Miniflare } from 'miniflare';
-import { monthlyR2, type MonthlyS3 } from '../src/monthly-r2';
+import { legacyLogR2, monthlyR2, type MonthlyS3 } from '../src/monthly-r2';
 
 const Key = 'log/22222222-2222-4222-8222-222222222222';
 const operation = '33333333-3333-4333-8333-333333333333';
@@ -27,15 +27,27 @@ function fixture(...replies: unknown[]) {
       return result as ReturnType<MonthlyS3[K]>;
     };
   }
-  const uploads = monthlyR2({
+  const client: MonthlyS3 = {
     createMultipartUpload: step('createMultipartUpload'), uploadPart: step('uploadPart'),
     completeMultipartUpload: step('completeMultipartUpload'), abortMultipartUpload: step('abortMultipartUpload'),
     listParts: step('listParts'), getObject: step('getObject'), deleteObject: step('deleteObject'),
-  });
-  return { uploads, commands };
+  };
+  return { uploads: monthlyR2(client), legacy: () => legacyLogR2(client), commands };
 }
 
 describe('monthly R2 transport', () => {
+  it('limits legacy access to readback and retirement of historical monthly objects', async () => {
+    const { legacy: transport, commands } = fixture();
+    const legacy = transport();
+    expect(Object.keys(legacy).sort()).toEqual(['read', 'remove']);
+    for (const key of [Key, 'log/202413/no.json', 'log/202412/../x.json', 'log/202401/~v2~x.json',
+      'log/202401/name%2Fother.json', 'profiles/alias/targets.json']) {
+      await expect(legacy.read(key)).rejects.toThrow();
+      await expect(legacy.remove(key)).rejects.toThrow();
+    }
+    expect(commands).toEqual([]);
+  });
+
   it('uses one final part, conditionally completes and sends the payload only to UploadPart', async () => {
     const { uploads, commands } = fixture(
       { ...ok, ...upload }, { ...ok, ETag }, { ...ok, ...upload }, { ...ok, Key, ETag },
@@ -175,6 +187,37 @@ it('replays a lost completion across Worker restarts and erases a contributor on
       pending: [], stale: 'closed', sources: 0, records: 0, indexes: 0, receipts: 0, retained: false,
       survivors: [{ id: expect.any(String), action: 'shoot', receivedAt: '2026-01-31T23:59:59Z' }],
       starts: 0, parts: 0, completions: 0, objects: 0, reads: 2, deletes: 1,
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('adopts a legacy reservation on SQLite and reads the original across a workerd restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'monthly-legacy-'));
+  async function run(stage: string) {
+    const local = await r2Fixture(dir);
+    try {
+      const result = await local.dispatchFetch('https://example.invalid/legacy-' + stage, { method: 'POST' });
+      expect(result.status).toBe(200);
+      return await result.json();
+    } finally {
+      await local.dispose();
+    }
+  }
+  try {
+    for (const stage of ['import', 'repeat']) {
+      expect(await run(stage)).toEqual({
+        adopted: true, result: 'committed', records: 1, rateable: [], reference: false,
+        starts: 0, objects: 1, reads: 2, deletes: 0,
+      });
+    }
+    expect(await run('delete')).toEqual({
+      accepted: true, erased: true, records: 0, starts: 0, objects: 0, reads: 2, deletes: 1,
+    });
+    expect(await run('retired')).toEqual({
+      adopted: false, result: 'closed', records: 0, reference: false,
+      starts: 0, objects: 0, reads: 0, deletes: 0,
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
