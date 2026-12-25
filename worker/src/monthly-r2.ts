@@ -1,3 +1,4 @@
+import { legacyLogPath } from './monthly-log';
 import type { MonthlyUploads } from './monthly-settlement';
 
 type ObjectKey = { Key: string };
@@ -58,6 +59,14 @@ function decode(bytes: Uint8Array) {
 // MonthlySettlement owns admission, readback, retries and the durable upload ID.
 export function monthlyR2(client: MonthlyS3): MonthlyUploads {
   return multipart(client, logKey);
+}
+
+export function legacyLogR2(client: MonthlyS3) {
+  const { read, remove } = multipart(client, Key => {
+    check(legacyLogPath(Key));
+    return { Key };
+  });
+  return { read, remove };
 }
 
 export function targetR2(client: MonthlyS3): MonthlyUploads {

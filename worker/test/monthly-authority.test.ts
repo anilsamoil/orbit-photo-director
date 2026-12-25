@@ -1269,3 +1269,63 @@ describe('monthly Shoot retention', () => {
     expect(store.receipts.size).toBe(0);
   });
 });
+
+describe('W-21 migration holds', () => {
+  const log = { path: 'log/202501/retry.json', body: '{"dedupe_key":"shared","received_at":"2025-01-02T00:00:00Z"}' };
+  function migrating() {
+    const { a, bucket, store, access, restart } = setup();
+    const old = new Bucket();
+    old.files.set(log.path, log.body);
+    const migrate = () => new MonthlyAuthority(store, bucket, access, Date.now, old);
+    return { a, bucket, old, store, restart, migrate };
+  }
+
+  it('keeps writes and deletion closed after losing the adapter before settlement', async () => {
+    const { a, bucket, old, migrate, restart } = migrating();
+    expect(await migrate().adoptLegacyLogs([log], () => a, () => false)).toBe(false);
+    expect(await restart().submit(a, draft(a.currentRevision), date)).toBe('closed');
+    expect(await restart().acceptDeletion(a)).toBe(false);
+    expect(old.calls).toEqual([]);
+    expect(bucket.calls).toEqual([]);
+    expect(await migrate().adoptLegacyLogs([log], () => a, () => true)).toBe(true);
+    expect(await migrate().submit(a, draft(a.currentRevision), date)).toBe('committed');
+    expect(old.files.size + bucket.files.size).toBe(1);
+  });
+
+  it('cannot accept a profile deletion while retained records await verification', async () => {
+    const { a, old, migrate, restart } = migrating();
+    const outcomes: boolean[] = [];
+    old.before = async () => {
+      outcomes.push(await migrate().acceptDeletion(a), await restart().acceptDeletion(a));
+    };
+    const adopted = await migrate().adoptLegacyLogs([log], () => a, () => true);
+    old.before = async () => {};
+    expect(outcomes).toEqual([false, false]);
+    expect(adopted).toBe(true);
+    expect(await migrate().acceptDeletion(a)).toBe(true);
+    expect(await migrate().resume(a.actorGeneration)).toBe(true);
+    expect(old.files.size).toBe(0);
+  });
+
+  it('holds the realm before the first await and through a missing registry entry', async () => {
+    const { a, migrate, restart } = migrating();
+    const attempt = migrate().adoptLegacyLogs([log], () => undefined, () => true);
+    const deletion = restart().acceptDeletion(a);
+    await expect(attempt).rejects.toThrow('missing log scope');
+    expect(await deletion).toBe(false);
+    expect(await restart().submit(a, draft(a.currentRevision), date)).toBe('closed');
+    expect(await migrate().adoptLegacyLogs([log], () => a, () => true)).toBe(true);
+  });
+
+  it('rejects adoption on a live writer without holding its existing traffic', async () => {
+    const { a, bucket, migrate, restart } = migrating();
+    const attempt = draft(a.currentRevision);
+    expect(await restart().submit(a, attempt, date)).toBe('committed');
+    for (const settled of [false, true]) {
+      expect(await migrate().adoptLegacyLogs([log], () => a, () => settled)).toBe(false);
+      expect(await restart().submit(a, attempt, date)).toBe('committed');
+    }
+    expect(bucket.starts).toHaveLength(1);
+    expect(await restart().acceptDeletion(a)).toBe(true);
+  });
+});

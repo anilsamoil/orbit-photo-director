@@ -1,6 +1,6 @@
 import { MonthlyAuthority } from '../src/monthly-authority';
 import { MonthlySources } from '../src/monthly-sources';
-import { monthlyR2, type MonthlyS3 } from '../src/monthly-r2';
+import { legacyLogR2, monthlyR2, type MonthlyS3 } from '../src/monthly-r2';
 import { MonthlySettlement, monthlyStore } from '../src/monthly-settlement';
 
 export class R2Fixture implements DurableObject {
@@ -52,6 +52,10 @@ export class R2Fixture implements DurableObject {
         throw new Error('deletion reply lost');
       },
     };
+    if (stage.startsWith('/legacy-')) {
+      const result = await legacyStage(stage, store, client);
+      return Response.json({ ...result, starts, objects: objects(), reads, deletes });
+    }
     if (stage !== '/') {
       const outcome = await recoveryStage(stage, store, client);
       const receipts = this.state.storage.sql.exec('SELECT * FROM monthly_closed').toArray().length;
@@ -77,6 +81,31 @@ export class R2Fixture implements DurableObject {
       empty: !pending && !objects(), rows: store.list('monthly:record:').length, indexes: store.list('monthly:index:').length,
     });
   }
+}
+
+async function legacyStage(stage: string, store: ReturnType<typeof monthlyStore>, client: MonthlyS3) {
+  const access = { active: () => true, canWrite: () => true, targetsClean: () => true, resolveSource: () => undefined };
+  const writer = new MonthlyAuthority(store, monthlyR2(client), access, Date.now, legacyLogR2(client));
+  const path = 'log/202401/sample-retry|1.json';
+  const body = '{"profile":"old","received_at":"2024-01-01T00:00:00Z","dedupe_key":"retry|1","action":"shoot"}';
+  if (stage === '/legacy-import') {
+    store.put('fixture:object:' + path, Array.from(new TextEncoder().encode(body)));
+    store.put('fixture:revision', writer.register('p', 'a', 'sample'));
+  }
+  const revision = store.get<string>('fixture:revision')!;
+  const scope = { profileGeneration: 'p', actorGeneration: 'a', profile: 'sample', currentRevision: revision };
+  const retry = { source: 'website' as const, revision, payload: { action: 'shoot', dedupe_key: 'retry|1' } };
+  const records = () => store.list('monthly:record:').length;
+  if (stage === '/legacy-delete') {
+    const accepted = await writer.acceptDeletion(scope);
+    const erased = await writer.resume('a');
+    return { accepted, erased, records: records() };
+  }
+  const adopted = await writer.adoptLegacyLogs([{ path, body }], name => name === 'old' ? scope : undefined, () => true);
+  const other = { ...scope, actorGeneration: 'b' };
+  const result = await writer.submit(other, retry, new Date('2026-02-01T00:00:00Z'));
+  return { adopted, result, records: records(), rateable: await writer.rateableShoots(other),
+    reference: !!(await writer.shootReference(other, retry)) };
 }
 
 async function recoveryStage(stage: string, store: ReturnType<typeof monthlyStore>, client: MonthlyS3) {
